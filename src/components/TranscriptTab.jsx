@@ -553,17 +553,17 @@ export function TranscriptTab({
   }
 
   const thStyle = (col) => ({
-    padding: "10px 6px",
+    padding: "11px 8px",
     textAlign: col === "file" ? "left" : "center",
-    color: sortCol === col ? "#4ecdc4" : "#888",
-    fontWeight: 600,
+    color: sortCol === col ? "var(--accent)" : "var(--text-muted)",
+    fontWeight: 700,
     textTransform: "uppercase",
-    letterSpacing: "0.5px",
+    letterSpacing: "0.55px",
     cursor: "pointer",
     userSelect: "none",
     whiteSpace: "nowrap",
     transition: "color 0.15s",
-    fontSize: 10,
+    fontSize: 10.5,
   });
 
   const sortArrow = (col) => {
@@ -572,16 +572,16 @@ export function TranscriptTab({
   };
 
   const actionBtnStyle = (color, opts = {}) => ({
-    padding: "3px 6px",
+    padding: "5px 10px",
     background: `${color}18`,
     border: `1px solid ${color}44`,
     color: color,
-    borderRadius: "3px",
-    fontSize: "10px",
+    borderRadius: "6px",
+    fontSize: "11.5px",
     fontWeight: 600,
     cursor: opts.disabled ? "not-allowed" : "pointer",
     marginRight: 3,
-    opacity: opts.disabled ? 0.4 : 1,
+    opacity: opts.disabled ? 0.45 : 1,
   });
 
   // Page view: when a transcript is selected, show full-page MixPanel
@@ -593,17 +593,18 @@ export function TranscriptTab({
     const selectedRow = rows.find(r => r.tr.id === freshTranscript.id);
     return (
       <div>
-        <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 16, paddingBottom: 12, borderBottom: "1px solid #1e1e30" }}>
+        <div className="tr-detail-bar">
           <button
             onClick={() => setSelectedTranscript(null)}
-            style={{ background: "none", border: "1px solid #333", color: "#aaa", borderRadius: 6, padding: "6px 12px", fontSize: 12, cursor: "pointer", fontWeight: 600 }}
+            className="btn-sm"
           >
-            Back
+            &larr; Back
           </button>
           {onGoToPlay && (
             <button
               onClick={() => onGoToPlay(freshTranscript)}
-              style={{ padding: "6px 12px", background: "#6c5ce718", color: "#a78bfa", border: "1px solid #6c5ce733", borderRadius: 6, fontSize: 11, fontWeight: 600, cursor: "pointer" }}
+              className="btn-sm"
+              style={{ color: "var(--info)", borderColor: "var(--info-border)", background: "var(--info-soft)" }}
             >
               Play
             </button>
@@ -616,47 +617,51 @@ export function TranscriptTab({
             return hasTouchstones ? (
               <button
                 onClick={() => onCreateSetFromTranscript(freshTranscript, trBits, allTs)}
-                style={{ padding: "6px 12px", background: "#15aabf18", color: "#15aabf", border: "1px solid #15aabf33", borderRadius: 6, fontSize: 11, fontWeight: 600, cursor: "pointer" }}
+                className="btn-sm btn-green"
               >
-                Set
+                + Set
               </button>
             ) : null;
           })()}
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               {selectedParsed.rating && (
-                <span style={{ ...RATING_FONT, fontSize: 11, padding: "2px 5px", borderRadius: 3, background: ratingColor(selectedParsed.rating).bg, color: ratingColor(selectedParsed.rating).fg }}>
+                <span style={{ ...RATING_FONT, fontSize: 11, padding: "2px 6px", borderRadius: 4, background: ratingColor(selectedParsed.rating).bg, color: ratingColor(selectedParsed.rating).fg }}>
                   {selectedParsed.rating}
                 </span>
               )}
-              <span style={{ color: "#ddd", fontWeight: 600, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              <span className="tr-detail-title">
                 {selectedParsed.title || freshTranscript.name.replace(/\.\w+$/, "")}
               </span>
-              {selectedParsed.duration && <span style={{ fontSize: 12, color: "#74c0fc" }}>{selectedParsed.duration}</span>}
+              {selectedParsed.duration && <span className="mono" style={{ fontSize: 12, color: "var(--info)" }}>{selectedParsed.duration}</span>}
             </div>
-            <div style={{ display: "flex", gap: 10, fontSize: 13, fontWeight: 700, marginTop: 4 }}>
-              {selectedRow && <span style={{ color: "#4ecdc4" }}>{selectedRow.bitsParsed.length} bits</span>}
-              {selectedRow && selectedRow.bitsParsed.length > 0 && <span style={{ color: selectedRow.coverage >= 80 ? "#51cf66" : selectedRow.coverage >= 50 ? "#ffa94d" : "#ff6b6b" }}>{selectedRow.coverage}% cov</span>}
+            <div className="mono" style={{ display: "flex", gap: 12, fontSize: 12, fontWeight: 600, marginTop: 4 }}>
+              {selectedRow && <span style={{ color: "var(--success)" }}>{selectedRow.bitsParsed.length} bits</span>}
+              {selectedRow && selectedRow.bitsParsed.length > 0 && (
+                <span style={{ color: selectedRow.coverage >= 80 ? "var(--success)" : selectedRow.coverage >= 50 ? "var(--warning)" : "var(--danger)" }}>
+                  {selectedRow.coverage}% cov
+                </span>
+              )}
               {selectedRow && (() => {
                 const trBits = topics.filter(t => t.sourceFile === freshTranscript.name || t.transcriptId === freshTranscript.id);
                 const allTs = [...(touchstones?.confirmed || []), ...(touchstones?.possible || [])];
                 const inTs = trBits.filter(b => allTs.some(ts => (ts.instances || []).some(inst => inst.bitId === b.id))).length;
                 if (inTs === 0 || trBits.length === 0) return null;
                 const pct = Math.round((inTs / trBits.length) * 100);
-                return <span style={{ color: "#a78bfa" }}>{pct}% TS</span>;
+                return <span style={{ color: "var(--info)" }}>{pct}% in touchstones</span>;
               })()}
+              {selectedRow?.bitsParsed.length > 0 && selectedRow.lastModel !== "-" && (
+                <span style={{ color: "var(--text-muted)", fontWeight: 400 }}>
+                  via {selectedRow.lastModel}
+                </span>
+              )}
             </div>
           </div>
           <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
-            <button onClick={() => onHuntTranscript?.(freshTranscript)} disabled={processing || !selectedRow?.bitsParsed.length} style={actionBtnStyle("#da77f2", { disabled: processing || !selectedRow?.bitsParsed.length })}>Hunt</button>
+            <button onClick={() => onHuntTranscript?.(freshTranscript)} disabled={processing || !selectedRow?.bitsParsed.length} style={actionBtnStyle("#a78bfa", { disabled: processing || !selectedRow?.bitsParsed.length })}>Hunt</button>
             <ReParseMenu transcript={freshTranscript} processing={processing} reParseTranscript={reParseTranscript} onImportParsedJSON={onImportParsedJSON} actionBtnStyle={actionBtnStyle} selectedModel={selectedModel} />
-            <button onClick={() => purgeTranscriptData(freshTranscript)} disabled={processing} style={actionBtnStyle("#ff6b6b", { disabled: processing })}>Purge</button>
+            <button onClick={() => purgeTranscriptData(freshTranscript)} disabled={processing} style={actionBtnStyle("#f87171", { disabled: processing })}>Purge</button>
           </div>
-          {selectedRow?.bitsParsed.length > 0 && selectedRow.lastModel !== "-" && (
-            <div style={{ fontSize: 9, color: "#666", marginTop: 2, textAlign: "right" }}>
-              parsed with {selectedRow.lastModel}
-            </div>
-          )}
         </div>
         {/* Set Timeline */}
         {selectedRow && selectedRow.timeline.bits.length > 0 && <PageTimeline
@@ -697,137 +702,122 @@ export function TranscriptTab({
 
   return (
     <div>
-      {/* Parse controls */}
+      {/* Unified Toolbar: Search + Actions + Live Summary */}
       {(() => {
         const unparsedCount = transcripts.filter(
           (tr) => !topics.some((t) => t.sourceFile === tr.name || t.transcriptId === tr.id)
         ).length;
+        const parsedRows = rows.filter((r) => r.bitsParsed.length > 0);
+        const avgCov = parsedRows.length
+          ? Math.round(parsedRows.reduce((acc, r) => acc + r.coverage, 0) / parsedRows.length)
+          : 0;
         return (
-          <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 12 }}>
-            {parseAll && (
-              <button
-                className="btn btn-primary"
-                onClick={() => parseAll()}
-                disabled={processing}
-                style={{ padding: "6px 14px", fontSize: 11 }}
-              >
-                {processing ? "Parsing..." : `Parse All with ${selectedModel}`}
-              </button>
-            )}
-            {parseUnparsed && unparsedCount > 0 && unparsedCount < transcripts.length && (
-              <button
-                onClick={parseUnparsed}
-                disabled={processing}
-                style={{
-                  padding: "6px 14px", background: "#4ecdc4", color: "#000", border: "none",
-                  borderRadius: 8, fontSize: 11, fontWeight: 600, cursor: processing ? "not-allowed" : "pointer",
-                }}
-              >
-                {processing ? "..." : `Process ${unparsedCount} Unparsed`}
-              </button>
-            )}
-            {processing && setShouldStop && (
-              <button
-                onClick={() => {
-                  setShouldStop(true);
-                  if (abortControllerRef?.current) abortControllerRef.current.abort();
-                }}
-                style={{
-                  padding: "6px 14px", background: "#ff6b6b", color: "#fff", border: "none",
-                  borderRadius: 8, fontSize: 11, fontWeight: 600, cursor: "pointer",
-                }}
-              >
-                Stop
-              </button>
-            )}
-            {onAbsorbUnmatched && unmatchedCount > 0 && !processing && (
-              <button
-                onClick={onAbsorbUnmatched}
-                style={{
-                  padding: "6px 14px", background: "#da77f2", color: "#fff", border: "none",
-                  borderRadius: 8, fontSize: 11, fontWeight: 600, cursor: "pointer",
-                }}
-              >
-                Absorb {unmatchedCount} Unmatched
-              </button>
-            )}
-            {onRemoveOrphans && !processing && (
-              <button
-                onClick={onRemoveOrphans}
-                style={{
-                  padding: "6px 14px", background: "#ff6b6b22", color: "#ff6b6b", border: "1px solid #ff6b6b33",
-                  borderRadius: 8, fontSize: 11, fontWeight: 600, cursor: "pointer",
-                }}
-              >
-                Remove Orphans
-              </button>
-            )}
+          <div className="tr-toolbar">
+            <div className="tr-search-wrap">
+              <input
+                type="text"
+                value={searchFilter}
+                onChange={(e) => setSearchFilter(e.target.value)}
+                placeholder="Filter transcripts by title or filename..."
+                className="play-search-input"
+                style={{ padding: "7px 32px 7px 12px", fontSize: 13 }}
+              />
+              {searchFilter && (
+                <button
+                  onClick={() => setSearchFilter("")}
+                  className="play-search-clear"
+                  aria-label="Clear filter"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+
+            <div className="tr-toolbar-actions">
+              <span className="mono" style={{ fontSize: 11.5, color: "var(--text-muted)", marginRight: 4 }}>
+                {sortedRows.length} shows · {avgCov}% avg cov
+              </span>
+              {parseAll && (
+                <button
+                  className="btn btn-primary"
+                  onClick={() => parseAll()}
+                  disabled={processing}
+                  style={{ padding: "6px 14px", fontSize: 12 }}
+                >
+                  {processing ? "Parsing..." : `Parse All (${selectedModel})`}
+                </button>
+              )}
+              {parseUnparsed && unparsedCount > 0 && unparsedCount < transcripts.length && (
+                <button
+                  onClick={parseUnparsed}
+                  disabled={processing}
+                  className="btn-sm btn-green"
+                  style={{ padding: "6px 12px", fontWeight: 600 }}
+                >
+                  {processing ? "..." : `Parse ${unparsedCount} Unparsed`}
+                </button>
+              )}
+              {processing && setShouldStop && (
+                <button
+                  onClick={() => {
+                    setShouldStop(true);
+                    if (abortControllerRef?.current) abortControllerRef.current.abort();
+                  }}
+                  className="stop-btn"
+                >
+                  Stop
+                </button>
+              )}
+              {onAbsorbUnmatched && unmatchedCount > 0 && !processing && (
+                <button
+                  onClick={onAbsorbUnmatched}
+                  className="btn-sm"
+                  style={{ padding: "6px 12px", color: "var(--info)", borderColor: "var(--info-border)", background: "var(--info-soft)", fontWeight: 600 }}
+                >
+                  Absorb {unmatchedCount} Unmatched
+                </button>
+              )}
+              {onRemoveOrphans && !processing && (
+                <button
+                  onClick={onRemoveOrphans}
+                  className="btn-sm btn-red"
+                  style={{ padding: "6px 12px", fontWeight: 600 }}
+                >
+                  Remove Orphans
+                </button>
+              )}
+            </div>
           </div>
         );
       })()}
 
-      {/* Search bar */}
-      <div style={{ marginBottom: 12, position: "relative" }}>
-        <input
-          type="text"
-          value={searchFilter}
-          onChange={(e) => setSearchFilter(e.target.value)}
-          placeholder="Filter transcripts by name..."
-          style={{
-            width: "100%",
-            padding: "8px 12px",
-            paddingRight: 32,
-            background: "#0a0a14",
-            border: "1px solid #252538",
-            borderRadius: 6,
-            color: "#ddd",
-            fontSize: 12,
-            fontFamily: "inherit",
-            boxSizing: "border-box",
-          }}
-        />
-        {searchFilter && (
-          <button
-            onClick={() => setSearchFilter("")}
-            style={{ position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "#666", fontSize: 14, cursor: "pointer", lineHeight: 1 }}
-          >
-            x
-          </button>
-        )}
-      </div>
-
-      <div style={{ marginBottom: 24 }}>
-        <div style={{ overflow: "visible" }}>
-        <table style={{
-          width: "100%",
-          tableLayout: "fixed",
-          borderCollapse: "collapse",
-          fontSize: "12px",
-        }}>
+      <div className="tr-table-wrap">
+        <div style={{ overflowX: "auto" }}>
+        <table className="tr-table">
           <colgroup>
             <col />{/* file - takes remaining */}
-            <col style={{ width: 66 }} />{/* rating */}
-            <col style={{ width: 50 }} />{/* dur */}
-            <col style={{ width: 50 }} />{/* size */}
-            <col style={{ width: 38 }} />{/* bits */}
-            <col style={{ width: 80 }} />{/* model */}
-            <col style={{ width: 38 }} />{/* cov */}
-            <col style={{ width: 50 }} />{/* ts */}
-            <col style={{ width: 50 }} />{/* unmatched */}
-            <col style={{ width: 55 }} />{/* avg bit len */}
+            <col style={{ width: 72 }} />{/* rating */}
+            <col style={{ width: 56 }} />{/* dur */}
+            <col style={{ width: 62 }} />{/* size */}
+            <col style={{ width: 46 }} />{/* bits */}
+            <col style={{ width: 92 }} />{/* model */}
+            <col style={{ width: 52 }} />{/* cov */}
+            <col style={{ width: 52 }} />{/* unmatched */}
+            <col style={{ width: 82 }} />{/* ts */}
+            <col style={{ width: 62 }} />{/* avg bit len */}
           </colgroup>
           <thead>
-            <tr style={{ borderBottom: "2px solid #1e1e30" }}>
+            <tr>
               <th style={thStyle("file")} onClick={() => handleSort("file")}>File{sortArrow("file")}</th>
-              <th style={{ ...thStyle("rating"), whiteSpace: "nowrap" }} onClick={() => handleSort("rating")}>★{sortArrow("rating")}</th>
-              <th style={{ ...thStyle("duration"), whiteSpace: "nowrap" }} onClick={() => handleSort("duration")}>Dur{sortArrow("duration")}</th>
-              <th style={{ ...thStyle("size"), whiteSpace: "nowrap" }} onClick={() => handleSort("size")}>Size{sortArrow("size")}</th>
-              <th style={{ ...thStyle("bits"), whiteSpace: "nowrap" }} onClick={() => handleSort("bits")}>Bits{sortArrow("bits")}</th>
-              <th style={{ ...thStyle("model"), whiteSpace: "nowrap" }} onClick={() => handleSort("model")}>Model{sortArrow("model")}</th>
-              <th style={{ ...thStyle("coverage"), whiteSpace: "nowrap" }} onClick={() => handleSort("coverage")}>Cov{sortArrow("coverage")}</th>
-              <th style={{ ...thStyle("unmatched"), whiteSpace: "nowrap" }} onClick={() => handleSort("unmatched")}>UNM{sortArrow("unmatched")}</th>
-              <th style={{ ...thStyle("touchstones"), whiteSpace: "nowrap" }} onClick={() => handleSort("touchstones")}>TS{sortArrow("touchstones")}</th>
-              <th style={{ ...thStyle("avgBit"), whiteSpace: "nowrap" }} onClick={() => handleSort("avgBit")}>Avg Bit{sortArrow("avgBit")}</th>
+              <th style={thStyle("rating")} onClick={() => handleSort("rating")}>★{sortArrow("rating")}</th>
+              <th style={thStyle("duration")} onClick={() => handleSort("duration")}>Dur{sortArrow("duration")}</th>
+              <th style={thStyle("size")} onClick={() => handleSort("size")}>Size{sortArrow("size")}</th>
+              <th style={thStyle("bits")} onClick={() => handleSort("bits")}>Bits{sortArrow("bits")}</th>
+              <th style={thStyle("model")} onClick={() => handleSort("model")}>Model{sortArrow("model")}</th>
+              <th style={thStyle("coverage")} onClick={() => handleSort("coverage")}>Cov{sortArrow("coverage")}</th>
+              <th style={thStyle("unmatched")} onClick={() => handleSort("unmatched")}>UNM{sortArrow("unmatched")}</th>
+              <th style={thStyle("touchstones")} onClick={() => handleSort("touchstones")}>TS{sortArrow("touchstones")}</th>
+              <th style={thStyle("avgBit")} onClick={() => handleSort("avgBit")}>Avg Bit{sortArrow("avgBit")}</th>
             </tr>
           </thead>
           <tbody>
@@ -836,44 +826,36 @@ export function TranscriptTab({
                 <tr
                   key={tr.id}
                   id={`transcript-row-${tr.id}`}
-                  style={{
-                    borderBottom: "1px solid #1a1a2a",
-                    background: "transparent",
-                    transition: "all 0.2s",
-                    cursor: "pointer",
-                  }}
-                  onMouseEnter={(e) => { e.currentTarget.style.background = "#161628"; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
                   onClick={() => setSelectedTranscript(tr)}
                 >
                   <td
                     title={tr.name}
-                    style={{ padding: "10px 6px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                    style={{ padding: "11px 10px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
                   >
                     <div style={{ display: "flex", alignItems: "center", gap: 8, overflow: "hidden" }}>
-                      <span style={{ color: "#ddd", fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", flex: 1 }}>
+                      <span className="tr-file-name">
                         {parsed.title || tr.name.replace(/\.\w+$/, "")}
                       </span>
                     </div>
                     {timeline.bits.length > 0 && (
-                      <div style={{ display: "flex", width: "100%", height: 4, marginTop: 4, borderRadius: 2, overflow: "hidden" }}>
+                      <div style={{ display: "flex", width: "100%", height: 5, marginTop: 5, borderRadius: 3, overflow: "hidden", background: "var(--bg-elevated)" }}>
                         {timeline.bits.map((bit) => {
                           const bitDur = bit.wordCount * (timeline.duration / timeline.totalWords);
                           const pct = (bitDur / ROW_DURATION) * 100;
                           let bg;
                           if (bit.tsId) bg = tsColor(bit.tsId);
-                          else if (bit.isConnected) bg = "#4ecdc444";
-                          else bg = "#1e1e30";
+                          else if (bit.isConnected) bg = "var(--info)";
+                          else bg = "var(--border-strong)";
                           return <div key={bit.id} style={{ width: `${pct}%`, minWidth: 1, background: bg }} />;
                         })}
                       </div>
                     )}
                   </td>
-                  <td style={{ padding: "10px 6px", textAlign: "center" }}>
+                  <td style={{ padding: "11px 6px", textAlign: "center" }}>
                     {parsed.rating && (
                       <span style={{
-                        ...RATING_FONT, fontSize: 10, padding: "1px 5px",
-                        borderRadius: 3, letterSpacing: 1,
+                        ...RATING_FONT, fontSize: 10.5, padding: "2px 5px",
+                        borderRadius: 4, letterSpacing: 1,
                         background: ratingColor(parsed.rating).bg,
                         color: ratingColor(parsed.rating).fg,
                       }}>
@@ -881,58 +863,58 @@ export function TranscriptTab({
                       </span>
                     )}
                   </td>
-                  <td style={{ padding: "10px 6px", textAlign: "center", color: "#74c0fc", fontSize: 11, fontFamily: "'JetBrains Mono', monospace" }}>
+                  <td className="mono" style={{ padding: "11px 6px", textAlign: "center", color: "var(--info)", fontSize: 11.5 }}>
                     {parsed.duration || "-"}
                   </td>
-                  <td style={{ padding: "10px 6px", textAlign: "center", color: "#999", fontSize: 11 }}>
+                  <td className="mono" style={{ padding: "11px 6px", textAlign: "center", color: "var(--text-muted)", fontSize: 11.5 }}>
                     {wordCount.toLocaleString()}w
                   </td>
-                  <td style={{ padding: "10px 6px", textAlign: "center", color: "#4ecdc4", fontWeight: 600 }}>
+                  <td className="mono" style={{ padding: "11px 6px", textAlign: "center", color: "var(--success)", fontWeight: 700 }}>
                     {bitsParsed.length}
                   </td>
-                  <td style={{ padding: "10px 6px", textAlign: "center", fontSize: 9, color: "#666", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={lastModel}>
+                  <td className="mono" style={{ padding: "11px 6px", textAlign: "center", fontSize: 10.5, color: "var(--text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={lastModel}>
                     {bitsParsed.length > 0 ? lastModel : "-"}
                   </td>
-                  <td style={{ padding: "10px 6px", textAlign: "center" }}>
+                  <td className="mono" style={{ padding: "11px 6px", textAlign: "center" }}>
                     {bitsParsed.length > 0 ? (
                       <span style={{
-                        color: coverage >= 80 ? "#51cf66" : coverage >= 50 ? "#ffa94d" : "#ff6b6b",
-                        fontWeight: 600,
+                        color: coverage >= 80 ? "var(--success)" : coverage >= 50 ? "var(--warning)" : "var(--danger)",
+                        fontWeight: 700,
                       }}>
                         {coverage}%
                       </span>
                     ) : (
-                      <span style={{ color: "#555" }}>-</span>
+                      <span style={{ color: "var(--text-dim)" }}>-</span>
                     )}
                   </td>
-                  <td style={{ padding: "10px 6px", textAlign: "center" }}>
+                  <td className="mono" style={{ padding: "11px 6px", textAlign: "center" }}>
                     {bitsParsed.length > 0 ? (
                       <span style={{
-                        color: unmatchedPct >= 50 ? "#ff6b6b" : unmatchedPct >= 20 ? "#ffa94d" : "#51cf66",
-                        fontWeight: 600,
+                        color: unmatchedPct >= 50 ? "var(--danger)" : unmatchedPct >= 20 ? "var(--warning)" : "var(--success)",
+                        fontWeight: 700,
                       }}>
                         {unmatchedPct}%
                       </span>
                     ) : (
-                      <span style={{ color: "#555" }}>-</span>
+                      <span style={{ color: "var(--text-dim)" }}>-</span>
                     )}
                   </td>
-                  <td style={{ padding: "10px 6px", textAlign: "center" }}>
+                  <td className="mono" style={{ padding: "11px 6px", textAlign: "center" }}>
                     {bitsParsed.length > 0 ? (
                       <span title={`${bitsInTouchstone}/${bitsParsed.length} bits in touchstones`} style={{
-                        color: touchstonePct >= 60 ? "#a78bfa" : touchstonePct > 0 ? "#74c0fc" : "#555",
-                        fontWeight: 600,
+                        color: touchstonePct >= 60 ? "var(--accent)" : touchstonePct > 0 ? "var(--info)" : "var(--text-dim)",
+                        fontWeight: 700,
                       }}>
                         {touchstonePct}%
-                        <span style={{ color: "#666", fontWeight: 400, fontSize: 9, marginLeft: 3 }}>
+                        <span style={{ color: "var(--text-muted)", fontWeight: 400, fontSize: 10, marginLeft: 3 }}>
                           ({bitsInTouchstone}/{bitsParsed.length})
                         </span>
                       </span>
                     ) : (
-                      <span style={{ color: "#555" }}>-</span>
+                      <span style={{ color: "var(--text-dim)" }}>-</span>
                     )}
                   </td>
-                  <td style={{ padding: "10px 6px", textAlign: "center", color: "#999", fontSize: 11, fontFamily: "'JetBrains Mono', monospace" }}>
+                  <td className="mono" style={{ padding: "11px 6px", textAlign: "center", color: "var(--text-muted)", fontSize: 11.5 }}>
                     {(() => {
                       const dur = parsed.duration;
                       if (!dur || bitsParsed.length === 0) return "-";

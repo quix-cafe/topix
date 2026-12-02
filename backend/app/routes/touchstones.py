@@ -118,6 +118,138 @@ async def reject_touchstone(touchstone_id: str) -> dict:
     return {"touchstone_id": touchstone_id, "category": "rejected"}
 
 
+class UpdateTouchstoneRequest(BaseModel):
+    name: str | None = None
+    keyword: str | None = None
+    ideal_text: str | None = None
+    theme_tags: list[str] | None = None
+    user_reasons: list[str] | None = None
+
+
+@router.patch("/touchstones/{touchstone_id}")
+async def update_touchstone(touchstone_id: str, req: UpdateTouchstoneRequest) -> dict:
+    updates: dict = {}
+    if req.name is not None:
+        updates["name"] = req.name.strip()
+        updates["manual_name"] = 1
+    if req.keyword is not None:
+        updates["keyword"] = req.keyword.strip() or None
+    if req.ideal_text is not None:
+        updates["ideal_text"] = req.ideal_text
+        updates["manual_ideal_text"] = 1
+    if req.theme_tags is not None:
+        updates["theme_tags_json"] = json.dumps(req.theme_tags, ensure_ascii=False)
+    if req.user_reasons is not None:
+        updates["user_reasons_json"] = json.dumps(req.user_reasons, ensure_ascii=False)
+
+    if not updates:
+        return {"updated": False}
+
+    updates["timestamp"] = int(time.time() * 1000)
+    set_clause = ", ".join(f"{k} = ?" for k in updates)
+    with get_conn() as conn:
+        cur = conn.execute(
+            f"UPDATE touchstones SET {set_clause} WHERE id = ?",
+            [*updates.values(), touchstone_id],
+        )
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Touchstone not found")
+        conn.commit()
+    return {"updated": True, "touchstone_id": touchstone_id}
+
+
+class MergeTouchstonesRequest(BaseModel):
+    target_id: str
+    source_id: str
+
+
+@router.post("/touchstones/merge")
+async def merge_touchstones(req: MergeTouchstonesRequest) -> dict:
+    """Merge source_id into target_id: moves all members, unions tags/criteria/exclusions, deletes source."""
+    if req.target_id == req.source_id:
+        raise HTTPException(status_code=400, detail="Cannot merge a touchstone into itself")
+
+    now_ms = int(time.time() * 1000)
+    with get_conn() as conn:
+        tgt = conn.execute("SELECT * FROM touchstones WHERE id = ?", (req.target_id,)).fetchone()
+        src = conn.execute("SELECT * FROM touchstones WHERE id = ?", (req.source_id,)).fetchone()
+        if tgt is None or src is None:
+            raise HTTPException(status_code=404, detail="One or both touchstones not found")
+
+        # Move member bits
+        src_members = conn.execute(
+            "SELECT * FROM touchstone_bits WHERE touchstone_id = ?", (req.source_id,)
+        ).fetchall()
+        moved = 0
+        for m in src_members:
+            cur = conn.execute(
+                """
+                INSERT OR IGNORE INTO touchstone_bits
+                    (touchstone_id, bit_id, is_core, instance_number, confidence,
+                     match_percentage, relationship, communion_status, communion_score,
+                     communion_reasoning, extra_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    req.target_id, m["bit_id"], m["is_core"], m["instance_number"],
+                    m["confidence"], m["match_percentage"], m["relationship"],
+                    m["communion_status"], m["communion_score"], m["communion_reasoning"],
+                    m["extra_json"],
+                ),
+            )
+            moved += cur.rowcount
+
+        # Carry over exclusions that aren't now members of target
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO touchstone_removed_bits (touchstone_id, bit_id, created_at)
+            SELECT ?, bit_id, created_at FROM touchstone_removed_bits
+            WHERE touchstone_id = ?
+              AND bit_id NOT IN (SELECT bit_id FROM touchstone_bits WHERE touchstone_id = ?)
+            """,
+            (req.target_id, req.source_id, req.target_id),
+        )
+
+        # Union theme_tags and user_reasons
+        theme_tags = list(
+            dict.fromkeys(
+                json.loads(tgt["theme_tags_json"] or "[]") + json.loads(src["theme_tags_json"] or "[]")
+            )
+        )
+        user_reasons = list(
+            dict.fromkeys(
+                json.loads(tgt["user_reasons_json"] or "[]") + json.loads(src["user_reasons_json"] or "[]")
+            )
+        )
+        ideal_text = tgt["ideal_text"] or src["ideal_text"]
+
+        conn.execute(
+            """
+            UPDATE touchstones
+            SET theme_tags_json = ?, user_reasons_json = ?, ideal_text = ?, timestamp = ?
+            WHERE id = ?
+            """,
+            (
+                json.dumps(theme_tags, ensure_ascii=False),
+                json.dumps(user_reasons, ensure_ascii=False),
+                ideal_text,
+                now_ms,
+                req.target_id,
+            ),
+        )
+
+        # Delete source touchstone and its vector
+        conn.execute("DELETE FROM touchstones_vec WHERE touchstone_id = ?", (req.source_id,))
+        conn.execute("DELETE FROM touchstone_embedding_meta WHERE touchstone_id = ?", (req.source_id,))
+        conn.execute("DELETE FROM touchstones WHERE id = ?", (req.source_id,))
+        conn.commit()
+
+        if tgt["category"] == "confirmed":
+            rebuild_touchstone_centroids(conn, touchstone_ids=[req.target_id])
+
+    return {"target_id": req.target_id, "merged_from": req.source_id, "bits_moved": moved}
+
+
 @router.post("/touchstones/{touchstone_id}/bits/{bit_id}")
 async def add_bit_to_touchstone(touchstone_id: str, bit_id: str, is_core: bool = False) -> dict:
     with get_conn() as conn:

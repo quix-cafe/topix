@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { Headphones, Mic, Play } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Headphones, Mic, Play, Star } from "lucide-react";
 import { api, type BitRecord, type UtteranceRecord } from "../api";
 
 interface PlayViewProps {
@@ -35,6 +35,7 @@ function fmtTime(sec: number): string {
 }
 
 export function PlayView({ onJobStarted }: PlayViewProps) {
+  const qc = useQueryClient();
   const [search, setSearch] = useState("");
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
   const [duration, setDuration] = useState(0);
@@ -44,6 +45,15 @@ export function PlayView({ onJobStarted }: PlayViewProps) {
   const audioQuery = useQuery({
     queryKey: ["audio-files"],
     queryFn: () => api.listAudio(),
+  });
+
+  const rateMut = useMutation({
+    mutationFn: ({ filename, rating }: { filename: string; rating: number }) =>
+      api.rateAudio(filename, rating),
+    onSuccess: (res) => {
+      setSelectedFile(res.new_name);
+      qc.invalidateQueries({ queryKey: ["audio-files"] });
+    },
   });
 
   const filtered = useMemo(() => {
@@ -138,18 +148,45 @@ export function PlayView({ onJobStarted }: PlayViewProps) {
                       : "No linked transcript yet"}
                   </span>
                 </div>
-                <button
-                  className="btn btn-cyan"
-                  onClick={() => transcribeMut.mutate(activeFile.name)}
-                  disabled={transcribeMut.isPending}
-                >
-                  <Mic size={14} />
-                  {transcribeMut.isPending
-                    ? "Starting..."
-                    : activeFile.transcript_id
-                    ? "Re-transcribe (Timed ASR)"
-                    : "Transcribe (faster-whisper)"}
-                </button>
+                <div className="row wrap">
+                  <div className="row" style={{ gap: 2 }} title="Rate recording (updates filename prefix)">
+                    {[1, 2, 3, 4, 5].map((star) => {
+                      const filled = star <= activeFile.rating;
+                      return (
+                        <button
+                          key={star}
+                          className="btn"
+                          style={{
+                            padding: "5px 6px",
+                            color: filled ? "var(--accent)" : "var(--text-dim)",
+                            borderColor: filled ? "rgba(245,184,65,0.4)" : undefined,
+                          }}
+                          disabled={rateMut.isPending}
+                          onClick={() =>
+                            rateMut.mutate({
+                              filename: activeFile.name,
+                              rating: star === activeFile.rating ? 0 : star,
+                            })
+                          }
+                        >
+                          <Star size={13} fill={filled ? "currentColor" : "none"} />
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <button
+                    className="btn btn-cyan"
+                    onClick={() => transcribeMut.mutate(activeFile.name)}
+                    disabled={transcribeMut.isPending}
+                  >
+                    <Mic size={14} />
+                    {transcribeMut.isPending
+                      ? "Starting..."
+                      : activeFile.transcript_id
+                      ? "Re-transcribe (Timed ASR)"
+                      : "Transcribe (faster-whisper)"}
+                  </button>
+                </div>
               </div>
 
               <audio

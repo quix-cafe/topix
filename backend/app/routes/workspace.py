@@ -236,6 +236,19 @@ def _normalize_stem(name: str) -> str:
     return re.sub(r"\s+", " ", stem).strip()
 
 
+def _extract_rating(filename: str) -> int:
+    m = re.match(r"^\[([+_]{5})\]", filename)
+    return m.group(1).count("+") if m else 0
+
+
+def _with_rating_filename(filename: str, rating: int) -> str:
+    clamped = max(0, min(5, rating))
+    prefix = f"[{'+' * clamped}{'_' * (5 - clamped)}]"
+    if re.match(r"^\[.{5}\]", filename):
+        return re.sub(r"^\[.{5}\]", prefix, filename, count=1)
+    return f"{prefix} {filename}"
+
+
 @router.get("/audio")
 async def list_audio_files() -> dict:
     audio_dir = settings.audio_dir
@@ -268,6 +281,7 @@ async def list_audio_files() -> dict:
             files.append(
                 {
                     "name": p.name,
+                    "rating": _extract_rating(p.name),
                     "size_bytes": stat.st_size,
                     "mtime": int(stat.st_mtime * 1000),
                     "transcript_id": linked["id"] if linked else None,
@@ -276,6 +290,33 @@ async def list_audio_files() -> dict:
                 }
             )
     return {"audio_dir": str(audio_dir), "exists": True, "count": len(files), "files": files}
+
+
+class RateAudioRequest(BaseModel):
+    rating: int = Field(..., ge=0, le=5)
+
+
+@router.post("/audio/{filename:path}/rate")
+async def rate_audio_file(filename: str, req: RateAudioRequest) -> dict:
+    """Update the [+++__] rating prefix on an audio file (and sync linked transcript audio_path)."""
+    audio_root = settings.audio_dir.resolve()
+    src = (audio_root / filename).resolve()
+    if not str(src).startswith(str(audio_root)) or not src.is_file():
+        raise HTTPException(status_code=404, detail="Audio file not found")
+
+    new_name = _with_rating_filename(src.name, req.rating)
+    dst = src.with_name(new_name)
+    if dst != src:
+        if dst.exists():
+            raise HTTPException(status_code=409, detail=f"Target filename already exists: {new_name}")
+        src.rename(dst)
+        with get_conn() as conn:
+            conn.execute(
+                "UPDATE transcripts SET audio_path = ?, rating = ? WHERE audio_path = ?",
+                (new_name, f"{'+' * req.rating}{'_' * (5 - req.rating)}", src.name),
+            )
+            conn.commit()
+    return {"old_name": src.name, "new_name": new_name, "rating": req.rating}
 
 
 class TranscribeRequest(BaseModel):

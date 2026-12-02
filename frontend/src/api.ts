@@ -182,6 +182,7 @@ export interface UtteranceRecord {
 
 export interface AudioFileRecord {
   name: string;
+  rating: number;
   size_bytes: number;
   mtime: number;
   transcript_id: string | null;
@@ -233,6 +234,25 @@ export const api = {
   getTouchstone: (id: string) => req<TouchstoneDetailResponse>(`/api/touchstones/${id}`),
   confirmTouchstone: (id: string) => req(`/api/touchstones/${id}/confirm`, { method: "POST" }),
   rejectTouchstone: (id: string) => req(`/api/touchstones/${id}/reject`, { method: "POST" }),
+  updateTouchstone: (
+    id: string,
+    patch: {
+      name?: string;
+      keyword?: string;
+      ideal_text?: string;
+      theme_tags?: string[];
+      user_reasons?: string[];
+    }
+  ) =>
+    req(`/api/touchstones/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
+  mergeTouchstones: (target_id: string, source_id: string) =>
+    req("/api/touchstones/merge", {
+      method: "POST",
+      body: JSON.stringify({ target_id, source_id }),
+    }),
   addBitToTouchstone: (tsId: string, bitId: string) =>
     req(`/api/touchstones/${tsId}/bits/${bitId}`, { method: "POST" }),
   removeBitFromTouchstone: (tsId: string, bitId: string) =>
@@ -294,6 +314,11 @@ export const api = {
       utterances: UtteranceRecord[];
       bits: BitRecord[];
     }>(`/api/transcripts/${id}`),
+  createTranscript: (name: string, text: string) =>
+    req<{ id: string; name: string; char_count: number; timestamp: number }>("/api/transcripts", {
+      method: "POST",
+      body: JSON.stringify({ name, text }),
+    }),
   parseTranscript: (id: string, granularity: "fine" | "standard" | "broad" = "standard") =>
     req<JobRecord>(`/api/transcripts/${id}/parse`, {
       method: "POST",
@@ -316,6 +341,11 @@ export const api = {
 
   listAudio: () =>
     req<{ audio_dir: string; exists: boolean; count: number; files: AudioFileRecord[] }>("/api/audio"),
+  rateAudio: (filename: string, rating: number) =>
+    req<{ old_name: string; new_name: string; rating: number }>(
+      `/api/audio/${encodeURIComponent(filename)}/rate`,
+      { method: "POST", body: JSON.stringify({ rating }) }
+    ),
   transcribeAudio: (filename: string, model_size = "large-v3-turbo") =>
     req<JobRecord>(`/api/audio/${encodeURIComponent(filename)}/transcribe`, {
       method: "POST",

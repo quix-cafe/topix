@@ -6,9 +6,11 @@ import {
   Merge,
   Pencil,
   Play,
+  Plus,
   Radar,
   Scissors,
   Trash2,
+  Upload,
   X,
 } from "lucide-react";
 import { api, type BitRecord } from "../api";
@@ -39,6 +41,9 @@ export function TranscriptsView({ onJobStarted }: TranscriptsViewProps) {
   const [editTitle, setEditTitle] = useState("");
   const [editSummary, setEditSummary] = useState("");
   const [splittingBitId, setSplittingBitId] = useState<string | null>(null);
+  const [showUpload, setShowUpload] = useState(false);
+  const [newTrName, setNewTrName] = useState("");
+  const [newTrText, setNewTrText] = useState("");
 
   const listQuery = useQuery({
     queryKey: ["transcripts"],
@@ -106,6 +111,32 @@ export function TranscriptsView({ onJobStarted }: TranscriptsViewProps) {
     onSuccess: refreshTranscript,
   });
 
+  const createTrMut = useMutation({
+    mutationFn: async ({ name, text, autoParse }: { name: string; text: string; autoParse: boolean }) => {
+      const created = await api.createTranscript(name, text);
+      if (autoParse) {
+        const job = await api.parseTranscript(created.id, granularity);
+        onJobStarted(job.id);
+      }
+      return created;
+    },
+    onSuccess: (created) => {
+      setShowUpload(false);
+      setNewTrName("");
+      setNewTrText("");
+      setSelectedId(created.id);
+      qc.invalidateQueries({ queryKey: ["transcripts"] });
+      qc.invalidateQueries({ queryKey: ["health"] });
+    },
+  });
+
+  const handleFileUpload = async (file: File | undefined) => {
+    if (!file) return;
+    const text = await file.text();
+    setNewTrName(file.name);
+    setNewTrText(text);
+  };
+
   const startEdit = (b: BitRecord) => {
     setSplittingBitId(null);
     setEditingBitId(b.id);
@@ -119,9 +150,17 @@ export function TranscriptsView({ onJobStarted }: TranscriptsViewProps) {
     <div className="workspace">
       <aside className="split-left">
         <div className="pane-header">
-          <strong style={{ fontSize: 14 }}>
-            Transcripts ({listQuery.data?.total ?? "…"})
-          </strong>
+          <div className="row-between">
+            <strong style={{ fontSize: 14 }}>
+              Transcripts ({listQuery.data?.total ?? "…"})
+            </strong>
+            <button
+              className={`btn ${showUpload ? "btn-primary" : "btn-cyan"}`}
+              onClick={() => setShowUpload((v) => !v)}
+            >
+              <Plus size={13} /> New
+            </button>
+          </div>
           <input
             className="input"
             placeholder="Filter transcripts..."
@@ -154,7 +193,59 @@ export function TranscriptsView({ onJobStarted }: TranscriptsViewProps) {
       </aside>
 
       <main className="split-right">
-        {detailQuery.data ? (
+        {showUpload ? (
+          <div className="card stack" style={{ maxWidth: 860 }}>
+            <div className="row-between">
+              <h2 style={{ margin: 0, fontSize: 18 }}>Upload or Paste New Transcript</h2>
+              <button className="btn" onClick={() => setShowUpload(false)}>
+                <X size={14} /> Close
+              </button>
+            </div>
+            <label className="btn btn-cyan" style={{ width: "fit-content" }}>
+              <Upload size={14} /> Choose .txt / .md File
+              <input
+                type="file"
+                accept=".txt,.md"
+                style={{ display: "none" }}
+                onChange={(e) => handleFileUpload(e.target.files?.[0])}
+              />
+            </label>
+            <input
+              className="input"
+              placeholder="Transcript filename (e.g. 2026-12-02 Open Mic.md)"
+              value={newTrName}
+              onChange={(e) => setNewTrName(e.target.value)}
+            />
+            <textarea
+              className="input"
+              rows={12}
+              placeholder="Paste full transcript text here..."
+              value={newTrText}
+              onChange={(e) => setNewTrText(e.target.value)}
+              style={{ resize: "vertical", fontFamily: "inherit" }}
+            />
+            <div className="row">
+              <button
+                className="btn btn-primary"
+                disabled={!newTrName.trim() || !newTrText.trim() || createTrMut.isPending}
+                onClick={() =>
+                  createTrMut.mutate({ name: newTrName.trim(), text: newTrText, autoParse: true })
+                }
+              >
+                <Play size={14} /> Save & Single-Pass Parse
+              </button>
+              <button
+                className="btn"
+                disabled={!newTrName.trim() || !newTrText.trim() || createTrMut.isPending}
+                onClick={() =>
+                  createTrMut.mutate({ name: newTrName.trim(), text: newTrText, autoParse: false })
+                }
+              >
+                Save Only
+              </button>
+            </div>
+          </div>
+        ) : detailQuery.data ? (
           <div className="stack">
             <div className="card row-between wrap">
               <div>

@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check,
   GitBranch,
+  Merge,
+  Pencil,
   Plus,
   Sparkles,
   Trash2,
@@ -18,6 +20,13 @@ export function TouchstonesView() {
   const [showLeiden, setShowLeiden] = useState(false);
   const [resolution, setResolution] = useState(6.0);
   const [leidenData, setLeidenData] = useState<LeidenDetectResponse | null>(null);
+  const [editingTs, setEditingTs] = useState(false);
+  const [editName, setEditName] = useState("");
+  const [editKeyword, setEditKeyword] = useState("");
+  const [editTags, setEditTags] = useState("");
+  const [editReasons, setEditReasons] = useState("");
+  const [editIdeal, setEditIdeal] = useState("");
+  const [mergeTargetId, setMergeTargetId] = useState("");
 
   const listQuery = useQuery({
     queryKey: ["touchstones", category],
@@ -106,6 +115,56 @@ export function TouchstonesView() {
       qc.invalidateQueries({ queryKey: ["touchstones"] });
     },
   });
+
+  const updateTsMut = useMutation({
+    mutationFn: (tsId: string) =>
+      api.updateTouchstone(tsId, {
+        name: editName,
+        keyword: editKeyword,
+        theme_tags: editTags
+          .split(",")
+          .map((t) => t.trim())
+          .filter(Boolean),
+        user_reasons: editReasons
+          .split("\n")
+          .map((r) => r.trim())
+          .filter(Boolean),
+        ideal_text: editIdeal,
+      }),
+    onSuccess: (_, tsId) => {
+      setEditingTs(false);
+      qc.invalidateQueries({ queryKey: ["touchstone", tsId] });
+      qc.invalidateQueries({ queryKey: ["touchstones"] });
+    },
+  });
+
+  const mergeTsMut = useMutation({
+    mutationFn: ({ targetId, sourceId }: { targetId: string; sourceId: string }) =>
+      api.mergeTouchstones(targetId, sourceId),
+    onSuccess: (_, vars) => {
+      setMergeTargetId("");
+      setSelectedId(vars.targetId);
+      qc.invalidateQueries({ queryKey: ["touchstones"] });
+      qc.invalidateQueries({ queryKey: ["touchstone", vars.targetId] });
+      qc.invalidateQueries({ queryKey: ["health"] });
+    },
+  });
+
+  const confirmedAllQuery = useQuery({
+    queryKey: ["touchstones", "confirmed"],
+    queryFn: () => api.listTouchstones("confirmed"),
+  });
+
+  const openEditTs = () => {
+    if (!detailQuery.data) return;
+    const t = detailQuery.data.touchstone;
+    setEditName(t.name);
+    setEditKeyword(t.keyword || "");
+    setEditTags(t.theme_tags.join(", "));
+    setEditReasons(t.user_reasons.join("\n"));
+    setEditIdeal(t.ideal_text || "");
+    setEditingTs(true);
+  };
 
   const filtered = useMemo(() => {
     const items = listQuery.data?.touchstones || [];
@@ -353,7 +412,10 @@ export function TouchstonesView() {
                     ))}
                   </div>
                 </div>
-                <div className="row">
+                <div className="row wrap">
+                  <button className="btn" onClick={openEditTs}>
+                    <Pencil size={13} /> Edit
+                  </button>
                   {detailQuery.data.touchstone.category !== "confirmed" && (
                     <button
                       className="btn btn-green"
@@ -379,6 +441,90 @@ export function TouchstonesView() {
                     {synthesizeMut.isPending ? "Synthesizing..." : "Synthesize Ideal Text"}
                   </button>
                 </div>
+              </div>
+
+              {editingTs && (
+                <div className="stack" style={{ paddingTop: 8, borderTop: "1px solid var(--border)" }}>
+                  <div className="grid-2">
+                    <input
+                      className="input"
+                      placeholder="Touchstone name"
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                    />
+                    <input
+                      className="input"
+                      placeholder="Short keyword slug (e.g. bathroom-bouncer)"
+                      value={editKeyword}
+                      onChange={(e) => setEditKeyword(e.target.value)}
+                    />
+                  </div>
+                  <input
+                    className="input"
+                    placeholder="Theme tags (comma-separated)"
+                    value={editTags}
+                    onChange={(e) => setEditTags(e.target.value)}
+                  />
+                  <textarea
+                    className="input"
+                    rows={3}
+                    placeholder="User criteria (one per line)"
+                    value={editReasons}
+                    onChange={(e) => setEditReasons(e.target.value)}
+                  />
+                  <textarea
+                    className="input"
+                    rows={5}
+                    placeholder="Ideal version text..."
+                    value={editIdeal}
+                    onChange={(e) => setEditIdeal(e.target.value)}
+                  />
+                  <div className="row">
+                    <button
+                      className="btn btn-green"
+                      disabled={updateTsMut.isPending}
+                      onClick={() => updateTsMut.mutate(detailQuery.data.touchstone.id)}
+                    >
+                      <Check size={14} /> Save Changes
+                    </button>
+                    <button className="btn" onClick={() => setEditingTs(false)}>
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="row wrap" style={{ paddingTop: 8, borderTop: "1px solid var(--border)" }}>
+                <span className="dim" style={{ fontSize: 12 }}>
+                  Merge this touchstone into:
+                </span>
+                <select
+                  className="input"
+                  style={{ maxWidth: 320 }}
+                  value={mergeTargetId}
+                  onChange={(e) => setMergeTargetId(e.target.value)}
+                >
+                  <option value="">Select target confirmed touchstone...</option>
+                  {(confirmedAllQuery.data?.touchstones || [])
+                    .filter((t) => t.id !== detailQuery.data.touchstone.id)
+                    .map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name} ({t.member_count})
+                      </option>
+                    ))}
+                </select>
+                <button
+                  className="btn btn-cyan"
+                  disabled={!mergeTargetId || mergeTsMut.isPending}
+                  onClick={() =>
+                    mergeTsMut.mutate({
+                      targetId: mergeTargetId,
+                      sourceId: detailQuery.data.touchstone.id,
+                    })
+                  }
+                >
+                  <Merge size={13} /> Merge
+                </button>
               </div>
 
               {detailQuery.data.touchstone.user_reasons.length > 0 && (

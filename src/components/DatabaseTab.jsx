@@ -155,7 +155,7 @@ export function DatabaseTab({
 
   if (topics.length === 0) {
     return (
-      <div style={{ textAlign: "center", padding: 60, color: "#444" }}>
+      <div className="empty-state">
         No bits parsed yet. Sync transcripts and hit Parse.
       </div>
     );
@@ -168,265 +168,240 @@ export function DatabaseTab({
 
   return (
     <div>
-      {/* Search box */}
-      <div style={{ marginBottom: 8, position: "relative" }}>
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search bits by title, summary, text, or source..."
-          style={{
-            width: "100%", padding: "10px 14px", paddingRight: 32, background: "#0d1020", border: "1px solid #1e2a44",
-            borderRadius: 8, color: "#ddd", fontSize: 13, fontFamily: "inherit", boxSizing: "border-box",
-          }}
-        />
-        {search && (
+      {/* Unified Toolbar */}
+      <div className="bits-toolbar">
+        <div className="bits-search-wrap">
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search bits by title, summary, text, or source (supports * wildcard)..."
+            className="play-search-input"
+          />
+          {search && (
+            <button
+              onClick={() => setSearch("")}
+              className="play-search-clear"
+              aria-label="Clear search"
+            >
+              ✕
+            </button>
+          )}
+        </div>
+
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
           <button
-            onClick={() => setSearch("")}
-            style={{ position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "#666", fontSize: 14, cursor: "pointer", lineHeight: 1 }}
+            onClick={() => setTagsOpen(!tagsOpen)}
+            className={`play-filter-btn ${tagsOpen || selectedTags.size > 0 ? "active" : ""}`}
           >
-            x
+            Tags
+            <span className="play-filter-count">
+              {selectedTags.size > 0 ? `${selectedTags.size} active` : tagCounts.length}
+            </span>
           </button>
-        )}
+
+          {!searchResults && maybeBits.length > 0 && (
+            <button
+              onClick={() => { setShowMaybes(!showMaybes); if (!showMaybes) setTagsOpen(false); }}
+              className={`play-filter-btn ${showingMaybes ? "active" : ""}`}
+            >
+              Maybes
+              <span className="play-filter-count">{maybeBits.length}</span>
+            </button>
+          )}
+
+          {!searchResults && !showingMaybes && !showingTagResults && (
+            <button className="btn-sm" onClick={reshuffle} style={{ padding: "5px 12px" }}>
+              Reshuffle
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* Collapsible tag filter */}
-      <div style={{ marginBottom: 16, borderRadius: 6, background: selectedTags.size > 0 ? "#1a1228" : "#110e1a", border: selectedTags.size > 0 ? "1px solid #ffa94d33" : "1px solid #2a1e3a" }}>
-        <button
-          onClick={() => setTagsOpen(!tagsOpen)}
-          style={{
-            width: "100%", padding: "6px 14px", background: "none", border: "none",
-            color: selectedTags.size > 0 ? "#ffa94d" : "#555", fontSize: 11, fontWeight: 500,
-            cursor: "pointer", display: "flex", justifyContent: "space-between", alignItems: "center",
-            fontFamily: "inherit", letterSpacing: "0.03em",
-          }}
-        >
-          <span>
-            Tags{selectedTags.size > 0 ? ` (${selectedTags.size} selected)` : ` (${tagCounts.length})`}
-          </span>
-          <span style={{ fontSize: 10, color: "#555" }}>{tagsOpen ? "\u25B2" : "\u25BC"}</span>
-        </button>
-
-        {tagsOpen && tagCounts.length > 0 && (
-          <div style={{ padding: "0 14px 12px" }}>
-            {/* Tag search */}
-            <div style={{ marginBottom: 8, position: "relative" }}>
+      {/* Collapsible Tag Filter Drawer */}
+      {tagsOpen && tagCounts.length > 0 && (
+        <div className={`bits-tag-drawer ${selectedTags.size > 0 ? "active" : ""}`}>
+          <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+            <div style={{ position: "relative", flex: 1, minWidth: 220, maxWidth: 360 }}>
               <input
                 type="text"
                 value={tagSearch}
                 onChange={(e) => setTagSearch(e.target.value)}
                 placeholder="Filter tags..."
-                style={{
-                  width: "100%", padding: "6px 10px", paddingRight: 28, background: "#12121f", border: "1px solid #1e1e30",
-                  borderRadius: 6, color: "#ddd", fontSize: 11, fontFamily: "inherit", boxSizing: "border-box",
-                }}
+                className="dark-input"
+                style={{ width: "100%", paddingRight: 28 }}
               />
               {tagSearch && (
                 <button
                   onClick={() => setTagSearch("")}
-                  style={{ position: "absolute", right: 6, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "#666", fontSize: 12, cursor: "pointer", lineHeight: 1 }}
+                  className="play-search-clear"
+                  style={{ fontSize: 13 }}
                 >
-                  x
+                  ✕
                 </button>
               )}
             </div>
-
-            {/* Clear selection */}
             {selectedTags.size > 0 && (
-              <div style={{ marginBottom: 6, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span style={{ fontSize: 10, color: "#888" }}>
-                  {tagFilteredBits.length} bit{tagFilteredBits.length !== 1 ? "s" : ""} matching {[...selectedTags].map((t) => `#${t}`).join(" | ")}
+              <>
+                <span className="mono" style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
+                  {tagFilteredBits.length} bit{tagFilteredBits.length !== 1 ? "s" : ""} matching{" "}
+                  {[...selectedTags].map((t) => `#${t}`).join(" | ")}
                 </span>
                 <button
                   onClick={() => setSelectedTags(new Set())}
-                  style={{
-                    padding: "2px 8px", background: "#ff6b6b18", color: "#ff6b6b", border: "1px solid #ff6b6b33",
-                    borderRadius: 4, fontSize: 10, cursor: "pointer",
-                  }}
+                  className="btn-sm btn-red"
                 >
-                  Clear
+                  Clear Tags
                 </button>
-              </div>
+              </>
             )}
-
-            {/* Tag cloud */}
-            <div style={{ maxHeight: 160, overflowY: "auto", display: "flex", flexWrap: "wrap", gap: 4 }}>
-              {filteredTagCounts.map(([tag, count]) => {
-                const active = selectedTags.has(tag);
-                return (
-                  <span
-                    key={tag}
-                    className="tag-pill"
-                    style={{
-                      cursor: "pointer",
-                      padding: "3px 8px",
-                      fontSize: 11,
-                      background: active ? "#ffa94d22" : "#1a1a2a",
-                      color: active ? "#ffa94d" : "#777",
-                      border: `1px solid ${active ? "#ffa94d44" : "#252538"}`,
-                    }}
-                    onClick={() => toggleTag(tag)}
-                  >
-                    {tag} ({count})
-                  </span>
-                );
-              })}
-            </div>
           </div>
-        )}
-      </div>
 
-      {/* Results header */}
-      {!showingTagResults && (
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-          <span style={{ fontSize: 13, color: "#888" }}>
-            {searchResults
-              ? `${searchResults.length} result${searchResults.length !== 1 ? "s" : ""} for "${search.trim()}"`
-              : showingMaybes
-                ? `${maybeBits.length} bit${maybeBits.length !== 1 ? "s" : ""} with maybe-touchstone connections`
-                : `${orphanCount} bits not in any touchstone \u2014 showing 20 random`
-            }
-          </span>
-          {!searchResults && (
-            <div style={{ display: "flex", gap: 6 }}>
-              {maybeBits.length > 0 && (
-                <button
-                  onClick={() => setShowMaybes(!showMaybes)}
-                  style={{
-                    background: showMaybes ? "#ffa94d22" : "#1a1a2a",
-                    color: showMaybes ? "#ffa94d" : "#bbb",
-                    border: `1px solid ${showMaybes ? "#ffa94d44" : "#333"}`,
-                    borderRadius: 6, padding: "4px 12px", fontSize: 12, cursor: "pointer", fontWeight: 600,
-                  }}
+          <div className="bits-tag-cloud">
+            {filteredTagCounts.map(([tag, count]) => {
+              const active = selectedTags.has(tag);
+              return (
+                <span
+                  key={tag}
+                  className={`bits-tag-chip ${active ? "active" : ""}`}
+                  onClick={() => toggleTag(tag)}
                 >
-                  Maybes ({maybeBits.length})
-                </button>
-              )}
-              {!showingMaybes && (
-                <button
-                  className="btn btn-secondary"
-                  onClick={reshuffle}
-                  style={{ background: "#1a1a2a", color: "#bbb", border: "1px solid #333", fontSize: 12 }}
-                >
-                  Reshuffle
-                </button>
-              )}
-            </div>
-          )}
+                  {tag} ({count})
+                </span>
+              );
+            })}
+          </div>
         </div>
       )}
 
-      {bitsToShow.map((topic) => (
-        <div key={topic.id} className="card" onClick={() => setSelectedTopic(topic)}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
-              <span style={{ fontWeight: 700, color: "#eee", fontSize: 15 }}>{topic.title}</span>
-              {bitToTouchstone.has(topic.id) && (
-                <span style={{
-                  fontSize: 9, padding: "1px 5px", borderRadius: 4,
-                  background: "#da77f218", color: "#da77f2", border: "1px solid #da77f233",
-                  flexShrink: 0, maxWidth: 180, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
-                }}>
-                  {bitToTouchstone.get(topic.id)}
-                </span>
-              )}
+      {/* Results Summary Bar */}
+      <div className="bits-results-bar">
+        <span>
+          {showingTagResults
+            ? `${tagFilteredBits.length} bit${tagFilteredBits.length !== 1 ? "s" : ""} matching selected tags`
+            : searchResults
+              ? `${searchResults.length} result${searchResults.length !== 1 ? "s" : ""} for "${search.trim()}"`
+              : showingMaybes
+                ? `${maybeBits.length} unassigned bit${maybeBits.length !== 1 ? "s" : ""} with touchstone match candidates`
+                : `${orphanCount} unassigned bits — showing 20 random`
+          }
+        </span>
+        <span className="mono" style={{ fontSize: 11.5 }}>
+          {topics.length} total bits
+        </span>
+      </div>
+
+      {/* Responsive Full-Width Bit Grid */}
+      <div className="bits-grid">
+        {bitsToShow.map((topic) => (
+          <div key={topic.id} className="card bits-card" onClick={() => setSelectedTopic(topic)}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8, flexWrap: "wrap" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flex: 1, minWidth: 0, flexWrap: "wrap" }}>
+                <span className="bits-card-title">{topic.title}</span>
+                {bitToTouchstone.has(topic.id) && (
+                  <span className="bits-ts-badge" title={bitToTouchstone.get(topic.id)}>
+                    {bitToTouchstone.get(topic.id)}
+                  </span>
+                )}
+              </div>
               {(() => {
                 const p = parseFilenameClient(topic.sourceFile || "");
                 const rc = ratingColor(p.rating);
                 return (
-                  <span style={{ fontSize: 10, fontFamily: "'JetBrains Mono', monospace", flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 3 }}>
-                    {p.rating && <span style={{ padding: "1px 4px", borderRadius: 3, background: rc.bg, color: rc.fg, fontWeight: 700, ...RATING_FONT }}>{p.rating}</span>}
-                    <span style={{ padding: "2px 6px", borderRadius: 4, background: "#1a1a2a", color: "#888" }}>{p.title}</span>
-                    {p.duration && <span style={{ color: "#74c0fc" }}>{p.duration}</span>}
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
+                    {p.rating && (
+                      <span style={{ padding: "1px 5px", borderRadius: 4, background: rc.bg, color: rc.fg, fontWeight: 700, fontSize: 10, ...RATING_FONT }}>
+                        {p.rating}
+                      </span>
+                    )}
+                    <span className="bits-source-chip">{p.title}</span>
+                    {p.duration && <span className="mono" style={{ fontSize: 11, color: "var(--info)" }}>{p.duration}</span>}
                   </span>
                 );
               })()}
             </div>
-          </div>
-          <div style={{ marginTop: 6, fontSize: 13, color: "#999", lineHeight: 1.5 }}>
-            {topic.summary}
-          </div>
-          {(topic.tags || []).length > 0 && (
-            <div style={{ marginTop: 8, display: "flex", flexWrap: "wrap", gap: 2 }}>
-              {(topic.tags || []).map((tag, ti) => {
-                const norm = tag.trim().replace(/\s+/g, "-").toLowerCase();
-                const isSelected = showingTagResults && selectedTags.has(norm);
-                return (
-                  <span key={`${tag}-${ti}`} className="tag-pill" style={{
-                    background: isSelected ? "#ffa94d15" : "#ff6b6b10",
-                    color: isSelected ? "#ffa94d" : "#ff8888",
-                    border: `1px solid ${isSelected ? "#ffa94d30" : "#ff6b6b20"}`,
-                    fontSize: 10,
-                  }}>
-                    #{tag}
-                  </span>
-                );
-              })}
-            </div>
-          )}
-          {!touchstoneBitIds.has(topic.id) && (() => {
-            const matchedTs = new Map();
-            const topicMatches = getMatchesForTopic(topic.id);
-            for (const m of topicMatches) {
-              const otherId = m.sourceId === topic.id ? m.targetId : m.sourceId;
-              const tsList = bitTouchstoneMap.get(otherId);
-              if (tsList) {
-                for (const ts of tsList) {
-                  if (!matchedTs.has(ts.id)) matchedTs.set(ts.id, { ...ts, matchPct: m.matchPercentage || (m.confidence || 0) * 100 });
+
+            {topic.summary && (
+              <div className="bits-card-summary">{topic.summary}</div>
+            )}
+
+            {(topic.tags || []).length > 0 && (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                {(topic.tags || []).map((tag, ti) => {
+                  const norm = tag.trim().replace(/\s+/g, "-").toLowerCase();
+                  const isSelected = showingTagResults && selectedTags.has(norm);
+                  return (
+                    <span
+                      key={`${tag}-${ti}`}
+                      className={`bits-inline-tag ${isSelected ? "selected" : ""}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setTagsOpen(true);
+                        toggleTag(norm);
+                      }}
+                      title={`Filter by #${norm}`}
+                    >
+                      #{tag}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+
+            {!touchstoneBitIds.has(topic.id) && (() => {
+              const matchedTs = new Map();
+              const topicMatches = getMatchesForTopic(topic.id);
+              for (const m of topicMatches) {
+                const otherId = m.sourceId === topic.id ? m.targetId : m.sourceId;
+                const tsList = bitTouchstoneMap.get(otherId);
+                if (tsList) {
+                  for (const ts of tsList) {
+                    if (!matchedTs.has(ts.id)) matchedTs.set(ts.id, { ...ts, matchPct: m.matchPercentage || (m.confidence || 0) * 100 });
+                  }
                 }
               }
-            }
-            if (matchedTs.size === 0) return null;
-            const sorted = [...matchedTs.values()].sort((a, b) => b.matchPct - a.matchPct);
-            return (
-              <div style={{ marginTop: 6, display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center" }}>
-                <span style={{ fontSize: 9, color: "#666", marginRight: 2 }}>maybe:</span>
-                {sorted.map((ts) => (
+              if (matchedTs.size === 0) return null;
+              const sorted = [...matchedTs.values()].sort((a, b) => b.matchPct - a.matchPct);
+              return (
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 5, alignItems: "center", paddingTop: 4, borderTop: "1px solid var(--border-subtle)" }}>
+                  <span className="mono" style={{ fontSize: 10, color: "var(--text-muted)" }}>maybe:</span>
+                  {sorted.map((ts) => (
+                    <span
+                      key={ts.id}
+                      className={`bits-maybe-pill ${ts.category === "confirmed" ? "confirmed" : "possible"}`}
+                    >
+                      {ts.keyword ? `${ts.keyword} · ` : ""}{ts.name} ({Math.round(ts.matchPct)}%)
+                      {onAddToTouchstone && (
+                        <button
+                          onClick={(e) => { e.stopPropagation(); onAddToTouchstone(topic.id, ts.id); }}
+                          className="btn-sm btn-green"
+                          style={{ padding: "0 5px", fontSize: 10, lineHeight: "16px", fontWeight: 700 }}
+                          title={`Add to ${ts.name}`}
+                        >
+                          +
+                        </button>
+                      )}
+                    </span>
+                  ))}
+                </div>
+              );
+            })()}
+
+            {showingTagResults && (bitTouchstoneMap.get(topic.id) || []).length > 0 && (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
+                {(bitTouchstoneMap.get(topic.id) || []).map((ts) => (
                   <span
                     key={ts.id}
-                    style={{
-                      fontSize: 10, padding: "2px 8px", borderRadius: 4, fontWeight: 600,
-                      background: ts.category === "confirmed" ? "#51cf6618" : "#ffa94d18",
-                      color: ts.category === "confirmed" ? "#51cf66" : "#ffa94d",
-                      display: "inline-flex", alignItems: "center", gap: 4,
-                    }}
+                    className={`bits-maybe-pill ${ts.category === "confirmed" ? "confirmed" : "possible"}`}
                   >
-                    {ts.keyword ? `${ts.keyword} · ` : ""}{ts.name} ({Math.round(ts.matchPct)}%)
-                    {onAddToTouchstone && (
-                      <button
-                        onClick={(e) => { e.stopPropagation(); onAddToTouchstone(topic.id, ts.id); }}
-                        style={{
-                          background: "#51cf6622", border: "1px solid #51cf6644", color: "#51cf66",
-                          borderRadius: 3, padding: "0 4px", fontSize: 9, cursor: "pointer",
-                          fontWeight: 700, lineHeight: "16px",
-                        }}
-                      >
-                        +
-                      </button>
-                    )}
+                    {ts.keyword ? `${ts.keyword} · ` : ""}{ts.name} ({ts.instances?.length || 0}x)
                   </span>
                 ))}
               </div>
-            );
-          })()}
-          {showingTagResults && (bitTouchstoneMap.get(topic.id) || []).length > 0 && (
-            <div style={{ marginTop: 8, display: "flex", flexWrap: "wrap", gap: 4 }}>
-              {(bitTouchstoneMap.get(topic.id) || []).map((ts) => (
-                <span
-                  key={ts.id}
-                  style={{
-                    fontSize: 10, padding: "2px 8px", borderRadius: 4, fontWeight: 600,
-                    background: ts.category === "confirmed" ? "#51cf6618" : "#ffa94d18",
-                    color: ts.category === "confirmed" ? "#51cf66" : "#ffa94d",
-                  }}
-                >
-                  {ts.keyword ? `${ts.keyword} · ` : ""}{ts.name} ({ts.instances?.length || 0}x)
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
-      ))}
+            )}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

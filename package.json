@@ -7,6 +7,9 @@
   "scripts": {
     "dev": "vite",
     "dev:full": "concurrently \"npm run server\" \"npm run dev\"",
+    "dev:v2": "concurrently \"npm run server:v2\" \"npm run ui:v2\"",
+    "server:v2": "uv run --directory backend uvicorn app.main:app --reload --port 8000",
+    "ui:v2": "npm run dev --prefix frontend",
     "server": "node server.js",
     "build": "vite build",
     "preview": "vite preview"

@@ -1,0 +1,36 @@
+[project]
+name = "topix-backend"
+version = "2.0.0"
+description = "Topix v2 local backend: SQLite + FTS5 + sqlite-vec + hybrid retrieval + Leiden clustering"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.34.0",
+    "httpx>=0.28.0",
+    "pydantic>=2.10.0",
+    "pydantic-settings>=2.7.0",
+    "sqlite-vec>=0.1.6",
+    "numpy>=2.0.0",
+    "igraph>=0.11.8",
+    "leidenalg>=0.10.2",
+    "rich>=13.9.0",
+]
+
+[project.optional-dependencies]
+asr = [
+    "faster-whisper>=1.1.0",
+]
+eval = [
+    "scipy>=1.14.0",
+    "scikit-learn>=1.6.0",
+    "torch>=2.5.0",
+    "sentence-transformers>=3.4.0",
+]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }

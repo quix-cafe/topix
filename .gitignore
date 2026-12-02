@@ -13,4 +13,6 @@ __pycache__/
 *.db-wal
 *.db-shm
 backend/eval/cache/
+*.tsbuildinfo
+
 

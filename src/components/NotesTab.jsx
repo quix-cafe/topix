@@ -503,7 +503,7 @@ export default function NotesTab({
     try {
       const note = notes.find(n => n.id === noteId);
       if (!note) return;
-      const vec = await embedText(note.text, embeddingModel || "mxbai-embed-large");
+      const vec = await embedText(note.text, embeddingModel || "qwen3-embedding:0.6b");
       setSuggestStatus("Finding nearest bits...");
       const nearest = embeddingStore.findNearestByVector(vec, 20, new Set());
 
@@ -537,7 +537,7 @@ export default function NotesTab({
       const note = unmatched[i];
       setBulkProgress({ done: i, total: unmatched.length, matched });
       try {
-        const vec = await embedText(note.text, embeddingModel || "mxbai-embed-large");
+        const vec = await embedText(note.text, embeddingModel || "qwen3-embedding:0.6b");
         const nearest = embeddingStore.findNearestByVector(vec, 10, new Set());
         let bestTs = null, bestScore = 0;
         for (const { bitId, score } of nearest) {
@@ -559,13 +559,9 @@ export default function NotesTab({
   const FilterBtn = ({ label, value, current, onClick, first, last }) => (
     <button
       onClick={() => onClick(value)}
+      className={`notes-seg-btn ${current === value ? "active" : ""}`}
       style={{
-        padding: "3px 8px", border: "1px solid",
-        borderColor: current === value ? "#6366f1" : "#333",
-        background: current === value ? "#6366f1" : "#0c0c14",
-        color: current === value ? "#fff" : "#999",
-        cursor: "pointer", fontSize: 11,
-        borderRadius: first && last ? 4 : first ? "4px 0 0 4px" : last ? "0 4px 4px 0" : 0,
+        borderRadius: first && last ? 6 : first ? "6px 0 0 6px" : last ? "0 6px 6px 0" : 0,
         marginLeft: first ? 0 : -1,
       }}
     >
@@ -579,7 +575,7 @@ export default function NotesTab({
     if (cat === "setlist") cat = "set";
     const c = CATEGORY_COLORS[cat] || CATEGORY_COLORS.misc;
     return (
-      <span style={{ fontSize: 9, padding: "1px 5px", borderRadius: 6, background: c.bg, color: c.color, border: `1px solid ${c.border}`, marginLeft: 4 }}>
+      <span style={{ fontSize: 9.5, padding: "1px 6px", borderRadius: 6, background: c.bg, color: c.color, border: `1px solid ${c.border}`, marginLeft: 4 }}>
         {cat}
       </span>
     );
@@ -588,15 +584,16 @@ export default function NotesTab({
   const showSidebar = tagList.length > 0;
 
   return (
-    <div style={{ padding: 16, maxWidth: 1100, margin: "0 auto" }}>
+    <div className="notes-root">
       {/* Filters */}
-      <div style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 12, flexWrap: "wrap" }}>
+      <div className="notes-toolbar">
         <input
           type="text"
           placeholder="Search notes..."
           value={search}
           onChange={e => { setSearch(e.target.value); setPage(0); }}
-          style={{ padding: "4px 10px", borderRadius: 4, border: "1px solid #333", background: "#0d1020", color: "#e2e8f0", width: 160, fontSize: 12 }}
+          className="dark-input"
+          style={{ width: 220, padding: "6px 10px" }}
         />
         {/* Source group */}
         <div style={{ display: "flex" }}>
@@ -704,48 +701,42 @@ export default function NotesTab({
       </div>
 
       {/* Results count */}
-      <div style={{ fontSize: 12, color: "#64748b", marginBottom: 8, display: "flex", alignItems: "center", gap: 8 }}>
+      <div className="bits-results-bar">
         <span>
-          {filtered.length} notes{filtered.length !== notes.length ? ` (filtered from ${notes.length})` : ""}
+          <strong style={{ color: "var(--text-primary)" }}>{filtered.length}</strong> notes{filtered.length !== notes.length ? ` (filtered from ${notes.length})` : ""}
           {matchedCount > 0 && ` \u2014 ${matchedCount} matched`}
           {!rearranging && pageCount > 1 && ` \u2014 page ${page + 1}/${pageCount}`}
           {rearranging && " \u2014 drag to reorder"}
         </span>
-        {!rearranging && embeddingStore && topics?.length > 0 && (
-          <button
-            onClick={suggestMatchesBulk}
-            disabled={bulkSuggesting}
-            style={{
-              padding: "2px 8px", borderRadius: 4, border: "1px solid #555", fontSize: 11,
-              background: bulkSuggesting ? "#1e293b" : "transparent",
-              color: bulkSuggesting ? "#64748b" : "#6ee7b7",
-              cursor: bulkSuggesting ? "wait" : "pointer",
-            }}
-          >
-            {bulkSuggesting ? `Suggesting ${bulkProgress?.done || 0}/${bulkProgress?.total || 0}...` : "Suggest All Matches"}
-          </button>
-        )}
-        {bulkProgress && !bulkSuggesting && bulkProgress.matched > 0 && (
-          <span style={{ color: "#6ee7b7", fontSize: 11 }}>
-            {bulkProgress.matched} auto-matched
-          </span>
-        )}
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          {!rearranging && embeddingStore && topics?.length > 0 && (
+            <button
+              onClick={suggestMatchesBulk}
+              disabled={bulkSuggesting}
+              className="btn-sm btn-green"
+            >
+              {bulkSuggesting ? `Suggesting ${bulkProgress?.done || 0}/${bulkProgress?.total || 0}...` : "Suggest All Matches"}
+            </button>
+          )}
+          {bulkProgress && !bulkSuggesting && bulkProgress.matched > 0 && (
+            <span className="mono" style={{ color: "var(--success)", fontSize: 11.5, fontWeight: 600 }}>
+              {bulkProgress.matched} auto-matched
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Main content: sidebar + cards */}
-      <div style={{ display: "flex", gap: 16 }}>
+      <div style={{ display: "flex", gap: 18 }}>
         {/* ClickUp list sidebar */}
         {showSidebar && tagList.length > 0 && (
-          <div style={{ width: 160, flexShrink: 0, borderRight: "1px solid #334155", paddingRight: 12 }}>
+          <div className="notes-sidebar">
             {/* Category filter dropdown */}
             <select
               value={listCategoryFilter}
               onChange={e => setListCategoryFilter(e.target.value)}
-              style={{
-                width: "100%", padding: "3px 6px", borderRadius: 4, fontSize: 11,
-                border: "1px solid #555", background: "#0f172a", color: "#e2e8f0",
-                cursor: "pointer", marginBottom: 8,
-              }}
+              className="dark-input"
+              style={{ width: "100%", padding: "5px 8px", fontSize: 12, marginBottom: 10 }}
             >
               <option value="all">All categories</option>
               {CATEGORIES.map(({ key, label }) => (
@@ -753,7 +744,7 @@ export default function NotesTab({
               ))}
             </select>
             {/* Selected list details — always visible to prevent layout jumps */}
-            <div style={{ marginBottom: 10, paddingBottom: 8, borderBottom: "1px solid #334155", minHeight: 44 }}>
+            <div style={{ marginBottom: 10, paddingBottom: 8, borderBottom: "1px solid var(--border-subtle)", minHeight: 44 }}>
               {tagFilter !== "all" && tagFilter !== "(unlisted)" ? (
                 <>
                   {renamingList ? (
@@ -764,13 +755,14 @@ export default function NotesTab({
                         onChange={e => setRenameValue(e.target.value)}
                         onBlur={commitRename}
                         onKeyDown={e => { if (e.key === "Escape") setRenamingList(false); }}
-                        style={{ padding: "2px 6px", borderRadius: 4, border: "1px solid #6366f1", background: "#1e293b", color: "#e2e8f0", fontSize: 12, fontWeight: 600, width: "100%", boxSizing: "border-box" }}
+                        className="dark-input"
+                        style={{ padding: "3px 6px", fontSize: 12, fontWeight: 600, width: "100%" }}
                       />
                     </form>
                   ) : (
                     <div
                       onClick={startRename}
-                      style={{ fontSize: 12, fontWeight: 600, color: "#e2e8f0", cursor: "pointer", borderBottom: "1px dashed #475569", marginBottom: 4, display: "inline-block" }}
+                      style={{ fontSize: 12.5, fontWeight: 700, color: "var(--text-primary)", cursor: "pointer", borderBottom: "1px dashed var(--border-strong)", marginBottom: 4, display: "inline-block" }}
                       title="Click to rename"
                     >
                       {tagFilter}

@@ -81,7 +81,7 @@ const initialState = {
   debugMode: false,
   debugLog: [],
   huntProgress: null,
-  embeddingModel: "mxbai-embed-large",
+  embeddingModel: "qwen3-embedding:0.6b",
   embeddingStatus: { cached: 0, total: 0 },
   notes: [],
   sets: [],

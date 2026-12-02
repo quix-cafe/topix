@@ -6,6 +6,7 @@ import { findSimilarBits } from "../utils/similaritySearch";
 import { embedText } from "../utils/embeddings";
 import { runHuntBatches } from "../utils/huntRunner";
 import { recalcMatchScores } from "../utils/touchstoneDetector";
+import { getHybridCandidatesV2 } from "../utils/v2Engine";
 
 export function useHunting(ctx) {
   const { dispatch, stateRef, addDebugEntry, embeddingStore, huntControllerRef } = ctx;
@@ -235,17 +236,42 @@ export function useHunting(ctx) {
     const existingPairs = new Set(s.matches.map((m) => [m.sourceId, m.targetId].sort().join(':')));
 
     let useEmbeddings = false;
-    const embModel = stateRef.current.embeddingModel;
+    let hybridCandidatesByBitId = null;
+    const embModel = stateRef.current.embeddingModel || "qwen3-embedding:0.6b";
+
+    // Prefer v2 Hybrid Retrieval (qwen3-embedding:0.6b + SQLite FTS5 BM25)
     try {
-      set('status', `Embedding ${s.topics.length} bits...`);
-      await embeddingStore.ensureEmbeddings(s.topics, embModel, ({ done, total, status }) => {
-        set('status', status);
-        set('embeddingStatus', { cached: done, total });
+      set('status', `Running v2 Hybrid Retrieval (qwen3 + FTS5) across ${s.topics.length} bits...`);
+      const v2Res = await getHybridCandidatesV2({
+        bits: s.topics,
+        queryBitIds: s.topics.map((b) => b.id),
+        topK: 16,
+        crossTranscriptOnly: true,
+        embedModel: embModel,
       });
-      useEmbeddings = true;
+      if (v2Res?.candidatesByBitId) {
+        hybridCandidatesByBitId = v2Res.candidatesByBitId;
+        set('embeddingStatus', {
+          cached: v2Res.embedStats?.total ?? s.topics.length,
+          total: s.topics.length,
+        });
+      }
     } catch (err) {
-      console.warn("[Hunt] Embedding failed, falling back to text search:", err.message);
-      set('status', "Embeddings unavailable, using text-based search...");
+      console.warn("[Hunt v2] Hybrid retrieval unavailable, falling back to browser embeddings:", err.message);
+    }
+
+    if (!hybridCandidatesByBitId) {
+      try {
+        set('status', `Embedding ${s.topics.length} bits...`);
+        await embeddingStore.ensureEmbeddings(s.topics, embModel, ({ done, total, status }) => {
+          set('status', status);
+          set('embeddingStatus', { cached: done, total });
+        });
+        useEmbeddings = true;
+      } catch (err) {
+        console.warn("[Hunt] Embedding failed, falling back to text search:", err.message);
+        set('status', "Embeddings unavailable, using text-based search...");
+      }
     }
 
     const bitsById = new Map(s.topics.map(b => [b.id, b]));
@@ -255,7 +281,13 @@ export function useHunting(ctx) {
       if (crossTranscript.length === 0) continue;
 
       let candidates;
-      if (useEmbeddings) {
+      if (hybridCandidatesByBitId) {
+        const crossIds = new Set(crossTranscript.map(b => b.id));
+        candidates = (hybridCandidatesByBitId[bit.id] || [])
+          .filter(n => crossIds.has(n.bitId))
+          .filter(n => !existingPairs.has([bit.id, n.bitId].sort().join(':')))
+          .map(n => bitsById.get(n.bitId)).filter(Boolean);
+      } else if (useEmbeddings) {
         const excludeIds = new Set(s.topics.filter(b => b.sourceFile === bit.sourceFile).map(b => b.id));
         const crossIds = new Set(crossTranscript.map(b => b.id));
         const neighbors = embeddingStore.findNearest(bit.id, 16, excludeIds);
@@ -325,22 +357,49 @@ export function useHunting(ctx) {
     const existingPairs = new Set(s.matches.map((m) => [m.sourceId, m.targetId].sort().join(':')));
 
     let useEmbeddings = false;
-    const embModel = stateRef.current.embeddingModel;
+    let hybridCandidatesByBitId = null;
+    const embModel = stateRef.current.embeddingModel || "qwen3-embedding:0.6b";
+    const allBits = [...trBits, ...otherBits];
+
     try {
-      const allBits = [...trBits, ...otherBits];
-      set('status', `Embedding ${allBits.length} bits...`);
-      await embeddingStore.ensureEmbeddings(allBits, embModel, ({ done, total, status }) => {
-        set('status', status);
-        set('embeddingStatus', { cached: done, total });
+      set('status', `Running v2 Hybrid Retrieval for "${transcript.name}"...`);
+      const v2Res = await getHybridCandidatesV2({
+        bits: allBits,
+        queryBitIds: trBits.map((b) => b.id),
+        topK: 10,
+        crossTranscriptOnly: true,
+        embedModel: embModel,
       });
-      useEmbeddings = true;
-    } catch (err) { console.warn("[HuntTranscript] Embedding failed, falling back to text search:", err.message); }
+      if (v2Res?.candidatesByBitId) {
+        hybridCandidatesByBitId = v2Res.candidatesByBitId;
+        set('embeddingStatus', { cached: allBits.length, total: allBits.length });
+      }
+    } catch (err) {
+      console.warn("[HuntTranscript v2] Falling back to browser embeddings:", err.message);
+    }
+
+    if (!hybridCandidatesByBitId) {
+      try {
+        set('status', `Embedding ${allBits.length} bits...`);
+        await embeddingStore.ensureEmbeddings(allBits, embModel, ({ done, total, status }) => {
+          set('status', status);
+          set('embeddingStatus', { cached: done, total });
+        });
+        useEmbeddings = true;
+      } catch (err) { console.warn("[HuntTranscript] Embedding failed, falling back to text search:", err.message); }
+    }
 
     const bitsById = new Map(s.topics.map(b => [b.id, b]));
     const batches = [];
     for (const bit of trBits) {
       let candidates;
-      if (useEmbeddings) {
+      if (hybridCandidatesByBitId) {
+        const sameFileIds = new Set(trBits.map(b => b.id));
+        candidates = (hybridCandidatesByBitId[bit.id] || [])
+          .filter(n => !sameFileIds.has(n.bitId))
+          .filter(n => !existingPairs.has([bit.id, n.bitId].sort().join(':')))
+          .map(n => bitsById.get(n.bitId)).filter(Boolean);
+      } else if (useEmbeddings) {
         const sameFileIds = new Set(trBits.map(b => b.id));
         const neighbors = embeddingStore.findNearest(bit.id, 8, sameFileIds);
         candidates = neighbors

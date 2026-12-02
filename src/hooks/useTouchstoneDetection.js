@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
 import { detectTouchstones } from "../utils/touchstoneDetector";
+import { detectTouchstonesLeidenV2 } from "../utils/v2Engine";
 import { assembleAndMergeTouchstones } from "../utils/touchstoneAssembler";
 import { autoRelateTouchstones } from "../utils/flowRelations";
 import { autoNameTouchstones } from "../utils/touchstoneNaming";
@@ -37,19 +38,31 @@ export function useTouchstoneDetection(ctx, { topics, matches, processing }) {
     touchstoneNameCache.current.set(key, name);
   }, []);
 
-  const runDetection = useCallback(() => {
+  const runDetection = useCallback(async () => {
     const s = stateRef.current;
     if (!s.topics || s.topics.length < 2) return;
     const keyOf = (ts) => [...ts.bitIds].sort().join(",");
 
-    const detected = detectTouchstones(s.topics, s.matches || [], 2);
-    const prev = s.touchstones || {};
-    const assembled = assembleAndMergeTouchstones({ detected, previousTouchstones: prev, topics: s.topics, matches: s.matches || [], findCachedName });
+    let detected = null;
+    let engineLabel = "Union-Find";
+    try {
+      detected = await detectTouchstonesLeidenV2({ topics: s.topics, matches: s.matches || [], minFrequency: 2 });
+      if (detected) engineLabel = "Leiden v2";
+    } catch (err) {
+      console.warn("[Touchstones v2] Leiden unavailable, falling back to Union-Find:", err.message);
+    }
+    if (!detected) {
+      detected = detectTouchstones(s.topics, s.matches || [], 2);
+    }
+
+    const latest = stateRef.current;
+    const prev = latest.touchstones || {};
+    const assembled = assembleAndMergeTouchstones({ detected, previousTouchstones: prev, topics: latest.topics, matches: latest.matches || [], findCachedName });
     assembled._unlinkedPairs = prev._unlinkedPairs || [];
-    const result = autoRelateTouchstones(assembled, s.topics);
+    const result = autoRelateTouchstones(assembled, latest.topics);
     set('touchstones', result);
-    lastDetectionKey.current = `${s.topics.length}:${(s.matches || []).length}`;
-    set('status', `Re-detected touchstones: ${(result.confirmed || []).length} confirmed, ${(result.possible || []).length} possible`);
+    lastDetectionKey.current = `${latest.topics.length}:${(latest.matches || []).length}`;
+    set('status', `Re-detected touchstones (${engineLabel}): ${(result.confirmed || []).length} confirmed, ${(result.possible || []).length} possible`);
 
     // Auto-name unnamed possibles
     const toName = result.possible.filter(ts => {
@@ -90,7 +103,8 @@ export function useTouchstoneDetection(ctx, { topics, matches, processing }) {
   useEffect(() => {
     if (processing) return;
 
-    const debounceTimer = setTimeout(() => {
+    let cancelled = false;
+    const debounceTimer = setTimeout(async () => {
       if (topics.length < 2) {
         set('touchstones', { confirmed: [], possible: [], rejected: [] });
         return;
@@ -103,8 +117,17 @@ export function useTouchstoneDetection(ctx, { topics, matches, processing }) {
 
       const keyOf = (ts) => [...ts.bitIds].sort().join(",");
 
-      // ── Detection + assembly ──
-      const detected = detectTouchstones(topics, matches, 2);
+      // ── Detection (Leiden v2 with automatic Union-Find fallback) + assembly ──
+      let detected = null;
+      try {
+        detected = await detectTouchstonesLeidenV2({ topics, matches, minFrequency: 2 });
+      } catch (err) {
+        console.warn("[Touchstones v2] Auto-detect falling back to Union-Find:", err.message);
+      }
+      if (cancelled) return;
+      if (!detected) {
+        detected = detectTouchstones(topics, matches, 2);
+      }
       const prev = stateRef.current.touchstones || {};
       const assembled = assembleAndMergeTouchstones({ detected, previousTouchstones: prev, topics, matches, findCachedName });
       assembled._unlinkedPairs = prev._unlinkedPairs || [];
@@ -201,6 +224,7 @@ export function useTouchstoneDetection(ctx, { topics, matches, processing }) {
     }, 2000);
 
     return () => {
+      cancelled = true;
       clearTimeout(debounceTimer);
       // Abort in-flight naming when dependencies change or component unmounts
       if (touchstoneNamingController.current) {

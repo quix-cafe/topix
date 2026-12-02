@@ -11,7 +11,7 @@ import json
 
 from app.config import settings
 from app.db.connection import init_db
-from app.routes import bits, system, touchstones, workspace
+from app.routes import bits, system, touchstones, v2_bridge, workspace
 
 
 @asynccontextmanager
@@ -46,3 +46,4 @@ app.include_router(system.router, prefix="/api")
 app.include_router(bits.router, prefix="/api")
 app.include_router(touchstones.router, prefix="/api")
 app.include_router(workspace.router, prefix="/api")
+app.include_router(v2_bridge.router, prefix="/api/v2")

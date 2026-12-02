@@ -1,6 +1,6 @@
 # Topix v2
 
-Local-first stand-up comedy transcript parser, hybrid bit matcher, and touchstone studio — tuned for **10 GB VRAM** GPUs (AMD ROCm / NVIDIA) using **Python FastAPI + SQLite (`FTS5` + `sqlite-vec`) + Ollama + React 19 / TypeScript**.
+Your full Topix UI (`src/` — Play, Bits, Analytics, Graph, Errors, Touchstones, Transcripts/Mix, Notes, Sets, Settings) powered under the hood by the **Topix v2 Python FastAPI + SQLite (`FTS5` + `sqlite-vec`) + Hybrid Retrieval + Leiden Clustering + Single-Pass Structured Parser** engine, tuned for **10 GB VRAM** GPUs.
 
 ## What Changed from v1
 
@@ -23,13 +23,13 @@ ollama pull qwen3-embedding:0.6b
 
 # 2. Install backend + frontend dependencies
 uv sync --directory backend --extra asr
-npm install --prefix frontend
+npm install
 
 # 3. (Optional) Import a Topix v1 JSON backup into topix_v2.db
 PYTHONPATH=backend backend/.venv/bin/python -m app.db.migrate_v1 \
   --backup topix-backup-2026-12-02.json --overwrite
 
-# 4. Run backend (:8000) + frontend (:5173) together
+# 4. Run full UI (:5173) + Node audio server (:3001) + Python v2 engine (:8000)
 npm run dev:v2
 ```
 

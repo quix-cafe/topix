@@ -1,0 +1,352 @@
+"""Bridge endpoints (/api/v2/*) adapting the Topix v2 engine directly to the full v1 React UI."""
+
+from __future__ import annotations
+
+import json
+import time
+import uuid
+from collections import defaultdict
+
+import igraph as ig
+import leidenalg
+from fastapi import APIRouter
+from pydantic import BaseModel, Field
+
+from app.config import settings
+from app.db.connection import get_conn, rebuild_bit_fts
+from app.ml.clustering import edge_score
+from app.ml.embeddings import sync_bit_embeddings
+from app.ml.llm import ollama_client
+from app.ml.parser import parse_transcript_indexed
+from app.ml.retrieval import find_hybrid_bit_candidates
+
+router = APIRouter(tags=["v2_bridge"])
+
+
+@router.get("/health")
+async def v2_health() -> dict:
+    ollama = await ollama_client.health()
+    with get_conn() as conn:
+        embedded = conn.execute("SELECT COUNT(*) FROM bit_embedding_meta").fetchone()[0]
+        bits = conn.execute("SELECT COUNT(*) FROM bits").fetchone()[0]
+    return {
+        "ok": True,
+        "engine": "topix-v2",
+        "llm_model": settings.llm_model,
+        "embed_model": settings.embed_model,
+        "leiden_resolution": settings.leiden_resolution,
+        "ollama_healthy": ollama["healthy"],
+        "bits_indexed": bits,
+        "vectors_cached": embedded,
+    }
+
+
+# ─── 1. Single-Pass Sentence-Indexed Parser (v1 bit shape) ────────────────────
+
+
+class V2ParseRequest(BaseModel):
+    transcriptId: str
+    sourceFile: str
+    text: str
+    model: str | None = None
+    granularity: str = "standard"
+
+
+@router.post("/parse")
+async def v2_parse_transcript(req: V2ParseRequest) -> dict:
+    utts, bits = await parse_transcript_indexed(
+        transcript_text=req.text,
+        transcript_id=req.transcriptId,
+        source_file=req.sourceFile,
+        model=req.model,
+        granularity=req.granularity,
+    )
+    v1_bits = [
+        {
+            "id": b["id"],
+            "title": b["title"],
+            "summary": b["summary"],
+            "fullText": b["full_text"],
+            "tags": b["tags"],
+            "keywords": b["keywords"],
+            "textPosition": {
+                "startChar": b["start_char"],
+                "endChar": b["end_char"],
+            },
+            "sourceFile": b["source_file"],
+            "transcriptId": b["transcript_id"],
+            "editHistory": [],
+            "parsedWithModel": b["parsed_with_model"],
+            "timestamp": b["timestamp"],
+        }
+        for b in bits
+    ]
+    covered = sum(b["end_char"] - b["start_char"] for b in bits)
+    coverage_pct = min(100, round((covered / max(1, len(req.text))) * 100))
+    return {
+        "bits": v1_bits,
+        "utterances": len(utts),
+        "coveragePercent": coverage_pct,
+    }
+
+
+# ─── 2. Hybrid Retrieval (qwen3-embedding:0.6b + SQLite FTS5 BM25) ───────────
+
+
+class V1BitPayload(BaseModel):
+    id: str
+    title: str = ""
+    summary: str = ""
+    fullText: str = ""
+    sourceFile: str = ""
+    transcriptId: str | None = None
+
+
+class V2HybridCandidatesRequest(BaseModel):
+    bits: list[V1BitPayload]
+    queryBitIds: list[str]
+    topK: int = 16
+    crossTranscriptOnly: bool = True
+    embedModel: str | None = None
+
+
+@router.post("/hybrid-candidates")
+async def v2_hybrid_candidates(req: V2HybridCandidatesRequest) -> dict:
+    """
+    Syncs any new/edited bits into SQLite FTS5 + sqlite-vec (qwen3-embedding:0.6b)
+    and returns ranked hybrid candidates for each requested queryBitId.
+    """
+    now_ms = int(time.time() * 1000)
+    emb_model = req.embedModel or settings.embed_model
+
+    with get_conn() as conn:
+        # Upsert any bits that are missing or whose text changed
+        existing = {
+            r["id"]: (r["title"], r["full_text"], r["source_file"])
+            for r in conn.execute("SELECT id, title, full_text, source_file FROM bits").fetchall()
+        }
+        changed_ids: list[str] = []
+        for b in req.bits:
+            prev = existing.get(b.id)
+            if prev is None:
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO bits
+                        (id, source_file, title, summary, full_text, timestamp)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (b.id, b.sourceFile, b.title, b.summary, b.fullText, now_ms),
+                )
+                changed_ids.append(b.id)
+            elif prev[0] != b.title or prev[1] != b.fullText or prev[2] != b.sourceFile:
+                conn.execute(
+                    """
+                    UPDATE bits
+                    SET title = ?, summary = ?, full_text = ?, source_file = ?, timestamp = ?
+                    WHERE id = ?
+                    """,
+                    (b.title, b.summary, b.fullText, b.sourceFile, now_ms, b.id),
+                )
+                changed_ids.append(b.id)
+
+        for cid in changed_ids:
+            rebuild_bit_fts(conn, cid)
+        if changed_ids:
+            conn.commit()
+
+        # Embed only missing/stale bits with qwen3-embedding:0.6b
+        all_ids = [b.id for b in req.bits]
+        embed_stats = await sync_bit_embeddings(conn, model=emb_model, bit_ids=all_ids)
+
+        candidates_by_bit: dict[str, list[dict]] = {}
+        for qid in req.queryBitIds:
+            cands = find_hybrid_bit_candidates(
+                conn,
+                source_bit_id=qid,
+                top_k=req.topK,
+                cross_transcript_only=req.crossTranscriptOnly,
+                min_hybrid_score=0.22,
+            )
+            candidates_by_bit[qid] = [
+                {
+                    "bitId": c.bit_id,
+                    "score": c.hybrid_score,
+                    "denseScore": c.dense_score,
+                    "bm25Score": c.bm25_score,
+                }
+                for c in cands
+            ]
+
+    return {
+        "embedStats": embed_stats,
+        "candidatesByBitId": candidates_by_bit,
+    }
+
+
+# ─── 3. Leiden Community Detection (returns exact v1 detectTouchstones shape) ─
+
+
+class V2LeidenDetectRequest(BaseModel):
+    topics: list[dict]
+    matches: list[dict]
+    minFrequency: int = 2
+    resolution: float | None = None
+    minEdgeScore: float | None = None
+
+
+@router.post("/leiden-detect")
+async def v2_leiden_detect(req: V2LeidenDetectRequest) -> dict:
+    """
+    Runs Leiden community detection (res=6.0, 72.9% Pair F1 vs Union-Find's 29.7%)
+    and returns `{ confirmed: [], possible: [...], rejected: [] }` in the exact
+    object shape expected by v1's `assembleAndMergeTouchstones`.
+    """
+    res = req.resolution if req.resolution is not None else settings.leiden_resolution
+    min_score = req.minEdgeScore if req.minEdgeScore is not None else settings.leiden_min_edge_score
+
+    bits = req.topics or []
+    if len(bits) < req.minFrequency:
+        return {"confirmed": [], "possible": [], "rejected": []}
+
+    bit_by_id = {b["id"]: b for b in bits if b.get("id")}
+    bit_ids = list(bit_by_id.keys())
+    id_to_idx = {bid: i for i, bid in enumerate(bit_ids)}
+
+    edge_weights: dict[tuple[int, int], float] = {}
+    edge_meta: dict[tuple[str, str], dict] = {}
+
+    for m in req.matches or []:
+        rel = m.get("relationship")
+        if rel not in ("same_bit", "evolved"):
+            continue
+        s, t = m.get("sourceId"), m.get("targetId")
+        if s not in id_to_idx or t not in id_to_idx or s == t:
+            continue
+        pct = int(round(m.get("matchPercentage") or (m.get("confidence") or 0) * 100))
+        sc = edge_score(rel, pct)
+        if sc < min_score:
+            continue
+        u, v = sorted((id_to_idx[s], id_to_idx[t]))
+        w = sc / 100.0
+        if (u, v) not in edge_weights or w > edge_weights[(u, v)]:
+            edge_weights[(u, v)] = w
+            edge_meta[tuple(sorted((s, t)))] = {
+                "pct": pct,
+                "conf": pct / 100.0,
+                "rel": rel,
+                "reason": m.get("reason") or "",
+            }
+
+    g = ig.Graph(n=len(bit_ids))
+    if edge_weights:
+        edges = list(edge_weights.keys())
+        g.add_edges(edges)
+        g.es["weight"] = [edge_weights[e] for e in edges]
+
+    partition = leidenalg.find_partition(
+        g,
+        leidenalg.RBConfigurationVertexPartition,
+        weights="weight" if edge_weights else None,
+        resolution_parameter=res,
+        seed=42,
+    )
+
+    now_ms = int(time.time() * 1000)
+    possible: list[dict] = []
+
+    for cluster_indices in partition:
+        if len(cluster_indices) < req.minFrequency:
+            continue
+        member_ids = [bit_ids[i] for i in cluster_indices]
+        member_bits = [bit_by_id[bid] for bid in member_ids]
+
+        # Collect internal edges for matchInfo and per-instance confidence
+        same_bit_count = 0
+        evolved_count = 0
+        confs: list[float] = []
+        pcts: list[int] = []
+        reasons: list[str] = []
+        best_for_bit: dict[str, tuple[float, int, str]] = {}
+
+        for i in range(len(member_ids)):
+            for j in range(i + 1, len(member_ids)):
+                key = tuple(sorted((member_ids[i], member_ids[j])))
+                info = edge_meta.get(key)
+                if not info:
+                    continue
+                if info["rel"] == "same_bit":
+                    same_bit_count += 1
+                else:
+                    evolved_count += 1
+                confs.append(info["conf"])
+                pcts.append(info["pct"])
+                if info["reason"] and len(reasons) < 5:
+                    reasons.append(info["reason"])
+                for bid in (member_ids[i], member_ids[j]):
+                    prev = best_for_bit.get(bid)
+                    if prev is None or info["pct"] > prev[1]:
+                        best_for_bit[bid] = (info["conf"], info["pct"], info["rel"])
+
+        avg_conf = (sum(confs) / len(confs)) if confs else 0.8
+        avg_pct = round(sum(pcts) / len(pcts)) if pcts else 80
+        sources = list(dict.fromkeys(b.get("sourceFile") or "" for b in member_bits if b.get("sourceFile")))
+
+        # Collect top tags across members
+        tag_counts: dict[str, int] = defaultdict(int)
+        for b in member_bits:
+            for tag in b.get("tags") or []:
+                tag_counts[str(tag)] += 1
+        top_tags = [t for t, _ in sorted(tag_counts.items(), key=lambda x: x[1], reverse=True)[:10]]
+
+        first_bit = member_bits[0]
+        instances = []
+        for idx_m, b in enumerate(member_bits, start=1):
+            b_conf, b_pct, b_rel = best_for_bit.get(b["id"], (avg_conf, avg_pct, "same_bit"))
+            instances.append(
+                {
+                    "bitId": b["id"],
+                    "sourceFile": b.get("sourceFile") or "",
+                    "title": b.get("title") or "",
+                    "instanceNumber": idx_m,
+                    "confidence": round(b_conf, 3),
+                    "matchPercentage": b_pct,
+                    "relationship": b_rel,
+                }
+            )
+
+        possible.append(
+            {
+                "id": f"touchstone-{now_ms}-{uuid.uuid4().hex[:8]}",
+                "name": first_bit.get("title") or "Untitled Bit",
+                "summary": f"{len(member_ids)} instances — across {len(sources)} transcript{'s' if len(sources) != 1 else ''} (Leiden)",
+                "bitIds": member_ids,
+                "coreBitIds": member_ids[:2],
+                "instances": instances,
+                "firstAppearance": {
+                    "transcriptId": first_bit.get("transcriptId"),
+                    "bitId": first_bit["id"],
+                    "sourceFile": first_bit.get("sourceFile") or "",
+                },
+                "frequency": len(member_ids),
+                "crossTranscript": len(sources) > 1,
+                "sourceCount": len(sources),
+                "tags": top_tags,
+                "commonWords": [],
+                "matchInfo": {
+                    "totalMatches": same_bit_count + evolved_count,
+                    "sameBitCount": same_bit_count,
+                    "evolvedCount": evolved_count,
+                    "relatedCount": 0,
+                    "callbackCount": 0,
+                    "avgConfidence": round(avg_conf, 3),
+                    "avgMatchPercentage": avg_pct,
+                    "reasons": reasons,
+                },
+                "category": "possible",
+                "autoNamed": False,
+                "timestamp": now_ms,
+            }
+        )
+
+    possible.sort(key=lambda ts: (ts["frequency"], ts["matchInfo"]["avgMatchPercentage"]), reverse=True)
+    return {"confirmed": [], "possible": possible, "rejected": []}

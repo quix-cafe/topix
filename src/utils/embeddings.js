@@ -60,7 +60,7 @@ async function _drainEmbedQueue() {
 /**
  * Generate embedding for a single text
  */
-export async function embedText(text, model = "mxbai-embed-large") {
+export async function embedText(text, model = "qwen3-embedding:0.6b") {
   return enqueueEmbed(async () => {
     const res = await fetch("http://localhost:11434/api/embed", {
       method: "POST",
@@ -83,7 +83,7 @@ export async function embedText(text, model = "mxbai-embed-large") {
  * Generate embeddings for multiple texts in batches
  * @param {function} onBatchProgress - callback({batchDone, batchTotal}) called after each batch
  */
-export async function embedBatch(texts, model = "mxbai-embed-large", onBatchProgress) {
+export async function embedBatch(texts, model = "qwen3-embedding:0.6b", onBatchProgress) {
   return enqueueEmbed(async () => {
     const results = [];
     const totalBatches = Math.ceil(texts.length / BATCH_SIZE);
@@ -139,7 +139,7 @@ function textHash(bit) {
  * Deliberately excludes tags/keywords — those cause false positives.
  * Truncates to ~2000 chars to stay within mxbai-embed-large's 512 token context window.
  */
-const MAX_EMBED_CHARS = 2000;
+const MAX_EMBED_CHARS = 24000;
 
 function bitToEmbedText(bit) {
   const title = bit.title || "";

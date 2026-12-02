@@ -5,6 +5,7 @@ import { SYSTEM_PARSE_V3 } from "../utils/prompts";
 import { saveSingleTopic } from "../utils/database";
 import { absorbOrMerge } from "../utils/autoDedup";
 import { runParseLoop } from "../utils/parseLoop";
+import { parseTranscriptV2 } from "../utils/v2Engine";
 
 export function useParsing(ctx, matchBitLiveRef) {
   const { dispatch, stateRef, addDebugEntry, setShouldStop, opQueue, abortControllerRef } = ctx;
@@ -239,6 +240,31 @@ export function useParsing(ctx, matchBitLiveRef) {
           }
         }
 
+        // Prefer v2 single-pass sentence-indexed structured parser when transcript is unparsed and FastAPI is online
+        if (coveredRanges.length === 0) {
+          try {
+            const v2Res = await parseTranscriptV2({
+              transcriptId: tr.id,
+              sourceFile: tr.name,
+              text: tr.text,
+              model: selectedModel,
+              signal: controller.signal,
+            });
+            if (v2Res && Array.isArray(v2Res.bits) && v2Res.bits.length > 0) {
+              for (const bit of v2Res.bits) {
+                saveSingleTopic(bit).catch((err) => console.error("[DB] Save failed:", err));
+              }
+              update('topics', (prev) => [...prev, ...v2Res.bits]);
+              update('foundBits', (prev) => [...prev, ...v2Res.bits]);
+              set('status', `"${tr.name}": ${v2Res.bits.length} bits, ${v2Res.coveragePercent}% coverage (v2 single-pass)`);
+              continue;
+            }
+          } catch (v2Err) {
+            if (v2Err.name === "AbortError") throw v2Err;
+            console.warn("[Parse v2] Falling back to v1 multi-pass loop:", v2Err.message);
+          }
+        }
+
         const { foundBitTexts, coveragePercent, passes, frozeOut } = await runParseLoop({
           transcript: tr, originalText, coveredRanges, processRemainingText, controller,
           shouldStopFn: () => stateRef.current.shouldStop,
@@ -307,23 +333,48 @@ export function useParsing(ctx, matchBitLiveRef) {
       }
 
       set('status', `Re-parsing "${tr.name}" with ${selectedModel}...`);
-      const originalText = tr.text.replace(/\n/g, " ");
-      const coveredRanges = [];
+      let usedV2 = false;
+      try {
+        const v2Res = await parseTranscriptV2({
+          transcriptId: tr.id,
+          sourceFile: tr.name,
+          text: tr.text,
+          model: selectedModel,
+          signal: controller.signal,
+        });
+        if (v2Res && Array.isArray(v2Res.bits) && v2Res.bits.length > 0) {
+          for (const bit of v2Res.bits) {
+            saveSingleTopic(bit).catch((err) => console.error("[DB] Save failed:", err));
+          }
+          update('topics', (prev) => [...prev, ...v2Res.bits]);
+          update('foundBits', (prev) => [...prev, ...v2Res.bits]);
+          set('status', `Re-parsed "${tr.name}": ${v2Res.bits.length} bits, ${v2Res.coveragePercent}% coverage (v2 single-pass)`);
+          usedV2 = true;
+        }
+      } catch (v2Err) {
+        if (v2Err.name === "AbortError") throw v2Err;
+        console.warn("[Re-parse v2] Falling back to v1 multi-pass loop:", v2Err.message);
+      }
 
-      const { foundBitTexts, coveragePercent, passes } = await runParseLoop({
-        transcript: tr, originalText, coveredRanges, processRemainingText, controller,
-        shouldStopFn: () => stateRef.current.shouldStop,
-        onStatus: (msg) => set('status', msg),
-        findTextPosition,
-        trackFailedBits: false, trackSeenHashes: false,
-        onFreezeRollback: (lastBit) => {
-          update('topics', prev => prev.filter(t => t.fullText !== lastBit.fullText));
-        },
-        selectedModel,
-        logPrefix: "Re-parse",
-      });
+      if (!usedV2) {
+        const originalText = tr.text.replace(/\n/g, " ");
+        const coveredRanges = [];
 
-      set('status', `Re-parsed "${tr.name}": ${foundBitTexts.length} bits, ${coveragePercent}% coverage in ${passes} pass${passes > 1 ? 'es' : ''}`);
+        const { foundBitTexts, coveragePercent, passes } = await runParseLoop({
+          transcript: tr, originalText, coveredRanges, processRemainingText, controller,
+          shouldStopFn: () => stateRef.current.shouldStop,
+          onStatus: (msg) => set('status', msg),
+          findTextPosition,
+          trackFailedBits: false, trackSeenHashes: false,
+          onFreezeRollback: (lastBit) => {
+            update('topics', prev => prev.filter(t => t.fullText !== lastBit.fullText));
+          },
+          selectedModel,
+          logPrefix: "Re-parse",
+        });
+
+        set('status', `Re-parsed "${tr.name}": ${foundBitTexts.length} bits, ${coveragePercent}% coverage in ${passes} pass${passes > 1 ? 'es' : ''}`);
+      }
     } catch (err) {
       if (err.name !== "AbortError") set('status', `Error re-parsing "${tr.name}": ${err.message}`);
     } finally {

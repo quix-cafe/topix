@@ -141,6 +141,169 @@ async def save_set(req: SaveSetRequest) -> dict:
     return {"id": sid, "name": req.name, "updated_at": now_ms}
 
 
+@router.delete("/sets/{set_id}")
+async def delete_set(set_id: str) -> dict:
+    with get_conn() as conn:
+        cur = conn.execute("DELETE FROM sets WHERE id = ?", (set_id,))
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Set not found")
+        conn.commit()
+    return {"deleted": True, "id": set_id}
+
+
+# ─── Analytics ────────────────────────────────────────────────────────────────
+
+
+@router.get("/analytics")
+async def get_analytics() -> dict:
+    with get_conn() as conn:
+        total_bits = conn.execute("SELECT COUNT(*) FROM bits").fetchone()[0]
+        assigned_bits = conn.execute(
+            """
+            SELECT COUNT(DISTINCT tb.bit_id)
+            FROM touchstone_bits tb
+            JOIN touchstones t ON t.id = tb.touchstone_id
+            WHERE t.category = 'confirmed'
+            """
+        ).fetchone()[0]
+        total_transcripts = conn.execute("SELECT COUNT(*) FROM transcripts").fetchone()[0]
+        parsed_transcripts = conn.execute(
+            "SELECT COUNT(DISTINCT transcript_id) FROM bits WHERE transcript_id IS NOT NULL"
+        ).fetchone()[0]
+
+        top_touchstones = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT t.id, t.name, t.keyword,
+                       COUNT(tb.bit_id) AS member_count,
+                       COUNT(DISTINCT b.source_file) AS show_count
+                FROM touchstones t
+                JOIN touchstone_bits tb ON tb.touchstone_id = t.id
+                JOIN bits b ON b.id = tb.bit_id
+                WHERE t.category = 'confirmed'
+                GROUP BY t.id
+                ORDER BY member_count DESC
+                LIMIT 20
+                """
+            ).fetchall()
+        ]
+
+        # Theme tag frequency across confirmed touchstones
+        theme_counts: dict[str, int] = {}
+        for r in conn.execute(
+            "SELECT theme_tags_json FROM touchstones WHERE category = 'confirmed'"
+        ).fetchall():
+            for tag in json.loads(r["theme_tags_json"] or "[]"):
+                t = str(tag).strip().lower()
+                if t:
+                    theme_counts[t] = theme_counts.get(t, 0) + 1
+        top_themes = sorted(theme_counts.items(), key=lambda x: x[1], reverse=True)[:30]
+
+        rel_breakdown = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT relationship, COUNT(*) AS count, ROUND(AVG(match_percentage), 1) AS avg_pct "
+                "FROM matches GROUP BY relationship ORDER BY count DESC"
+            ).fetchall()
+        ]
+
+    return {
+        "total_bits": total_bits,
+        "assigned_bits": assigned_bits,
+        "unassigned_bits": total_bits - assigned_bits,
+        "assigned_pct": round((assigned_bits / total_bits) * 100, 1) if total_bits else 0.0,
+        "total_transcripts": total_transcripts,
+        "parsed_transcripts": parsed_transcripts,
+        "top_touchstones": top_touchstones,
+        "top_themes": [{"tag": k, "count": v} for k, v in top_themes],
+        "match_breakdown": rel_breakdown,
+    }
+
+
+# ─── Runtime Settings & Universal Corrections ─────────────────────────────────
+
+
+class RuntimeSettingsPatch(BaseModel):
+    llm_model: str | None = None
+    embed_model: str | None = None
+    leiden_resolution: float | None = Field(default=None, ge=0.5, le=20.0)
+    hybrid_dense_weight: float | None = Field(default=None, ge=0.0, le=1.0)
+    hybrid_bm25_weight: float | None = Field(default=None, ge=0.0, le=1.0)
+
+
+@router.get("/settings")
+async def get_runtime_settings() -> dict:
+    with get_conn() as conn:
+        row = conn.execute("SELECT value_json FROM metadata WHERE key = 'runtime_settings'").fetchone()
+        saved = json.loads(row["value_json"]) if row else {}
+        corrections = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT id, from_text, to_text FROM universal_corrections ORDER BY from_text ASC"
+            ).fetchall()
+        ]
+    return {
+        "settings": {
+            "llm_model": saved.get("llm_model", settings.llm_model),
+            "embed_model": saved.get("embed_model", settings.embed_model),
+            "leiden_resolution": saved.get("leiden_resolution", settings.leiden_resolution),
+            "hybrid_dense_weight": saved.get("hybrid_dense_weight", settings.hybrid_dense_weight),
+            "hybrid_bm25_weight": saved.get("hybrid_bm25_weight", settings.hybrid_bm25_weight),
+        },
+        "universal_corrections": corrections,
+    }
+
+
+@router.patch("/settings")
+async def patch_runtime_settings(req: RuntimeSettingsPatch) -> dict:
+    patch = req.model_dump(exclude_none=True)
+    for k, v in patch.items():
+        setattr(settings, k, v)
+    current = {
+        "llm_model": settings.llm_model,
+        "embed_model": settings.embed_model,
+        "leiden_resolution": settings.leiden_resolution,
+        "hybrid_dense_weight": settings.hybrid_dense_weight,
+        "hybrid_bm25_weight": settings.hybrid_bm25_weight,
+    }
+    with get_conn() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO metadata (key, value_json) VALUES ('runtime_settings', ?)",
+            (json.dumps(current),),
+        )
+        conn.commit()
+    return {"settings": current}
+
+
+class CorrectionRequest(BaseModel):
+    from_text: str
+    to_text: str
+
+
+@router.post("/corrections")
+async def add_correction(req: CorrectionRequest) -> dict:
+    frm = req.from_text.strip()
+    to = req.to_text.strip()
+    if not frm:
+        raise HTTPException(status_code=400, detail="from_text is required")
+    with get_conn() as conn:
+        conn.execute(
+            "INSERT OR IGNORE INTO universal_corrections (from_text, to_text) VALUES (?, ?)",
+            (frm, to),
+        )
+        conn.commit()
+    return {"from_text": frm, "to_text": to}
+
+
+@router.delete("/corrections/{correction_id}")
+async def delete_correction(correction_id: int) -> dict:
+    with get_conn() as conn:
+        conn.execute("DELETE FROM universal_corrections WHERE id = ?", (correction_id,))
+        conn.commit()
+    return {"deleted": True, "id": correction_id}
+
+
 # ─── Touchstone Ideal Text Synthesis (Structured) ─────────────────────────────
 
 

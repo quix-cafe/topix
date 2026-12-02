@@ -190,6 +190,35 @@ export interface AudioFileRecord {
   bit_count: number;
 }
 
+export interface AnalyticsResponse {
+  total_bits: number;
+  assigned_bits: number;
+  unassigned_bits: number;
+  assigned_pct: number;
+  total_transcripts: number;
+  parsed_transcripts: number;
+  top_touchstones: {
+    id: string;
+    name: string;
+    keyword: string | null;
+    member_count: number;
+    show_count: number;
+  }[];
+  top_themes: { tag: string; count: number }[];
+  match_breakdown: { relationship: string; count: number; avg_pct: number }[];
+}
+
+export interface RuntimeSettingsResponse {
+  settings: {
+    llm_model: string;
+    embed_model: string;
+    leiden_resolution: number;
+    hybrid_dense_weight: number;
+    hybrid_bm25_weight: number;
+  };
+  universal_corrections: { id: number; from_text: string; to_text: string }[];
+}
+
 export interface SetRecord {
   id: string;
   name: string;
@@ -357,4 +386,24 @@ export const api = {
       `/api/notes?limit=100${q ? `&q=${encodeURIComponent(q)}` : ""}`
     ),
   listSets: () => req<{ sets: SetRecord[] }>("/api/sets"),
+  saveSet: (payload: { id?: string; name: string; items: SetRecord["items"] }) =>
+    req<{ id: string; name: string; updated_at: number }>("/api/sets", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  deleteSet: (id: string) => req(`/api/sets/${id}`, { method: "DELETE" }),
+
+  getAnalytics: () => req<AnalyticsResponse>("/api/analytics"),
+  getSettings: () => req<RuntimeSettingsResponse>("/api/settings"),
+  patchSettings: (patch: Partial<RuntimeSettingsResponse["settings"]>) =>
+    req<{ settings: RuntimeSettingsResponse["settings"] }>("/api/settings", {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
+  addCorrection: (from_text: string, to_text: string) =>
+    req("/api/corrections", {
+      method: "POST",
+      body: JSON.stringify({ from_text, to_text }),
+    }),
+  deleteCorrection: (id: number) => req(`/api/corrections/${id}`, { method: "DELETE" }),
 };

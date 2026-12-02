@@ -7,6 +7,9 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+import json
+
+from app.config import settings
 from app.db.connection import init_db
 from app.routes import bits, system, touchstones, workspace
 
@@ -14,6 +17,12 @@ from app.routes import bits, system, touchstones, workspace
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     conn = init_db()
+    # Restore any user-saved runtime settings from SQLite metadata
+    row = conn.execute("SELECT value_json FROM metadata WHERE key = 'runtime_settings'").fetchone()
+    if row:
+        for k, v in json.loads(row["value_json"]).items():
+            if hasattr(settings, k):
+                setattr(settings, k, v)
     conn.close()
     yield
 

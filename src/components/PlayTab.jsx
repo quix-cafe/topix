@@ -540,6 +540,32 @@ export function PlayTab({
     return list;
   }, [files, topics, search, filter, sortBy, sortAsc]);
 
+  // Live filter counts + total filtered duration for intelligent data display
+  const filterCounts = useMemo(() => {
+    const bitCountByFile = new Map();
+    for (const t of topics) {
+      if (t.sourceFile) bitCountByFile.set(t.sourceFile, (bitCountByFile.get(t.sourceFile) || 0) + 1);
+    }
+    const counts = { all: files.length, unrated: 0, rated: 0, parsed: 0, unparsed: 0 };
+    for (const f of files) {
+      const parsed = parseFilenameClient(f.audio_filename);
+      const rating = parsed?.rating || f.rating || "_____";
+      const bc = bitCountByFile.get(f.transcript_filename) || 0;
+      if (rating === "_____") counts.unrated++;
+      else counts.rated++;
+      if (bc > 0) counts.parsed++;
+      else if (f.has_transcript) counts.unparsed++;
+    }
+    return counts;
+  }, [files, topics]);
+
+  const totalFilteredDuration = useMemo(() => {
+    const totalSec = displayFiles.reduce((acc, f) => acc + (f.duration_seconds || 0), 0);
+    const hrs = Math.floor(totalSec / 3600);
+    const mins = Math.floor((totalSec % 3600) / 60);
+    return hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
+  }, [displayFiles]);
+
   // Sync diff summary
   const syncSummary = useMemo(() => {
     if (!syncDiff) return null;
@@ -552,119 +578,98 @@ export function PlayTab({
   }, [syncDiff]);
 
   if (loading) {
-    return <div style={{ textAlign: "center", padding: 60, color: "#555" }}>Loading files...</div>;
+    return <div className="empty-state">Loading recordings...</div>;
   }
 
-  const selectedFile = files.find((f) => f.hash === selectedHash);
-
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "1fr 400px", gap: 0, margin: "-24px -32px", height: "calc(100vh - 130px)" }}>
+    <div className="play-layout">
       {/* Left panel — file list */}
-      <div style={{ display: "flex", flexDirection: "column", borderRight: "1px solid #1a1a2a", overflow: "hidden" }}>
-        {/* Search */}
-        <div style={{ padding: "16px 20px 0" }}>
-          <div style={{ position: "relative" }}>
+      <div className="play-list-pane">
+        <div className="play-toolbar">
+          {/* Search */}
+          <div className="play-search-wrap">
             <input
               type="text"
               value={search}
               onChange={(e) => set("search", e.target.value)}
-              placeholder="Search recordings..."
-              style={{
-                width: "100%", padding: "10px 36px 10px 14px", background: "#0d0d16", border: "1px solid #1e1e30",
-                borderRadius: 8, color: "#ddd", fontSize: 13, fontFamily: "inherit", boxSizing: "border-box",
-              }}
+              placeholder="Search recordings by title or filename..."
+              className="play-search-input"
             />
             {search && (
               <button
                 onClick={() => set("search", "")}
-                style={{ position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "#666", fontSize: 16, cursor: "pointer" }}
+                className="play-search-clear"
+                aria-label="Clear search"
               >
-                x
+                ✕
               </button>
             )}
           </div>
-        </div>
 
-        {/* Filters */}
-        <div style={{ padding: "10px 20px 0", display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center" }}>
-          {FILTERS.map((f) => (
+          {/* Filters with live counts + Transcribe button */}
+          <div className="play-filter-row">
+            {FILTERS.map((f) => (
+              <button
+                key={f.key}
+                onClick={() => { set("filter", f.key); setFilterParam(f.key); }}
+                className={`play-filter-btn ${filter === f.key ? "active" : ""}`}
+              >
+                <span>{f.label}</span>
+                <span className="play-filter-count">{filterCounts[f.key] ?? 0}</span>
+              </button>
+            ))}
             <button
-              key={f.key}
-              onClick={() => { set("filter", f.key); setFilterParam(f.key); }}
-              style={{
-                padding: "4px 10px", borderRadius: 6, fontSize: 11, fontWeight: 500, cursor: "pointer", border: "1px solid",
-                background: filter === f.key ? "#ff6b6b18" : "transparent",
-                color: filter === f.key ? "#ff6b6b" : "#666",
-                borderColor: filter === f.key ? "#ff6b6b44" : "#1e1e30",
-              }}
+              disabled={transcribeRunning}
+              onClick={startTranscribe}
+              className="play-transcribe-btn"
             >
-              {f.label}
+              {transcribeRunning ? "Transcribing..." : "Transcribe"}
             </button>
-          ))}
-          <button
-            disabled={transcribeRunning}
-            onClick={startTranscribe}
-            style={{
-              padding: "4px 10px", borderRadius: 6, fontSize: 11, fontWeight: 500, cursor: "pointer",
-              border: "1px solid #2a4a2a", background: transcribeRunning ? "#2a4a2a" : "#1a2e1a",
-              color: transcribeRunning ? "#4a8a4a" : "#6bc46b", marginLeft: 8,
-              opacity: transcribeRunning ? 0.7 : 1,
-            }}
-          >
-            {transcribeRunning ? "Transcribing..." : "Transcribe"}
-          </button>
-        </div>
+          </div>
 
-        {/* Sort */}
-        <div style={{ padding: "10px 20px 0", display: "flex", gap: 8, alignItems: "center" }}>
-          <span style={{ fontSize: 11, color: "#555" }}>Sort:</span>
-          {SORT_OPTIONS.map((s) => (
-            <button
-              key={s.key}
-              onClick={() => {
-                if (s.key === "duration" && sortBy === "duration") {
-                  setSortAsc((prev) => !prev);
-                } else {
-                  setSortBy(s.key);
-                  setSortAsc(false);
-                }
-              }}
-              style={{
-                padding: "3px 8px", borderRadius: 4, fontSize: 11, cursor: "pointer", border: "1px solid",
-                background: sortBy === s.key ? "#1a1a2a" : "transparent",
-                color: sortBy === s.key ? "#bbb" : "#555",
-                borderColor: sortBy === s.key ? "#2a2a40" : "transparent",
-              }}
-            >
-              {s.label} {sortBy === s.key && s.key === "duration" ? (sortAsc ? "\u25B2" : "\u25BC") : ""}
-            </button>
-          ))}
-          <span style={{ marginLeft: "auto", fontSize: 11, color: "#555" }}>
-            {displayFiles.length} file{displayFiles.length !== 1 ? "s" : ""}
-          </span>
+          {/* Sort + Filtered Summary */}
+          <div className="play-sort-row">
+            <span>Sort:</span>
+            {SORT_OPTIONS.map((s) => (
+              <button
+                key={s.key}
+                onClick={() => {
+                  if (s.key === "duration" && sortBy === "duration") {
+                    setSortAsc((prev) => !prev);
+                  } else {
+                    setSortBy(s.key);
+                    setSortAsc(false);
+                  }
+                }}
+                className={`play-sort-btn ${sortBy === s.key ? "active" : ""}`}
+              >
+                {s.label} {sortBy === s.key && s.key === "duration" ? (sortAsc ? "\u25B2" : "\u25BC") : ""}
+              </button>
+            ))}
+            <span className="play-summary-meta">
+              {displayFiles.length} file{displayFiles.length !== 1 ? "s" : ""} · {totalFilteredDuration}
+            </span>
+          </div>
         </div>
 
         {/* Transcribe status */}
         {transcribeStatus !== null && (
-          <div style={{
-            margin: "10px 20px 0", background: "#0a0a14", border: "1px solid #1e1e30",
-            borderRadius: 8, overflow: "hidden",
-          }}>
-            <div style={{ display: "flex", alignItems: "center", padding: "8px 12px", gap: 10 }}>
+          <div className="play-banner">
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               {transcribeRunning && (
-                <span style={{ fontSize: 14, animation: "spin 1s linear infinite", display: "inline-block" }}>🎤</span>
+                <span style={{ fontSize: 14, display: "inline-block" }}>🎤</span>
               )}
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{
-                  fontSize: 12, fontWeight: 600,
-                  color: transcribeStatus.status?.startsWith("Error") ? "#ff6b6b" : transcribeRunning ? "#6bc46b" : "#888",
+                  fontSize: 12.5, fontWeight: 600,
+                  color: transcribeStatus.status?.startsWith("Error") ? "var(--danger)" : transcribeRunning ? "var(--success)" : "var(--text-secondary)",
                   whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
                 }}>
                   {transcribeStatus.status}
                 </div>
                 {transcribeStatus.lines?.length > 0 && (
-                  <div style={{
-                    fontSize: 11, color: "#666", fontFamily: "monospace", marginTop: 2,
+                  <div className="mono" style={{
+                    fontSize: 11.5, color: "var(--text-muted)", marginTop: 2,
                     whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
                   }}>
                     {transcribeStatus.lines[0]}
@@ -672,20 +677,21 @@ export function PlayTab({
                 )}
               </div>
               {transcribeStatus.filesTotal > 0 && transcribeRunning && (
-                <span style={{ fontSize: 11, color: "#555", whiteSpace: "nowrap" }}>
+                <span className="mono" style={{ fontSize: 11.5, color: "var(--text-muted)", whiteSpace: "nowrap" }}>
                   {transcribeStatus.filesDone}/{transcribeStatus.filesTotal}
                 </span>
               )}
               {!transcribeRunning && (
-                <span
+                <button
                   onClick={() => setTranscribeStatus(null)}
-                  style={{ fontSize: 12, color: "#666", cursor: "pointer", padding: "0 4px" }}
-                >✕</span>
+                  className="btn-sm"
+                  style={{ padding: "2px 7px" }}
+                >✕</button>
               )}
             </div>
             {transcribeRunning && transcribeStatus.progress && (
-              <div style={{
-                padding: "0 12px 6px", fontSize: 11, color: "#555", fontFamily: "monospace",
+              <div className="mono" style={{
+                marginTop: 6, fontSize: 11.5, color: "var(--text-muted)",
                 whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
               }}>
                 {transcribeStatus.progress}
@@ -696,45 +702,27 @@ export function PlayTab({
 
         {/* Sync bar */}
         {syncSummary && (
-          <div style={{
-            margin: "10px 20px 0", padding: "8px 12px", background: "#4ecdc410",
-            border: "1px solid #4ecdc433", borderRadius: 8,
-            display: "flex", justifyContent: "space-between", alignItems: "center",
-          }}>
-            <span style={{ fontSize: 12, color: "#4ecdc4" }}>{syncSummary}</span>
+          <div className="play-banner sync">
+            <span style={{ fontSize: 12.5, fontWeight: 600, color: "var(--info)" }}>{syncSummary}</span>
             <button
               onClick={handleApplySync}
               disabled={applying}
-              style={{
-                padding: "4px 12px", background: "#4ecdc4", color: "#000", border: "none",
-                borderRadius: 6, fontSize: 11, fontWeight: 600, cursor: applying ? "not-allowed" : "pointer",
-                opacity: applying ? 0.6 : 1,
-              }}
+              className="btn-sm btn-green"
             >
-              {applying ? "Applying..." : "Apply"}
+              {applying ? "Applying..." : "Apply Sync"}
             </button>
           </div>
         )}
 
-        {/* spacer before file list */}
-        <div style={{ height: 10 }} />
-
         {/* File list */}
-        <div style={{ flex: 1, overflowY: "auto", padding: "0 20px 20px" }}>
+        <div className="play-file-scroll">
           {displayFiles.map((f) => {
             const isSelected = f.hash === selectedHash;
             return (
               <div
                 key={f.hash}
                 onClick={() => selectFile(f.hash)}
-                style={{
-                  padding: "10px 12px", marginBottom: 2, borderRadius: 8, cursor: "pointer",
-                  display: "flex", alignItems: "center", gap: 10,
-                  background: isSelected ? "#1a1a2e" : "transparent",
-                  borderLeft: isSelected ? "3px solid #ff6b6b" : "3px solid transparent",
-                }}
-                onMouseEnter={(e) => { if (!isSelected) e.currentTarget.style.background = "#12121f"; }}
-                onMouseLeave={(e) => { if (!isSelected) e.currentTarget.style.background = "transparent"; }}
+                className={`play-file-row ${isSelected ? "selected" : ""}`}
               >
                 {/* Rating badge */}
                 <span style={{
@@ -747,33 +735,18 @@ export function PlayTab({
                 </span>
 
                 {/* Title */}
-                <span style={{
-                  flex: 1, fontSize: 13, color: "#ccc", overflow: "hidden",
-                  textOverflow: "ellipsis", whiteSpace: "nowrap",
-                }}>
+                <span className="play-file-title">
                   {f._parsed?.title || f.audio_filename}
                 </span>
 
                 {/* Bit count pill or Parse button */}
                 {f.bitCount > 0 ? (
-                  <span style={{
-                    fontSize: 10, padding: "1px 7px", borderRadius: 10, fontWeight: 600, flexShrink: 0,
-                    background: "#4ecdc418", color: "#4ecdc4",
-                  }}>
-                    {f.bitCount}
+                  <span className="play-pill bits" title={`${f.bitCount} bits extracted`}>
+                    {f.bitCount} bits
                   </span>
                 ) : (() => {
-                  // No bits — show transcribing / sync / parse depending on state
                   if (!f.has_transcript || transcribingHashes.has(f.hash)) {
-                    return (
-                      <span style={{
-                        fontSize: 9, padding: "1px 6px", borderRadius: 10, flexShrink: 0,
-                        color: "#da77f2", border: "1px solid #da77f233",
-                        animation: "pulse 2s ease-in-out infinite",
-                      }}>
-                        transcribing
-                      </span>
-                    );
+                    return <span className="play-pill transcribing">transcribing</span>;
                   }
                   const tr = transcripts.find((t) => t.name === f.transcript_filename || t.playHash === f.hash);
                   if (tr) return (
@@ -783,73 +756,62 @@ export function PlayTab({
                         parseAll([tr]);
                       }}
                       disabled={processing}
-                      style={{
-                        fontSize: 10, padding: "1px 8px", borderRadius: 10, fontWeight: 600, flexShrink: 0,
-                        background: processing ? "#33333a" : "#ffa94d18", color: processing ? "#666" : "#ffa94d",
-                        border: "1px solid #ffa94d33", cursor: processing ? "default" : "pointer",
-                      }}
+                      className="play-pill parse"
                     >
                       parse
                     </button>
                   );
-                  // Has transcript on disk but not synced to Topix yet
-                  return (
-                    <span style={{
-                      fontSize: 9, padding: "1px 6px", borderRadius: 10, flexShrink: 0,
-                      color: "#555", border: "1px solid #252538",
-                    }}>
-                      sync
-                    </span>
-                  );
+                  return <span className="play-pill sync">sync</span>;
                 })()}
 
                 {/* Duration */}
-                <span style={{ fontSize: 11, color: "#555", fontFamily: "'JetBrains Mono', monospace", flexShrink: 0, width: 40, textAlign: "right" }}>
+                <span className="play-file-duration">
                   {f.duration_formatted}
                 </span>
               </div>
             );
           })}
+          {displayFiles.length === 0 && (
+            <div className="empty-state">No recordings match this filter.</div>
+          )}
         </div>
       </div>
 
       {/* Right panel — detail */}
-      <div style={{ display: "flex", flexDirection: "column", overflow: "hidden", background: "#0a0a14" }}>
+      <div className="play-detail-pane">
         {!selectedDetail ? (
-          <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", color: "#333", fontSize: 13 }}>
-            Select a recording
+          <div className="empty-state" style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center" }}>
+            Select a recording to listen, rate, trim, or inspect its transcript
           </div>
         ) : (
-          <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", padding: 20 }}>
+          <div className="play-detail-inner">
             {/* Header: title + duration */}
-            <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginBottom: 12 }}>
-              <div style={{ fontSize: 16, fontWeight: 700, color: "#eee", fontFamily: "'Playfair Display', serif", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
+              <div className="play-detail-title">
                 {parseFilenameClient(selectedDetail.audio_filename)?.title || selectedDetail.audio_filename}
               </div>
-              <span style={{ fontSize: 12, color: "#555", fontFamily: "'JetBrains Mono', monospace", flexShrink: 0 }}>
+              <span className="mono" style={{ fontSize: 12.5, color: "var(--text-muted)", flexShrink: 0 }}>
                 {selectedDetail.duration_formatted}
               </span>
             </div>
 
             {/* Rating slider */}
-            <div style={{ marginBottom: 12 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <span style={{
-                  ...RATING_FONT, fontSize: 15, fontWeight: 700, letterSpacing: 2,
-                  color: ratingColor(editRating).fg, background: ratingColor(editRating).bg,
-                  padding: "3px 8px", borderRadius: 4, flexShrink: 0,
-                }}>
-                  {editRating}
-                </span>
-                <input
-                  type="range"
-                  min={0}
-                  max={RATING_SCALE.length - 1}
-                  value={RATING_SCALE.indexOf(editRating) >= 0 ? RATING_SCALE.indexOf(editRating) : 5}
-                  onChange={(e) => setEditRating(RATING_SCALE[parseInt(e.target.value)])}
-                  style={{ flex: 1, accentColor: "#666" }}
-                />
-              </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <span style={{
+                ...RATING_FONT, fontSize: 15, fontWeight: 700, letterSpacing: 2,
+                color: ratingColor(editRating).fg, background: ratingColor(editRating).bg,
+                padding: "3px 8px", borderRadius: 4, flexShrink: 0,
+              }}>
+                {editRating}
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={RATING_SCALE.length - 1}
+                value={RATING_SCALE.indexOf(editRating) >= 0 ? RATING_SCALE.indexOf(editRating) : 5}
+                onChange={(e) => setEditRating(RATING_SCALE[parseInt(e.target.value)])}
+                style={{ flex: 1, accentColor: "var(--accent)" }}
+              />
             </div>
 
             {/* Title input */}
@@ -857,81 +819,76 @@ export function PlayTab({
               type="text"
               value={editTitle}
               onChange={(e) => setEditTitle(e.target.value)}
-              placeholder="Title"
-              style={{
-                width: "100%", padding: "8px 12px", background: "#12121f", border: "1px solid #1e1e30",
-                borderRadius: 6, color: "#ddd", fontSize: 13, fontFamily: "inherit", boxSizing: "border-box",
-                marginBottom: 12,
-              }}
+              placeholder="Recording title"
+              className="dark-input"
+              style={{ width: "100%" }}
             />
 
-            {/* Trim inputs */}
-            <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 12 }}>
+            {/* Trim + Save/Delete */}
+            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
               <input
                 type="text"
                 value={editTrimStart}
                 onChange={(e) => setEditTrimStart(e.target.value)}
                 placeholder="00:00"
-                style={{
-                  width: 70, padding: "6px 8px", background: "#12121f", border: "1px solid #1e1e30",
-                  borderRadius: 6, color: "#ddd", fontSize: 12, fontFamily: "'JetBrains Mono', monospace", textAlign: "center",
-                }}
+                className="dark-input mono"
+                style={{ width: 76, textAlign: "center" }}
               />
-              <span style={{ color: "#444", fontSize: 12 }}>to</span>
+              <span style={{ color: "var(--text-muted)", fontSize: 12 }}>to</span>
               <input
                 type="text"
                 value={editTrimEnd}
                 onChange={(e) => setEditTrimEnd(e.target.value)}
                 placeholder={selectedDetail.duration_formatted || ""}
-                style={{
-                  width: 70, padding: "6px 8px", background: "#12121f", border: "1px solid #1e1e30",
-                  borderRadius: 6, color: "#ddd", fontSize: 12, fontFamily: "'JetBrains Mono', monospace", textAlign: "center",
-                }}
+                className="dark-input mono"
+                style={{ width: 76, textAlign: "center" }}
               />
               <div style={{ flex: 1 }} />
               <button
                 onClick={handleSave}
                 disabled={saving}
-                style={{
-                  padding: "8px 20px", background: saving ? "#333" : "#6c5ce7", color: "#fff",
-                  border: "none", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: saving ? "not-allowed" : "pointer",
-                }}
+                className="btn btn-primary"
+                style={{ padding: "7px 18px", fontSize: 12.5 }}
               >
                 {saving ? "Saving..." : "Save"}
               </button>
               <button
                 onClick={handleDelete}
-                style={{
-                  padding: "8px 12px", background: "#ff6b6b18", color: "#ff6b6b",
-                  border: "1px solid #ff6b6b44", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer",
-                }}
+                className="btn-sm btn-red"
+                style={{ padding: "7px 12px" }}
               >
                 Delete
               </button>
             </div>
 
-            {/* Topix section */}
+            {/* Topix status & action */}
             {(() => {
               const bitCount = topics.filter((t) => t.sourceFile === selectedDetail.transcript_filename).length;
+              const tr = transcripts.find((t) => t.name === selectedDetail.transcript_filename || t.playHash === selectedDetail.hash);
               if (bitCount > 0) {
                 return (
                   <div
-                    onClick={() => {
-                      const tr = transcripts.find((t) => t.name === selectedDetail.transcript_filename);
-                      if (tr && onGoToMix) onGoToMix(tr);
-                    }}
-                    style={{
-                      padding: "8px 12px", background: "#4ecdc410", border: "1px solid #4ecdc433",
-                      borderRadius: 8, cursor: "pointer", fontSize: 12, color: "#4ecdc4", marginBottom: 12, flexShrink: 0,
-                    }}
+                    onClick={() => { if (tr && onGoToMix) onGoToMix(tr); }}
+                    className="play-mix-banner"
                   >
-                    {bitCount} bits extracted &rarr; Mix
+                    <span>{bitCount} bits extracted</span>
+                    <span>Open in Mix &rarr;</span>
                   </div>
                 );
               } else if (selectedDetail.has_transcript !== false) {
                 return (
-                  <div style={{ fontSize: 12, color: "#555", marginBottom: 12, flexShrink: 0 }}>
-                    Not parsed yet
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexShrink: 0 }}>
+                    <span style={{ fontSize: 12.5, color: "var(--text-muted)" }}>Not parsed yet</span>
+                    {tr && (
+                      <button
+                        onClick={() => parseAll([tr])}
+                        disabled={processing}
+                        className="play-pill parse"
+                        style={{ padding: "4px 12px", fontSize: 12 }}
+                      >
+                        Parse with {selectedModel}
+                      </button>
+                    )}
                   </div>
                 );
               }
@@ -940,13 +897,7 @@ export function PlayTab({
 
             {/* Transcript text — scrollable */}
             {selectedDetail.text && (
-              <div style={{
-                flex: 1, minHeight: 0, overflowY: "auto",
-                fontSize: 12, color: "#888", lineHeight: 1.7,
-                fontFamily: "'JetBrains Mono', monospace",
-                background: "#12121f", padding: 12, borderRadius: 8,
-                border: "1px solid #1e1e30", whiteSpace: "pre-wrap",
-              }}>
+              <div className="play-transcript-box">
                 {selectedDetail.text}
               </div>
             )}

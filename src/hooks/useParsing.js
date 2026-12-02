@@ -7,6 +7,25 @@ import { absorbOrMerge } from "../utils/autoDedup";
 import { runParseLoop } from "../utils/parseLoop";
 import { parseTranscriptV2 } from "../utils/v2Engine";
 
+const normBitText = (t) => (t || "").replace(/\s+/g, " ").trim().toLowerCase();
+
+function appendUniqueBits(prev, incoming) {
+  const existingIds = new Set(prev.map((b) => b.id));
+  const existingKeys = new Set(
+    prev.map((b) => `${b.sourceFile || ""}::${normBitText(b.fullText)}`)
+  );
+  const toAdd = [];
+  for (const bit of incoming) {
+    if (!bit || existingIds.has(bit.id)) continue;
+    const key = `${bit.sourceFile || ""}::${normBitText(bit.fullText)}`;
+    if (normBitText(bit.fullText) && existingKeys.has(key)) continue;
+    existingIds.add(bit.id);
+    existingKeys.add(key);
+    toAdd.push(bit);
+  }
+  return toAdd.length > 0 ? [...prev, ...toAdd] : prev;
+}
+
 export function useParsing(ctx, matchBitLiveRef) {
   const { dispatch, stateRef, addDebugEntry, setShouldStop, opQueue, abortControllerRef } = ctx;
   const set = (field, value) => dispatch({ type: 'SET', field, value });
@@ -120,34 +139,27 @@ export function useParsing(ctx, matchBitLiveRef) {
                 const dedupResult = await absorbOrMerge(enhancedBit, s.topics, callOllama, selectedModel);
                 if (dedupResult.action === "absorbed") return;
                 if (dedupResult.action === "absorbed_existing") {
-                  update('topics', (prev) => [...prev.filter((t) => t.id !== dedupResult.removedId), enhancedBit]);
+                  update('topics', (prev) => appendUniqueBits(prev.filter((t) => t.id !== dedupResult.removedId), [enhancedBit]));
                 } else if (dedupResult.action === "merged") {
-                  update('topics', (prev) => [...prev.filter((t) => t.id !== dedupResult.removedId), dedupResult.keptBit]);
+                  update('topics', (prev) => appendUniqueBits(prev.filter((t) => t.id !== dedupResult.removedId), [dedupResult.keptBit]));
                 } else {
-                  update('topics', (prev) => [...prev, enhancedBit]);
+                  update('topics', (prev) => appendUniqueBits(prev, [enhancedBit]));
                 }
                 if (dedupResult.action === "none" && stateRef.current.topics.length > 0) {
                   matchBitLive?.(enhancedBit, stateRef.current.topics, sessionController.signal).catch((err) => { if (err.name !== "AbortError") console.error("Live match error:", err); });
                 }
               } catch (err) {
-                update('topics', (prev) => [...prev, enhancedBit]);
+                update('topics', (prev) => appendUniqueBits(prev, [enhancedBit]));
                 matchBitLive?.(enhancedBit, stateRef.current.topics, sessionController.signal).catch((e) => { if (e.name !== "AbortError") console.error("Live match error:", e); });
               }
             }).catch((err) => console.error("[OpQueue] Bit processing error:", err));
           },
           onComplete: (bits) => {
-            if (bits && Array.isArray(bits)) {
+            // Only process onComplete bits if streaming didn't already emit them via onBitFound,
+            // preventing race-condition exact duplicates between onBitFound (opQueue) and onComplete.
+            if (bits && Array.isArray(bits) && foundBits.length === 0) {
               for (const bit of bits) {
-                const norm = t => t.replace(/\s+/g, ' ').trim().toLowerCase();
-                const isDuplicate = foundBits.some(fb => {
-                  if (fb.fullText === bit.fullText) return true;
-                  if (norm(fb.fullText) === norm(bit.fullText)) return true;
-                  const words1 = new Set(norm(fb.fullText).split(' '));
-                  const words2 = new Set(norm(bit.fullText).split(' '));
-                  const intersection = [...words1].filter(w => words2.has(w)).length;
-                  const union = new Set([...words1, ...words2]).size;
-                  return union > 0 && intersection / union > 0.85;
-                });
+                const isDuplicate = foundBits.some(fb => normBitText(fb.fullText) === normBitText(bit.fullText));
                 if (!isDuplicate) {
                   foundBits.push(bit);
                   if (pass > 1) continue;
@@ -170,21 +182,24 @@ export function useParsing(ctx, matchBitLiveRef) {
 
                   saveSingleTopic(enhancedBit).catch((err) => console.error("[DB] Immediate save failed:", err));
 
-                  absorbOrMerge(enhancedBit, stateRef.current.topics, callOllama, selectedModel).then((dedupResult) => {
-                    if (dedupResult.action === "absorbed") return;
-                    if (dedupResult.action === "absorbed_existing") {
-                      update('topics', (prev) => [...prev.filter((t) => t.id !== dedupResult.removedId), enhancedBit]);
-                    } else if (dedupResult.action === "merged") {
-                      update('topics', (prev) => [...prev.filter((t) => t.id !== dedupResult.removedId), dedupResult.keptBit]);
-                    } else {
-                      update('topics', (prev) => [...prev, enhancedBit]);
+                  opQueue.enqueue(async () => {
+                    try {
+                      const dedupResult = await absorbOrMerge(enhancedBit, stateRef.current.topics, callOllama, selectedModel);
+                      if (dedupResult.action === "absorbed") return;
+                      if (dedupResult.action === "absorbed_existing") {
+                        update('topics', (prev) => appendUniqueBits(prev.filter((t) => t.id !== dedupResult.removedId), [enhancedBit]));
+                      } else if (dedupResult.action === "merged") {
+                        update('topics', (prev) => appendUniqueBits(prev.filter((t) => t.id !== dedupResult.removedId), [dedupResult.keptBit]));
+                      } else {
+                        update('topics', (prev) => appendUniqueBits(prev, [enhancedBit]));
+                      }
+                      if (dedupResult.action === "none" && stateRef.current.topics.length > 0) {
+                        matchBitLive?.(enhancedBit, stateRef.current.topics, sessionController.signal).catch((err) => { if (err.name !== "AbortError") console.error("Live match error:", err); });
+                      }
+                    } catch {
+                      update('topics', (prev) => appendUniqueBits(prev, [enhancedBit]));
                     }
-                    if (dedupResult.action === "none" && stateRef.current.topics.length > 0) {
-                      matchBitLive?.(enhancedBit, s2.topics, sessionController.signal).catch((err) => { if (err.name !== "AbortError") console.error("Live match error:", err); });
-                    }
-                  }).catch((err) => {
-                    update('topics', (prev) => [...prev, enhancedBit]);
-                  });
+                  }).catch((err) => console.error("[OpQueue] onComplete bit error:", err));
                 }
               }
             }
@@ -254,8 +269,8 @@ export function useParsing(ctx, matchBitLiveRef) {
               for (const bit of v2Res.bits) {
                 saveSingleTopic(bit).catch((err) => console.error("[DB] Save failed:", err));
               }
-              update('topics', (prev) => [...prev, ...v2Res.bits]);
-              update('foundBits', (prev) => [...prev, ...v2Res.bits]);
+              update('topics', (prev) => appendUniqueBits(prev, v2Res.bits));
+              update('foundBits', (prev) => appendUniqueBits(prev, v2Res.bits));
               set('status', `"${tr.name}": ${v2Res.bits.length} bits, ${v2Res.coveragePercent}% coverage (v2 single-pass)`);
               continue;
             }

@@ -284,7 +284,7 @@ export function PlayTab({
   // On mount: fetch files + compute sync
   useEffect(() => {
     fetchFiles().then(() => {});
-  }, [fetchFiles, selectFile, selectedHash]);
+  }, [fetchFiles]);
 
   // After files load, auto-sync — but wait until vault data has loaded from IndexedDB
   const autoSyncRef = useRef(autoSync);

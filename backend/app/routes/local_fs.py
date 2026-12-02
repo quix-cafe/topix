@@ -508,38 +508,129 @@ async def prune_registry(body: dict[str, Any]):
 
 @router.post("/transcribe")
 async def transcribe_sse(request: Request):
-    script = AUDIO_DIR / "transcribe.py"
-    if not script.exists():
-        raise HTTPException(status_code=404, detail="transcribe.py not found")
+    """
+    Native faster-whisper SSE transcription with exact per-line timings + automatic
+    AudioSet YAMNet laugh analysis. Accepts optional JSON `{ filename, force }`;
+    if omitted, transcribes all `.m4a` files in AUDIO_DIR missing a `.md` transcript.
+    """
+    from app.db.connection import get_conn
+    from app.ml.laughter import detect_laughs_in_audio, save_laugh_analysis
+    from app.ml.transcribe import _transcribe_sync, save_line_timings
+
+    target_filename: str | None = None
+    force = False
+    try:
+        raw_body = await request.body()
+        if raw_body:
+            payload = json.loads(raw_body.decode("utf-8"))
+            target_filename = payload.get("filename")
+            force = bool(payload.get("force", False))
+    except Exception:
+        pass
 
     async def event_stream():
-        proc = await asyncio.create_subprocess_exec(
-            "python3",
-            "-u",
-            str(script),
-            cwd=str(AUDIO_DIR),
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT,
-        )
         try:
-            assert proc.stdout is not None
-            while True:
+            if not AUDIO_DIR.exists():
+                yield f"data: {json.dumps({'error': f'Audio directory not found: {AUDIO_DIR}'})}\n\n"
+                yield 'data: {"done":true,"code":1}\n\n'
+                return
+
+            if target_filename:
+                targets = [AUDIO_DIR / target_filename]
+            else:
+                targets = sorted(
+                    f for f in AUDIO_DIR.iterdir()
+                    if f.is_file() and f.name.endswith(AUDIO_EXT)
+                    and (force or not (AUDIO_DIR / transcript_name(f.name)).exists())
+                )
+
+            if not targets:
+                yield f"data: {json.dumps({'line': 'All audio files already have transcripts.'})}\n\n"
+                yield 'data: {"done":true,"code":0}\n\n'
+                return
+
+            yield f"data: {json.dumps({'line': f'Found {len(targets)} audio file(s) to transcribe with timed faster-whisper (large-v3-turbo)'})}\n\n"
+
+            with get_conn() as conn:
+                corrections = [
+                    (r["from_text"], r["to_text"])
+                    for r in conn.execute("SELECT from_text, to_text FROM universal_corrections").fetchall()
+                ]
+
+            loop = asyncio.get_running_loop()
+
+            for idx, audio_path in enumerate(targets, start=1):
                 if await request.is_disconnected():
-                    proc.terminate()
                     break
-                line = await proc.stdout.readline()
-                if not line:
-                    break
-                text = line.decode(errors="ignore")
-                for seg in re.split(r"[\r\n]+", text):
-                    trimmed = seg.strip()
-                    if trimmed:
-                        yield f"data: {json.dumps({'line': trimmed})}\n\n"
-            code = await proc.wait()
-            yield f"data: {json.dumps({'done': True, 'code': code})}\n\n"
+                if not audio_path.is_file():
+                    yield f"data: {json.dumps({'line': f'Skipping missing file: {audio_path.name}'})}\n\n"
+                    continue
+
+                yield f"data: {json.dumps({'line': f'[{idx}/{len(targets)}] Transcribing {audio_path.name} with line timings...'})}\n\n"
+
+                progress_queue: asyncio.Queue[str] = asyncio.Queue()
+                last_pct = [-1]
+
+                def _on_prog(pct: int, _total: int, msg: str) -> None:
+                    if pct != last_pct[0] and (pct % 10 == 0 or pct == 100):
+                        last_pct[0] = pct
+                        loop.call_soon_threadsafe(progress_queue.put_nowait, msg)
+
+                task = asyncio.create_task(
+                    asyncio.to_thread(_transcribe_sync, audio_path, "large-v3-turbo", corrections, _on_prog)
+                )
+                while not task.done():
+                    try:
+                        msg = await asyncio.wait_for(progress_queue.get(), timeout=0.5)
+                        yield f"data: {json.dumps({'line': msg})}\n\n"
+                    except asyncio.TimeoutError:
+                        pass
+                while not progress_queue.empty():
+                    yield f"data: {json.dumps({'line': progress_queue.get_nowait()})}\n\n"
+
+                full_text, utterances, duration = await task
+                base_name = audio_path.stem
+                md_header = f"# {base_name}\n\n"
+                md_content = f"{md_header}{full_text}\n\n[[{audio_path.name}]]\n"
+                md_path = AUDIO_DIR / f"{base_name}.md"
+                md_path.write_text(md_content, encoding="utf-8")
+
+                # Shift char offsets by header length so line spans align 1:1 with the saved .md file
+                header_len = len(md_header)
+                timed_lines = [
+                    {
+                        "idx": u.idx,
+                        "text": u.text,
+                        "startChar": u.start_char + header_len,
+                        "endChar": u.end_char + header_len,
+                        "startSec": round((u.start_ms or 0) / 1000.0, 2),
+                        "endSec": round((u.end_ms or 0) / 1000.0, 2),
+                    }
+                    for u in utterances
+                ]
+
+                with get_conn() as conn:
+                    save_line_timings(conn, audio_path.name, timed_lines, duration, "large-v3-turbo")
+
+                yield f"data: {json.dumps({'line': f'Successfully created {md_path.name} ({len(timed_lines)} timed lines)'})}\n\n"
+
+                # Automatically run AudioSet YAMNet laugh detection so laughs & line timings align immediately
+                try:
+                    yield f"data: {json.dumps({'line': f'Analyzing audience laughs (YAMNet ONNX) for {audio_path.name}...'})}\n\n"
+                    laugh_res = await asyncio.to_thread(detect_laughs_in_audio, audio_path)
+                    with get_conn() as conn:
+                        save_laugh_analysis(conn, audio_path.name, laugh_res)
+                    lc = laugh_res["laughCount"]
+                    lpm_val = laugh_res["lpm"]
+                    yield f"data: {json.dumps({'line': f'Laugh analysis complete: {lc} laughs ({lpm_val} LPM)'})}\n\n"
+                except Exception as l_exc:
+                    yield f"data: {json.dumps({'line': f'Laugh analysis skipped: {l_exc}'})}\n\n"
+
+            yield f"data: {json.dumps({'line': 'Transcription complete!'})}\n\n"
+            yield f"data: {json.dumps({'done': True, 'code': 0})}\n\n"
         except Exception as exc:
             yield f"data: {json.dumps({'error': str(exc)})}\n\n"
-            yield 'data: {"done":true}\n\n'
+            yield 'data: {"done":true,"code":1}\n\n'
 
     return StreamingResponse(
         event_stream(),

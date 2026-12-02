@@ -809,3 +809,25 @@ async def v2_get_laughs(filename: str) -> dict:
     if not cached:
         return {"ok": False, "cached": False}
     return {"ok": True, "cached": True, **cached}
+
+
+class TimelineRequest(BaseModel):
+    audioFilename: str
+    transcriptText: str = ""
+    durationSec: float = 0.0
+    bits: list[dict] = Field(default_factory=list)
+
+
+@router.post("/audio/timeline")
+async def v2_audio_timeline(req: TimelineRequest) -> dict:
+    """Fuse exact/interpolated line timings, YAMNet laugh segments, and parsed bit spans."""
+    from app.ml.transcribe import build_aligned_timeline
+
+    with get_conn() as conn:
+        return build_aligned_timeline(
+            conn=conn,
+            audio_filename=req.audioFilename,
+            transcript_text=req.transcriptText,
+            duration_sec=req.durationSec,
+            bits=req.bits,
+        )

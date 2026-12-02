@@ -1034,17 +1034,15 @@ export function PlayTab({
                     )}
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    {timelineData && !timelineData.exactTiming && (
-                      <button
-                        onClick={() => startTranscribe(selectedDetail.audio_filename)}
-                        disabled={transcribeRunning}
-                        className="btn-sm"
-                        style={{ padding: "2px 8px", fontSize: 10, color: "var(--info)", borderColor: "var(--info)" }}
-                        title="Re-transcribe this set with faster-whisper to capture exact per-line timestamps + YAMNet laughs"
-                      >
-                        {transcribeRunning ? "Transcribing..." : "Timed Transcribe"}
-                      </button>
-                    )}
+                    <button
+                      onClick={() => startTranscribe(selectedDetail.audio_filename)}
+                      disabled={transcribeRunning}
+                      className="btn-sm"
+                      style={{ padding: "2px 8px", fontSize: 10, color: "var(--info)", borderColor: "var(--info)" }}
+                      title="Transcribe with faster-whisper for exact per-line timestamps + YAMNet laughs (clears existing bits/touchstones for this set)"
+                    >
+                      {transcribeRunning ? "Transcribing..." : timelineData?.exactTiming ? "Re-transcribe" : "Timed Transcribe"}
+                    </button>
                     {laughData ? (
                       <>
                         <span className="pill" style={{ background: "var(--success-soft)", color: "var(--success)", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>

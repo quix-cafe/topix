@@ -50,9 +50,12 @@ def _transcribe_sync(
     if on_progress:
         on_progress(0, 100, f"Loading faster-whisper ({model_size}, INT8 CPU)...")
 
+    from app.ml.laughter import decode_audio_pcm_16k
+
     model = _get_whisper_model(model_size)
+    audio_pcm = decode_audio_pcm_16k(audio_path)
     segments_iter, info = model.transcribe(
-        str(audio_path),
+        audio_pcm,
         language="en",
         vad_filter=True,
         word_timestamps=True,

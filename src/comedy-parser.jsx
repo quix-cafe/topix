@@ -33,6 +33,8 @@ import NotesTab from "./components/NotesTab";
 import SetsTab from "./components/SetsTab";
 import { SettingsTab } from "./components/SettingsTab";
 import { SKINS, applySkin, getStoredSkin } from "./utils/themes";
+import { CommandPalette } from "./components/CommandPalette";
+import { TriageModal } from "./components/TriageModal";
 import { isV2EngineAvailable } from "./utils/v2Engine";
 
 function ClearFiltersButton({ activeTab }) {
@@ -150,9 +152,44 @@ export default function ComedyParser() {
   const [state, dispatch] = useReducer(reducer, initialState);
   const [skin, setSkinState] = useState(() => getStoredSkin());
   const [v2Online, setV2Online] = useState(false);
+  const [cmdPaletteOpen, setCmdPaletteOpen] = useState(false);
+  const [triageOpen, setTriageOpen] = useState(false);
 
   const handleSelectSkin = useCallback((nextSkin) => {
     setSkinState(applySkin(nextSkin));
+  }, []);
+
+  // Global Cmd+K / Ctrl+K shortcut for Command Palette
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCmdPaletteOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const handleRetrainCalibrator = useCallback(async () => {
+    try {
+      dispatch({ type: "SET", field: "status", value: "Retraining active-learning match calibrator..." });
+      const res = await fetch("/api/v2/calibrator/train", { method: "POST" });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.trained) {
+          dispatch({
+            type: "SET",
+            field: "status",
+            value: `Calibrator trained · ROC-AUC ${data.cv_roc_auc} (+${data.auc_gain} vs raw) · ${data.medoidTouchstones} touchstone medoids`,
+          });
+        } else {
+          dispatch({ type: "SET", field: "status", value: `Calibrator: ${data.reason || "not enough data"}` });
+        }
+      }
+    } catch (err) {
+      dispatch({ type: "SET", field: "status", value: `Calibrator error: ${err.message}` });
+    }
   }, []);
 
   useEffect(() => {
@@ -363,7 +400,7 @@ export default function ComedyParser() {
 
   const removeOrphanTranscripts = useCallback(async () => {
     try {
-      const res = await fetch("http://localhost:3001/api/transcripts");
+      const res = await fetch("/api/transcripts");
       if (!res.ok) return;
       const playFiles = await res.json();
       const playNames = new Set(playFiles.filter((e) => e.has_transcript).map((e) => e.transcript_filename));
@@ -555,6 +592,25 @@ export default function ComedyParser() {
                 className="embed-all-btn"
               >
                 Embed {embeddingStatus.cached > 0 ? `${embeddingStatus.cached}/${topics.length}` : "All"}
+              </button>
+            )}
+            <button
+              onClick={() => setCmdPaletteOpen(true)}
+              title="Global hybrid search & actions (Cmd+K / Ctrl+K)"
+              className="btn-sm"
+              style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "4px 10px", fontSize: 11 }}
+            >
+              <span>Search</span>
+              <kbd style={{ fontSize: 10, opacity: 0.75, fontFamily: "var(--font-mono)" }}>⌘K</kbd>
+            </button>
+            {(touchstones.possible?.length || 0) > 0 && (
+              <button
+                onClick={() => setTriageOpen(true)}
+                title="Keyboard-driven Touchstone Triage Queue (A/R/S)"
+                className="btn-sm"
+                style={{ padding: "4px 10px", fontSize: 11, color: "var(--warning)", borderColor: "var(--warning)" }}
+              >
+                Triage ({touchstones.possible.length})
               </button>
             )}
             <select
@@ -1000,6 +1056,31 @@ export default function ComedyParser() {
 
       {/* Mini audio player */}
       <ScrollToTop />
+      <CommandPalette
+        open={cmdPaletteOpen}
+        onClose={() => setCmdPaletteOpen(false)}
+        topics={topics}
+        touchstones={touchstones}
+        transcripts={transcripts}
+        notes={notes}
+        sets={sets}
+        onSelectBit={(b) => { setSelectedTopic(b); }}
+        onSelectTouchstone={() => { setActiveTab("touchstones"); }}
+        onSelectTranscript={(tr) => { setMixTranscriptInit(tr); setSelectedTranscript(tr); setActiveTab("transcripts"); }}
+        onNavigateTab={setActiveTab}
+        onSelectSkin={handleSelectSkin}
+        onOpenTriage={() => setTriageOpen(true)}
+        onRetrainCalibrator={handleRetrainCalibrator}
+      />
+      <TriageModal
+        open={triageOpen}
+        onClose={() => setTriageOpen(false)}
+        possibleTouchstones={touchstones.possible || []}
+        topics={topics}
+        onConfirm={tsHandlers.onConfirmTouchstone}
+        onReject={tsHandlers.onRemoveTouchstone}
+        onRetrainCalibrator={handleRetrainCalibrator}
+      />
       {nowPlaying && (activeTab === "play" || audioIsPlaying) && (
         <div className="mini-player">
           <div className="mini-player-header">

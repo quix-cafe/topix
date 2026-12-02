@@ -11,7 +11,7 @@ import json
 
 from app.config import settings
 from app.db.connection import init_db
-from app.routes import bits, system, touchstones, v2_bridge, workspace
+from app.routes import bits, local_fs, system, touchstones, v2_bridge, workspace
 
 
 @asynccontextmanager
@@ -42,8 +42,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(system.router, prefix="/api")
-app.include_router(bits.router, prefix="/api")
-app.include_router(touchstones.router, prefix="/api")
-app.include_router(workspace.router, prefix="/api")
+# Legacy `/api/*` endpoints (audio registry, Range streaming, ClickUp/Keep/Journals, LLM proxy, Obsidian sync)
+app.include_router(local_fs.router, prefix="/api")
+
+# Unified v2 Engine & SQLite API under `/api/v2/*`
 app.include_router(v2_bridge.router, prefix="/api/v2")
+app.include_router(bits.router, prefix="/api/v2")
+app.include_router(touchstones.router, prefix="/api/v2")
+app.include_router(workspace.router, prefix="/api/v2")
+app.include_router(system.router, prefix="/api/v2")

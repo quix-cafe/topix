@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo, useReducer, useRef } from "r
 import { useHashParam } from "../hooks/useHashParam";
 import { parseFilenameClient, ratingColor, ratingValue, RATING_FONT } from "../utils/filenameUtils";
 
-const SERVER_URL = "http://localhost:3001";
+const SERVER_URL = "";
 
 const FILTERS = [
   { key: "all", label: "All" },
@@ -81,6 +81,41 @@ export function PlayTab({
   const [editTrimStart, setEditTrimStart] = useState("00:00");
   const [editTrimEnd, setEditTrimEnd] = useState("");
   const [applying, setApplying] = useState(false);
+
+  // Laugh detection / LPM state for selected recording
+  const [laughData, setLaughData] = useState(null);
+  const [analyzingLaughs, setAnalyzingLaughs] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLaughData(null);
+    if (!selectedDetail?.audio_filename || !selectedDetail?.has_audio) return;
+    fetch(`/api/v2/audio/laughs?filename=${encodeURIComponent(selectedDetail.audio_filename)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.ok) setLaughData(data);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [selectedDetail?.audio_filename, selectedDetail?.has_audio]);
+
+  const handleAnalyzeLaughs = async (force = false) => {
+    if (!selectedDetail?.audio_filename || analyzingLaughs) return;
+    setAnalyzingLaughs(true);
+    try {
+      const res = await fetch("/api/v2/audio/analyze-laughs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filename: selectedDetail.audio_filename, force }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.ok) setLaughData(data);
+      }
+    } finally {
+      setAnalyzingLaughs(false);
+    }
+  };
 
 
   // Fetch file list
@@ -894,6 +929,78 @@ export function PlayTab({
               }
               return null;
             })()}
+
+            {/* Laugh Detection / LPM Heatmap */}
+            {selectedDetail.has_audio && (
+              <div style={{
+                background: "var(--bg-input)",
+                border: "1px solid var(--border-subtle)",
+                borderRadius: "var(--radius-md)",
+                padding: "10px 12px",
+                display: "flex",
+                flexDirection: "column",
+                gap: 8,
+                flexShrink: 0,
+              }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                  <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                    Audience Laughs &amp; LPM
+                  </span>
+                  {laughData ? (
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <span className="pill" style={{ background: "var(--success-soft)", color: "var(--success)", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
+                        {laughData.lpm} LPM
+                      </span>
+                      <span style={{ fontSize: 11, color: "var(--text-muted)", fontVariantNumeric: "tabular-nums" }}>
+                        {laughData.laughCount} laughs · {laughData.laughDensityPct}%
+                      </span>
+                      <button
+                        onClick={() => handleAnalyzeLaughs(true)}
+                        disabled={analyzingLaughs}
+                        className="btn-sm"
+                        style={{ padding: "2px 7px", fontSize: 10 }}
+                        title="Re-run laugh analysis"
+                      >
+                        {analyzingLaughs ? "..." : "↻"}
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      onClick={() => handleAnalyzeLaughs(false)}
+                      disabled={analyzingLaughs}
+                      className="btn-sm"
+                      style={{ padding: "3px 10px", fontSize: 11, color: "var(--teal)", borderColor: "var(--teal)" }}
+                    >
+                      {analyzingLaughs ? "Analyzing audio..." : "Analyze Laughs"}
+                    </button>
+                  )}
+                </div>
+                {laughData?.timelineBins && (
+                  <div
+                    style={{ display: "flex", alignItems: "flex-end", gap: 2, height: 28 }}
+                    title="Laugh intensity timeline across the recording"
+                  >
+                    {laughData.timelineBins.map((val, idx) => {
+                      const pct = Math.max(8, Math.round(val * 100));
+                      const hot = val >= 0.62;
+                      return (
+                        <div
+                          key={idx}
+                          style={{
+                            flex: 1,
+                            height: `${pct}%`,
+                            borderRadius: 2,
+                            background: hot ? "var(--success)" : val >= 0.48 ? "var(--warning)" : "var(--border-strong)",
+                            opacity: hot ? 0.95 : 0.65,
+                            transition: "height 0.2s",
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Transcript text — scrollable */}
             {selectedDetail.text && (

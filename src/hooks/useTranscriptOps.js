@@ -177,7 +177,7 @@ export function useTranscriptOps(ctx, loadSavedData) {
       }
     }
     if (deletedHashes.length > 0) {
-      fetch("http://localhost:3001/api/prune-registry", {
+      fetch("/api/prune-registry", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ hashes: deletedHashes }),
       }).catch((err) => console.warn("[Sync] Registry prune failed:", err));

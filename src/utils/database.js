@@ -458,6 +458,37 @@ export async function saveVaultState(vaultData) {
     tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(tx.error || new Error("Transaction aborted"));
   });
+
+  // Mirror asynchronously to SQLite (authoritative v2 store) without blocking UI
+  scheduleSqliteSync({
+    transcripts: vaultData.transcripts,
+    topics: vaultData.topics,
+    matches: vaultData.matches,
+    touchstones: vaultData.touchstones,
+    universalCorrections: vaultData.universalCorrections,
+  });
+}
+
+let _sqliteSyncTimer = null;
+let _pendingSqlitePatch = {};
+
+function scheduleSqliteSync(patch) {
+  _pendingSqlitePatch = { ..._pendingSqlitePatch, ...patch };
+  if (_sqliteSyncTimer) clearTimeout(_sqliteSyncTimer);
+  _sqliteSyncTimer = setTimeout(async () => {
+    const payload = _pendingSqlitePatch;
+    _pendingSqlitePatch = {};
+    _sqliteSyncTimer = null;
+    try {
+      await fetch("/api/v2/state/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+    } catch {
+      // Offline/backend unavailable — local IndexedDB still has the commit
+    }
+  }, 800);
 }
 
 /**
@@ -474,7 +505,7 @@ export async function loadUniversalCorrections() {
 }
 
 export async function loadVaultState() {
-  return {
+  const local = {
     transcripts: await loadTranscripts(),
     topics: await loadTopics(),
     matches: await loadMatches(),
@@ -483,6 +514,31 @@ export async function loadVaultState() {
     sets: await loadSets(),
     universalCorrections: await loadUniversalCorrections(),
   };
+
+  // If browser IndexedDB is empty (e.g., fresh browser or cleared cache), hydrate from SQLite
+  if (local.topics.length === 0 && local.transcripts.length === 0) {
+    try {
+      const res = await fetch("/api/v2/state/load");
+      if (res.ok) {
+        const remote = await res.json();
+        if ((remote.topics?.length || 0) > 0 || (remote.transcripts?.length || 0) > 0) {
+          return {
+            transcripts: remote.transcripts || [],
+            topics: remote.topics || [],
+            matches: remote.matches || [],
+            touchstones: remote.touchstones || { confirmed: [], possible: [], rejected: [] },
+            notes: remote.notes || [],
+            sets: remote.sets || [],
+            universalCorrections: remote.universalCorrections || [],
+          };
+        }
+      }
+    } catch {
+      // Backend offline — return empty local state
+    }
+  }
+
+  return local;
 }
 
 /**

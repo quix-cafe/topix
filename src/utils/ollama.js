@@ -436,7 +436,7 @@ export async function checkOllamaHealth() {
       .finally(() => clearTimeout(timeout));
   };
   try {
-    const response = await fetchWithTimeout("http://localhost:3001/api/health");
+    const response = await fetchWithTimeout("/api/health");
     const data = await response.json();
     return data.healthy === true;
   } catch {
@@ -462,7 +462,7 @@ export async function requestOllamaRestart() {
     console.log("[Ollama] Requesting process restart...");
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 5000); // 5s max
-    const response = await fetch("http://localhost:3001/api/restart-ollama", {
+    const response = await fetch("/api/restart-ollama", {
       method: "POST",
       signal: controller.signal,
     });

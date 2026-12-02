@@ -6,10 +6,10 @@
   "main": "index.js",
   "scripts": {
     "dev": "vite",
-    "dev:full": "concurrently \"npm run server\" \"npm run dev\"",
-    "dev:v2": "concurrently \"npm run server\" \"npm run server:v2\" \"npm run dev\"",
+    "dev:full": "concurrently \"npm run server:v2\" \"npm run dev\"",
+    "dev:v2": "concurrently \"npm run server:v2\" \"npm run dev\"",
     "server:v2": "uv run --directory backend uvicorn app.main:app --reload --port 8000",
-    "server": "node server.js",
+    "server:legacy": "node server.js",
     "build": "vite build",
     "preview": "vite preview"
   },

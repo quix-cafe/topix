@@ -38,23 +38,46 @@ function confidenceColor(confidence, minPct) {
 }
 
 export function NetworkGraph({ topics, matches }) {
-  const svgRef = useRef(null);
+  const canvasRef = useRef(null);
   const [minConfidence, setMinConfidence] = useState(0.70);
+  const [hoveredNode, setHoveredNode] = useState(null);
 
   useEffect(() => {
-    if (!svgRef.current || topics.length === 0) return;
-    const svg = d3.select(svgRef.current);
-    svg.selectAll("*").remove();
+    const canvas = canvasRef.current;
+    if (!canvas || topics.length === 0) return;
 
-    const width = svgRef.current.clientWidth;
-    const height = svgRef.current.clientHeight || 500;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const width = canvas.clientWidth || 900;
+    const height = canvas.clientHeight || 520;
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
 
-    const nodes = topics.map((t) => ({
-      id: t.id,
-      title: t.title,
-      source: t.sourceFile,
-      tags: t.tags,
-    }));
+    const ctx = canvas.getContext("2d");
+    const styles = getComputedStyle(document.documentElement);
+    const bgColor = styles.getPropertyValue("--bg-surface").trim() || "#0d0d1a";
+    const textColor = styles.getPropertyValue("--text-primary").trim() || "#e2e8f0";
+    const strokeColor = styles.getPropertyValue("--bg-canvas").trim() || "#090910";
+
+    // Precompute node degree in O(M) instead of O(N*M)
+    const degreeMap = new Map();
+    for (const m of matches) {
+      if ((m.confidence || 0) < minConfidence) continue;
+      degreeMap.set(m.sourceId, (degreeMap.get(m.sourceId) || 0) + 1);
+      degreeMap.set(m.targetId, (degreeMap.get(m.targetId) || 0) + 1);
+    }
+
+    const colorBySource = d3.scaleOrdinal(d3.schemeSet2);
+    const nodes = topics.map((t) => {
+      const deg = degreeMap.get(t.id) || 0;
+      return {
+        id: t.id,
+        title: t.title || "Untitled",
+        source: t.sourceFile || "",
+        degree: deg,
+        r: Math.min(20, 5 + Math.sqrt(deg) * 2.8),
+        color: colorBySource(t.sourceFile || ""),
+      };
+    });
 
     const nodeIds = new Set(nodes.map((n) => n.id));
     const links = matches
@@ -62,92 +85,124 @@ export function NetworkGraph({ topics, matches }) {
       .map((m) => ({
         source: m.sourceId,
         target: m.targetId,
-        confidence: m.confidence,
+        confidence: m.confidence || 0,
         relationship: m.relationship,
+        color: confidenceColor(m.confidence || 0, minConfidence),
       }));
 
-    const colorBySource = d3.scaleOrdinal(d3.schemeSet2);
-    const sources = [...new Set(topics.map((t) => t.sourceFile))];
+    let transform = d3.zoomIdentity;
+    let activeHover = null;
+    let rafId = null;
 
     const sim = d3
       .forceSimulation(nodes)
-      .force("link", d3.forceLink(links).id((d) => d.id).distance(120))
-      .force("charge", d3.forceManyBody().strength(-200))
+      .force("link", d3.forceLink(links).id((d) => d.id).distance(95))
+      .force("charge", d3.forceManyBody().strength(-110).distanceMax(360))
       .force("center", d3.forceCenter(width / 2, height / 2))
-      .force("collision", d3.forceCollide(30));
+      .force("collision", d3.forceCollide().radius((d) => d.r + 4))
+      .alphaDecay(0.035);
 
-    const g = svg.append("g");
+    const draw = () => {
+      rafId = null;
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      ctx.fillStyle = bgColor;
+      ctx.fillRect(0, 0, width, height);
 
-    // Zoom
-    svg.call(
-      d3.zoom().scaleExtent([0.2, 4]).on("zoom", (e) => g.attr("transform", e.transform))
-    );
+      ctx.translate(transform.x, transform.y);
+      ctx.scale(transform.k, transform.k);
 
-    const minPct = minConfidence;
-    function linkColor(d) {
-      return confidenceColor(d.confidence, minPct);
-    }
+      // Draw edges
+      for (const l of links) {
+        if (l.source.x == null || l.target.x == null) continue;
+        const isAdj = activeHover && (l.source.id === activeHover.id || l.target.id === activeHover.id);
+        ctx.beginPath();
+        ctx.moveTo(l.source.x, l.source.y);
+        ctx.lineTo(l.target.x, l.target.y);
+        ctx.strokeStyle = l.color;
+        ctx.globalAlpha = activeHover ? (isAdj ? 0.95 : 0.08) : 0.55;
+        ctx.lineWidth = (1 + l.confidence * 2.2) / Math.sqrt(transform.k);
+        if (l.relationship === "related") ctx.setLineDash([4, 4]);
+        else ctx.setLineDash([]);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
 
-    const link = g
-      .append("g")
-      .selectAll("line")
-      .data(links)
-      .join("line")
-      .attr("stroke", linkColor)
-      .attr("stroke-width", (d) => 1 + d.confidence * 3)
-      .attr("stroke-opacity", (d) => 0.6 + d.confidence * 0.35)
-      .attr("stroke-dasharray", (d) => (d.relationship === "related" ? "4,4" : null));
+      // Draw nodes
+      for (const n of nodes) {
+        if (n.x == null || n.y == null) continue;
+        const isHovered = activeHover && activeHover.id === n.id;
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, isHovered ? n.r + 2.5 : n.r, 0, Math.PI * 2);
+        ctx.fillStyle = n.color;
+        ctx.globalAlpha = activeHover && !isHovered ? 0.35 : 0.95;
+        ctx.fill();
+        ctx.lineWidth = isHovered ? 2.5 : 1.2;
+        ctx.strokeStyle = isHovered ? textColor : strokeColor;
+        ctx.stroke();
+      }
 
-    const node = g
-      .append("g")
-      .selectAll("g")
-      .data(nodes)
-      .join("g")
-      .call(d3.drag().on("start", dragStart).on("drag", dragged).on("end", dragEnd));
+      // Draw labels selectively at high zoom or for hubs / hovered node
+      ctx.globalAlpha = 1;
+      ctx.font = `600 ${Math.max(9, 11 / Math.sqrt(transform.k))}px 'DM Sans', sans-serif`;
+      ctx.fillStyle = textColor;
+      for (const n of nodes) {
+        if (n.x == null || n.y == null) continue;
+        const showLabel =
+          (activeHover && activeHover.id === n.id) ||
+          (transform.k >= 1.35) ||
+          (transform.k >= 0.75 && n.degree >= 6);
+        if (showLabel) {
+          ctx.fillText(n.title.slice(0, 34), n.x + n.r + 4, n.y + 3);
+        }
+      }
 
-    node
-      .append("circle")
-      .attr("r", (d) => 8 + (matches.filter((m) => m.sourceId === d.id || m.targetId === d.id).length) * 2)
-      .attr("fill", (d) => colorBySource(d.source))
-      .attr("stroke", "#1a1a2e")
-      .attr("stroke-width", 2);
+      ctx.restore();
+    };
 
-    node
-      .append("text")
-      .text((d) => d.title)
-      .attr("dx", 14)
-      .attr("dy", 4)
-      .attr("fill", "#c8c8d4")
-      .attr("font-size", "11px")
-      .attr("font-family", "'DM Sans', sans-serif");
+    const scheduleDraw = () => {
+      if (!rafId) rafId = requestAnimationFrame(draw);
+    };
 
-    node.append("title").text((d) => `${d.title}\n${d.source}`);
+    sim.on("tick", scheduleDraw);
 
-    sim.on("tick", () => {
-      link
-        .attr("x1", (d) => d.source.x)
-        .attr("y1", (d) => d.source.y)
-        .attr("x2", (d) => d.target.x)
-        .attr("y2", (d) => d.target.y);
-      node.attr("transform", (d) => `translate(${d.x},${d.y})`);
+    const findNodeAt = (clientX, clientY) => {
+      const rect = canvas.getBoundingClientRect();
+      const mx = (clientX - rect.left - transform.x) / transform.k;
+      const my = (clientY - rect.top - transform.y) / transform.k;
+      for (let i = nodes.length - 1; i >= 0; i--) {
+        const n = nodes[i];
+        const dx = mx - n.x;
+        const dy = my - n.y;
+        const hitR = Math.max(n.r + 4, 10 / transform.k);
+        if (dx * dx + dy * dy <= hitR * hitR) return n;
+      }
+      return null;
+    };
+
+    const onMouseMove = (e) => {
+      const hit = findNodeAt(e.clientX, e.clientY);
+      if (hit !== activeHover) {
+        activeHover = hit;
+        setHoveredNode(hit ? { title: hit.title, source: hit.source, degree: hit.degree } : null);
+        canvas.style.cursor = hit ? "pointer" : "grab";
+        scheduleDraw();
+      }
+    };
+
+    canvas.addEventListener("mousemove", onMouseMove);
+
+    const zoom = d3.zoom().scaleExtent([0.15, 6]).on("zoom", (e) => {
+      transform = e.transform;
+      scheduleDraw();
     });
+    d3.select(canvas).call(zoom);
 
-    function dragStart(event, d) {
-      if (!event.active) sim.alphaTarget(0.3).restart();
-      d.fx = d.x;
-      d.fy = d.y;
-    }
-    function dragged(event, d) {
-      d.fx = event.x;
-      d.fy = event.y;
-    }
-    function dragEnd(event, d) {
-      if (!event.active) sim.alphaTarget(0);
-      d.fx = null;
-      d.fy = null;
-    }
-
-    return () => sim.stop();
+    return () => {
+      sim.stop();
+      if (rafId) cancelAnimationFrame(rafId);
+      canvas.removeEventListener("mousemove", onMouseMove);
+    };
   }, [topics, matches, minConfidence]);
 
   // Table data
@@ -245,79 +300,36 @@ export function NetworkGraph({ topics, matches }) {
   }, [matches, minConfidence]);
 
   const downloadPng = () => {
-    const svgEl = svgRef.current;
-    if (!svgEl) return;
-    // Get the bounding box of all graph content (the <g> group)
-    const gEl = svgEl.querySelector("g");
-    if (!gEl) return;
-    const bbox = gEl.getBBox();
-    if (bbox.width === 0 || bbox.height === 0) return;
-    const pad = 60;
-    const vbX = bbox.x - pad;
-    const vbY = bbox.y - pad;
-    const vbW = bbox.width + pad * 2;
-    const vbH = bbox.height + pad * 2;
-    // Cap canvas at 4096px on longest side, scale accordingly
-    const maxDim = 8192;
-    const fitScale = Math.min(maxDim / vbW, maxDim / vbH, 3);
-    const canvasW = Math.round(vbW * fitScale);
-    const canvasH = Math.round(vbH * fitScale);
-    const clone = svgEl.cloneNode(true);
-    // Reset the inner <g> transform so we see the full untransformed graph
-    const cloneG = clone.querySelector("g");
-    if (cloneG) cloneG.removeAttribute("transform");
-    clone.setAttribute("viewBox", `${vbX} ${vbY} ${vbW} ${vbH}`);
-    clone.setAttribute("width", canvasW);
-    clone.setAttribute("height", canvasH);
-    clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-    // Add background rect inside SVG so it renders in the image
-    const bgRect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-    bgRect.setAttribute("x", vbX);
-    bgRect.setAttribute("y", vbY);
-    bgRect.setAttribute("width", vbW);
-    bgRect.setAttribute("height", vbH);
-    const themeBg = getComputedStyle(document.documentElement).getPropertyValue("--bg-surface").trim() || "#0d0d1a";
-    bgRect.setAttribute("fill", themeBg);
-    clone.insertBefore(bgRect, clone.firstChild);
-    const svgString = new XMLSerializer().serializeToString(clone);
-    // Use base64 data URL to avoid blob/encoding issues
-    const base64 = btoa(unescape(encodeURIComponent(svgString)));
-    const img = new Image();
-    img.onload = () => {
-      const canvas = document.createElement("canvas");
-      canvas.width = canvasW;
-      canvas.height = canvasH;
-      const ctx = canvas.getContext("2d");
-      ctx.drawImage(img, 0, 0, canvasW, canvasH);
-      const a = document.createElement("a");
-      a.download = "topix-graph.png";
-      a.href = canvas.toDataURL("image/png");
-      a.click();
-    };
-    img.onerror = () => console.error("Failed to render SVG to image for PNG export");
-    img.src = `data:image/svg+xml;base64,${base64}`;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const a = document.createElement("a");
+    a.download = "topix-graph.png";
+    a.href = canvas.toDataURL("image/png");
+    a.click();
   };
 
   return (
     <div>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-        <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-          Interactive bit &amp; touchstone connection graph — scroll to zoom, drag to pan
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, gap: 12 }}>
+        <div style={{ fontSize: 12, color: "var(--text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          {hoveredNode
+            ? `${hoveredNode.title} · ${hoveredNode.degree} connections · ${hoveredNode.source}`
+            : "60fps High-DPI Canvas graph — scroll to zoom, drag to pan, hover nodes to isolate"}
         </div>
         <button
           onClick={downloadPng}
           className="btn-sm"
           style={{
             background: "var(--teal-soft)", color: "var(--teal)",
-            border: "1px solid var(--teal)", fontWeight: 600,
+            border: "1px solid var(--teal)", fontWeight: 600, flexShrink: 0,
           }}
         >
           Download PNG
         </button>
       </div>
-      <svg
-        ref={svgRef}
-        style={{ width: "100%", height: "520px", background: "var(--bg-surface)", border: "1px solid var(--border-subtle)", borderRadius: "var(--radius-lg)" }}
+      <canvas
+        ref={canvasRef}
+        style={{ width: "100%", height: "520px", display: "block", background: "var(--bg-surface)", border: "1px solid var(--border-subtle)", borderRadius: "var(--radius-lg)", cursor: "grab" }}
       />
 
       {/* Confidence slider */}

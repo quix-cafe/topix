@@ -162,6 +162,19 @@ def find_hybrid_bit_candidates(
         cand_ids,
     ).fetchall()
 
+    # Load active-learning calibrator if trained (zero-VRAM <1ms rescoring)
+    cal_model = None
+    src_dict = dict(src)
+    src_vec = None
+    try:
+        from app.ml.calibrator import extract_pair_features, load_calibrator, score_pair_calibrated, _unpack_vec
+
+        cal_model = load_calibrator(conn)
+        if cal_model and vec_row is not None:
+            src_vec = _unpack_vec(vec_row["embedding"])
+    except Exception:
+        cal_model = None
+
     results: list[BitCandidate] = []
     rrf_k = 60.0
     for r in meta_rows:
@@ -176,6 +189,11 @@ def find_hybrid_bit_candidates(
         d_score = dense_scores.get(bid, 0.0)
         b_score = bm25_norm.get(bid, 0.0)
         hyb = w_dense * d_score + w_bm25 * b_score
+        if cal_model is not None:
+            feats = extract_pair_features(src_dict, dict(r), None, None)
+            feats[0] = d_score  # reuse already-computed sqlite-vec cosine
+            cal_prob = score_pair_calibrated(cal_model, feats)
+            hyb = 0.55 * hyb + 0.45 * cal_prob
         if hyb < min_hybrid_score:
             continue
 

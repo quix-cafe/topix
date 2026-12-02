@@ -349,23 +349,21 @@ export function TouchstonePanel({
       )}
 
       {/* Search filter */}
-      <div style={{ marginBottom: 16, position: "relative" }}>
+      <div style={{ marginBottom: 12, position: "relative" }}>
         <input
           type="text"
           value={touchstoneFilter}
           onChange={(e) => setTouchstoneFilter(e.target.value)}
-          placeholder="Filter touchstones..."
-          style={{
-            width: "100%", padding: "8px 12px", paddingRight: 32, background: "#0d0d16", border: "1px solid #1e1e30",
-            borderRadius: 8, color: "#ddd", fontSize: 12, fontFamily: "inherit", boxSizing: "border-box",
-          }}
+          placeholder="Filter touchstones by name, keyword, theme, or content..."
+          className="play-search-input"
         />
         {touchstoneFilter && (
           <button
             onClick={() => setTouchstoneFilter("")}
-            style={{ position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "#666", fontSize: 14, cursor: "pointer", lineHeight: 1 }}
+            className="play-search-clear"
+            aria-label="Clear touchstone filter"
           >
-            x
+            ✕
           </button>
         )}
       </div>
@@ -397,70 +395,63 @@ export function TouchstonePanel({
         return (
           <>
             {/* Stats bar with duration */}
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-              <div style={{ display: "flex", gap: 16, fontSize: 11, color: "#888", padding: "10px 14px", background: "#0d0d16", borderRadius: 8, flex: 1, flexWrap: "wrap" }}>
-                <span>{confirmed.length + possible.length} touchstone{confirmed.length + possible.length !== 1 ? "s" : ""}</span>
-                <span style={{ color: "#51cf66" }}>{confirmed.length} confirmed</span>
-                <span style={{ color: "#ffa94d" }}>{possible.length} possible</span>
-                {rejected.length > 0 && <span style={{ color: "#666" }}>{rejected.length} rejected</span>}
-                <span>{(bits || []).length} total bits</span>
-                {totalDurationSecs > 0 && (
-                  <span style={{ color: "#74c0fc", fontWeight: 600 }}>
-                    {formatDuration(totalDurationSecs)}{isFiltered ? ` (${displayedTs.length} shown)` : ''}
-                  </span>
-                )}
-              </div>
+            <div className="ts-stats-bar">
+              <span><strong style={{ color: "var(--text-primary)" }}>{confirmed.length + possible.length}</strong> touchstones</span>
+              <span style={{ color: "var(--success)", fontWeight: 600 }}>{confirmed.length} confirmed</span>
+              <span style={{ color: "var(--warning)", fontWeight: 600 }}>{possible.length} possible</span>
+              {rejected.length > 0 && <span style={{ color: "var(--text-dim)" }}>{rejected.length} rejected</span>}
+              <span>{(bits || []).length} total bits</span>
+              {totalDurationSecs > 0 && (
+                <span style={{ color: "var(--info)", fontWeight: 700, marginLeft: "auto" }}>
+                  {formatDuration(totalDurationSecs)}{isFiltered ? ` (${displayedTs.length} shown)` : ''}
+                </span>
+              )}
             </div>
 
-            {/* Tag cloud */}
+            {/* Theme Tag cloud */}
             {tagCloud.length > 0 && (
-              <div style={{ marginBottom: 16, padding: "8px 14px", background: "#0d0d16", borderRadius: 8 }}>
-                <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
-                    {tagCloud.map(({ tag, count }) => {
-                      const active = selectedTag === tag;
-                      return (
-                        <button
-                          key={tag}
-                          onClick={() => setSelectedTag(active ? "" : tag)}
-                          style={{
-                            padding: "2px 8px", borderRadius: 4, fontSize: 10, fontWeight: 600, cursor: "pointer",
-                            background: active ? "#4ecdc422" : "#1a1a2a",
-                            color: active ? "#4ecdc4" : "#888",
-                            border: `1px solid ${active ? "#4ecdc444" : "#252538"}`,
-                          }}
-                        >
-                          {tag} <span style={{ color: active ? "#4ecdc488" : "#555", fontWeight: 400 }}>{count}</span>
-                        </button>
-                      );
-                    })}
-                    {selectedTag && (
-                      <button
-                        onClick={() => setSelectedTag("")}
-                        style={{ padding: "2px 8px", borderRadius: 4, fontSize: 10, fontWeight: 600, cursor: "pointer", background: "none", color: "#ff6b6b", border: "1px solid #ff6b6b33" }}
-                      >
-                        clear
-                      </button>
-                    )}
-                </div>
+              <div className="ts-tag-bar">
+                {tagCloud.map(({ tag, count }) => {
+                  const active = selectedTag === tag;
+                  return (
+                    <button
+                      key={tag}
+                      onClick={() => setSelectedTag(active ? "" : tag)}
+                      className={`bits-tag-chip ${active ? "active" : ""}`}
+                    >
+                      {tag} <span className="mono" style={{ marginLeft: 4, opacity: 0.75 }}>{count}</span>
+                    </button>
+                  );
+                })}
+                {selectedTag && (
+                  <button
+                    onClick={() => setSelectedTag("")}
+                    className="btn-sm btn-red"
+                    style={{ padding: "2px 8px", fontSize: 11 }}
+                  >
+                    Clear
+                  </button>
+                )}
               </div>
             )}
 
             {fConfirmed.length > 0 && (
               <div style={{ marginBottom: 24 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 10 }}>
-                  <h3 style={{ fontSize: 13, fontWeight: 600, color: "#51cf66", textTransform: "uppercase", letterSpacing: 1, margin: 0 }}>
+                  <h3 className="ts-section-heading" style={{ color: "var(--success)" }}>
                     Confirmed Touchstones ({fConfirmed.length})
                   </h3>
                   {fPossible.length > 0 && (
                     <button
                       onClick={() => document.getElementById("touchstone-possible-section")?.scrollIntoView({ behavior: "smooth", block: "start" })}
-                      style={{ background: "none", border: "none", color: "#ffa94d", fontSize: 11, cursor: "pointer", padding: 0, fontWeight: 600 }}
+                      className="btn-sm"
+                      style={{ color: "var(--warning)", borderColor: "var(--warning-border)", background: "var(--warning-soft)", padding: "2px 9px", fontSize: 11 }}
                     >
                       {fPossible.length} possible ↓
                     </button>
                   )}
                 </div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                <div className="ts-grid">
                   {fConfirmed.map((touchstone) => (
                     <TouchstoneCard key={touchstone.id} touchstone={touchstone} bits={bits} notes={notes} onClick={() => setSelectedTouchstoneId(touchstone.id)} onRemove={onRemoveTouchstone} onMerge={onMergeTouchstone ? (id) => { setSelectedTouchstoneId(id); setAutoOpenMerge(true); } : null} onRelate={onRelateTouchstone ? (id) => { setSelectedTouchstoneId(id); setAutoOpenRelate(true); } : null} processing={processing} allTouchstones={allTouchstones} />
                   ))}
@@ -470,10 +461,10 @@ export function TouchstonePanel({
 
             {fPossible.length > 0 && (
               <div id="touchstone-possible-section" style={{ marginBottom: 24 }}>
-                <h3 style={{ fontSize: 13, fontWeight: 600, color: "#ffa94d", textTransform: "uppercase", letterSpacing: 1, marginBottom: 10 }}>
+                <h3 className="ts-section-heading" style={{ color: "var(--warning)", marginBottom: 10 }}>
                   Possible Matches ({fPossible.length})
                 </h3>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                <div className="ts-grid">
                   {fPossible.map((touchstone) => (
                     <TouchstoneCard key={touchstone.id} touchstone={touchstone} bits={bits} notes={notes} onClick={() => setSelectedTouchstoneId(touchstone.id)} onRemove={onRemoveTouchstone} onConfirm={onConfirmTouchstone} onMerge={onMergeTouchstone ? (id) => { setSelectedTouchstoneId(id); setAutoOpenMerge(true); } : null} onRelate={onRelateTouchstone ? (id) => { setSelectedTouchstoneId(id); setAutoOpenRelate(true); } : null} processing={processing} allTouchstones={allTouchstones} />
                   ))}
@@ -483,10 +474,10 @@ export function TouchstonePanel({
 
             {fRejected.length > 0 && (
               <div>
-                <h3 style={{ fontSize: 13, fontWeight: 600, color: "#666", textTransform: "uppercase", letterSpacing: 1, marginBottom: 10 }}>
+                <h3 className="ts-section-heading" style={{ color: "var(--text-muted)", marginBottom: 10 }}>
                   Rejected ({fRejected.length})
                 </h3>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                <div className="ts-grid">
                   {fRejected.map((touchstone) => (
                     <TouchstoneCard key={touchstone.id} touchstone={touchstone} bits={bits} notes={notes} onClick={() => setSelectedTouchstoneId(touchstone.id)} onRestore={onRestoreTouchstone} onMerge={onMergeTouchstone ? (id) => { setSelectedTouchstoneId(id); setAutoOpenMerge(true); } : null} onRelate={onRelateTouchstone ? (id) => { setSelectedTouchstoneId(id); setAutoOpenRelate(true); } : null} processing={processing} allTouchstones={allTouchstones} />
                   ))}
@@ -630,46 +621,46 @@ function TouchstoneCard({ touchstone, onClick, onRemove, onConfirm, onRestore, o
   }).length;
   const hasCommunionData = instances.length > 0;
 
-  const borderColor = isConfirmed ? "#51cf66" : isRejected ? "#444" : "#ffa94d";
+  const cardStateClass = isConfirmed ? "confirmed" : isRejected ? "rejected" : "possible";
   const matchColor = pctColor(avgPct);
   const cardBtn = (bg, border, color, extra) => ({
-    background: bg, border: `1px solid ${border}`, color, borderRadius: 4,
-    padding: "3px 8px", fontSize: 10, cursor: extra?.disabled ? "default" : "pointer",
+    background: bg, border: `1px solid ${border}`, color, borderRadius: 5,
+    padding: "3px 8px", fontSize: 10.5, cursor: extra?.disabled ? "default" : "pointer",
     fontWeight: 600, opacity: extra?.disabled ? 0.4 : 1, ...extra,
   });
 
   return (
-    <div className="card" onClick={onClick} style={{ cursor: "pointer", borderLeft: `3px solid ${borderColor}`, opacity: isRejected ? 0.6 : 1, padding: "12px 14px" }}>
+    <div className={`card ts-card ${cardStateClass}`} onClick={onClick}>
       <div style={{ display: "flex", gap: 14 }}>
         {/* Left column: content */}
         <div style={{ flex: 1, minWidth: 0 }}>
           {/* Title */}
-          <div style={{ fontWeight: 700, color: "#eee", fontSize: 14, lineHeight: 1.3, marginBottom: 4, display: "flex", alignItems: "center", flexWrap: "wrap", gap: 2 }}>
+          <div className="ts-card-title">
             <KeywordBadge keyword={touchstone.keyword} />
             <span>{touchstone.name}</span>
-            {touchstone.manualName && <span style={{ fontSize: 9, color: "#c4b5fd", marginLeft: 6, fontWeight: 400 }}>edited</span>}
-            {!isRejected && !hasCore && !hasSainted && <span title="No core bit — may drift" style={{ fontSize: 9, color: "#ff6b6b", marginLeft: 6, fontWeight: 600 }}>no core</span>}
+            {touchstone.manualName && <span style={{ fontSize: 10, color: "var(--info)", marginLeft: 4, fontWeight: 500 }}>edited</span>}
+            {!isRejected && !hasCore && !hasSainted && <span title="No core bit — may drift" style={{ fontSize: 10, color: "var(--danger)", marginLeft: 4, fontWeight: 600 }}>no core</span>}
           </div>
           {/* Tags */}
           {(touchstone.themeTags || []).length > 0 && (
-            <div style={{ display: "flex", gap: 3, flexWrap: "wrap", marginBottom: 4 }}>
+            <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginBottom: 4 }}>
               {touchstone.themeTags.map(tag => (
-                <span key={tag} style={{ fontSize: 9, padding: "1px 5px", borderRadius: 3, background: "#4ecdc412", color: "#4ecdc4", border: "1px solid #4ecdc420", fontWeight: 600 }}>{tag}</span>
+                <span key={tag} className="ts-theme-pill">{tag}</span>
               ))}
             </div>
           )}
 
           {/* Ideal text preview */}
           {touchstone.idealText ? (
-            <div style={{ marginTop: 4, marginBottom: 4, padding: "8px 10px", background: "#0a0a14", borderRadius: 5, border: "1px solid #1a1a2a", fontSize: 11, color: "#999", lineHeight: 1.5, maxHeight: 104, overflow: "hidden", position: "relative" }}>
-              <span style={{ fontSize: 9, color: touchstone.manualIdealText ? "#c4b5fd" : "#74c0fc", fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.5 }}>
+            <div className="ts-ideal-preview">
+              <span style={{ fontSize: 10, color: touchstone.manualIdealText ? "var(--accent)" : "var(--info)", fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.5 }}>
                 {touchstone.manualIdealText ? "Edited" : "Synth"}{" \u2014 "}
               </span>
               {touchstone.idealText.slice(0, 400)}{touchstone.idealText.length > 400 ? "..." : ""}
-              <div style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: 20, background: "linear-gradient(transparent, #12121e)" }} />
+              <div className="ts-ideal-fade" />
             </div>
           ) : touchstone.matchInfo?.reasons?.[0] ? (
-            <div style={{ fontSize: 11, color: "#777", fontStyle: "italic", lineHeight: 1.4, marginBottom: 4 }}>
+            <div className="ts-reason-preview">
               {touchstone.matchInfo.reasons[0]}
             </div>
           ) : null}
@@ -686,48 +677,48 @@ function TouchstoneCard({ touchstone, onClick, onRemove, onConfirm, onRestore, o
         </div>
 
         {/* Right column: stats + actions */}
-        <div style={{ flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4, minWidth: 72 }}>
+        <div style={{ flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4, minWidth: 82 }}>
           {/* Rating — top right */}
-          <div style={{ background: matchColor, color: "#000", padding: "2px 8px", borderRadius: 4, fontWeight: 700, fontSize: 12 }}>
+          <div className="mono" style={{ background: matchColor, color: "#09090b", padding: "2px 8px", borderRadius: 5, fontWeight: 700, fontSize: 12 }}>
             {avgPct}%
           </div>
           {/* Time estimate */}
-          {avgDuration && <span style={{ fontSize: 9, color: "#74c0fc" }}>{formatDuration(avgDuration)}</span>}
+          {avgDuration && <span className="mono" style={{ fontSize: 10.5, color: "var(--info)" }}>{formatDuration(avgDuration)}</span>}
           {/* Bit counts */}
-          <div style={{ fontSize: 9, color: "#666" }}>
-            {sameBitCount > 0 && <span style={{ color: "#51cf66" }}>{sameBitCount} same</span>}
+          <div className="mono" style={{ fontSize: 10.5, color: "var(--text-muted)" }}>
+            {sameBitCount > 0 && <span style={{ color: "var(--success)" }}>{sameBitCount} same</span>}
             {sameBitCount > 0 && evolvedCount > 0 && " · "}
-            {evolvedCount > 0 && <span style={{ color: "#ffa94d" }}>{evolvedCount} evolved</span>}
+            {evolvedCount > 0 && <span style={{ color: "var(--warning)" }}>{evolvedCount} evol</span>}
           </div>
           {(noteCount > 0 || (touchstone.relatedTouchstoneIds || []).length > 0) && (
-            <div style={{ fontSize: 9, color: "#666" }}>
-              {noteCount > 0 && <span style={{ color: "#c4b5fd" }}>{noteCount} note{noteCount !== 1 ? "s" : ""}</span>}
+            <div className="mono" style={{ fontSize: 10.5, color: "var(--text-muted)" }}>
+              {noteCount > 0 && <span style={{ color: "var(--info)" }}>{noteCount} note{noteCount !== 1 ? "s" : ""}</span>}
               {noteCount > 0 && (touchstone.relatedTouchstoneIds || []).length > 0 && " · "}
-              {(touchstone.relatedTouchstoneIds || []).length > 0 && <span style={{ color: "#e599f7" }}>{(touchstone.relatedTouchstoneIds || []).length} flow</span>}
+              {(touchstone.relatedTouchstoneIds || []).length > 0 && <span style={{ color: "var(--accent)" }}>{(touchstone.relatedTouchstoneIds || []).length} flow</span>}
             </div>
           )}
 
           {/* Action buttons — single column */}
-          <div style={{ display: "flex", flexDirection: "column", gap: 3, marginTop: 2, width: "100%" }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 4, width: "100%" }}>
             {onConfirm && (
               <button onClick={(e) => { e.stopPropagation(); onConfirm(touchstone.id); }}
-                style={cardBtn("#51cf6611", "#51cf6633", "#51cf66")}>Confirm</button>
+                style={cardBtn("var(--success-soft)", "var(--success-border)", "var(--success)")}>Confirm</button>
             )}
             {onRestore && (
               <button onClick={(e) => { e.stopPropagation(); onRestore(touchstone.id); }}
-                style={cardBtn("#4ecdc411", "#4ecdc433", "#4ecdc4")}>Restore</button>
+                style={cardBtn("var(--info-soft)", "var(--info-border)", "var(--info)")}>Restore</button>
             )}
             {onMerge && (
               <button onClick={(e) => { e.stopPropagation(); onMerge(touchstone.id); }}
-                style={cardBtn("#ffa94d11", "#ffa94d33", "#ffa94d")}>Merge</button>
+                style={cardBtn("var(--warning-soft)", "var(--warning-border)", "var(--warning)")}>Merge</button>
             )}
             {onRelate && (
               <button onClick={(e) => { e.stopPropagation(); onRelate(touchstone.id); }}
-                style={cardBtn("#e599f711", "#e599f733", "#e599f7")}>Relate</button>
+                style={cardBtn("var(--accent-soft)", "var(--accent-border)", "var(--accent)")}>Relate</button>
             )}
             {onRemove && (
               <button onClick={(e) => { e.stopPropagation(); onRemove(touchstone.id); }}
-                style={cardBtn("#ff6b6b11", "#ff6b6b33", "#ff6b6b")}>Reject</button>
+                style={cardBtn("var(--danger-soft)", "var(--danger-border)", "var(--danger)")}>Reject</button>
             )}
           </div>
         </div>

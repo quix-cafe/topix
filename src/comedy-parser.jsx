@@ -1063,7 +1063,7 @@ export default function ComedyParser() {
         touchstones={touchstones}
         transcripts={transcripts}
         notes={notes}
-        sets={sets}
+        sets={state.sets}
         onSelectBit={(b) => { setSelectedTopic(b); }}
         onSelectTouchstone={() => { setActiveTab("touchstones"); }}
         onSelectTranscript={(tr) => { setMixTranscriptInit(tr); setSelectedTranscript(tr); setActiveTab("transcripts"); }}

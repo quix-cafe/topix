@@ -611,7 +611,7 @@ export function ValidationTab({
 
   if (topics.length === 0) {
     return (
-      <div style={{ textAlign: "center", padding: 60, color: "#444" }}>
+      <div style={{ textAlign: "center", padding: 60, color: "var(--text-muted)" }}>
         No bits to validate. Parse some transcripts first.
       </div>
     );
@@ -623,30 +623,33 @@ export function ValidationTab({
       <div style={{
         display: "flex",
         alignItems: "center",
+        flexWrap: "wrap",
         gap: 16,
-        padding: "16px 0",
-        borderBottom: "1px solid #1e1e30",
+        padding: "14px 18px",
+        background: "var(--bg-surface)",
+        border: "1px solid var(--border-subtle)",
+        borderRadius: "var(--radius-lg)",
         marginBottom: 16,
       }}>
         <div style={{
           fontSize: 24,
-          color: filteredIssues.length === 0 ? "#4ecdc4" : "#ff6b6b",
+          color: filteredIssues.length === 0 ? "var(--teal)" : "var(--danger)",
         }}>
           {filteredIssues.length === 0 ? "\u2713" : "\u26A0"}
         </div>
         <div>
-          <div style={{ fontSize: 14, fontWeight: 600, color: filteredIssues.length === 0 ? "#4ecdc4" : "#ff6b6b" }}>
+          <div style={{ fontSize: 14, fontWeight: 700, color: filteredIssues.length === 0 ? "var(--teal)" : "var(--danger)" }}>
             {filteredIssues.length === 0
               ? "All bits valid"
               : `${filteredIssues.length} issue${filteredIssues.length !== 1 ? "s" : ""} found`}
           </div>
-          <div style={{ fontSize: 11, color: "#888", marginTop: 2 }}>
+          <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
             {validation.summary.total} bits total across {transcripts.length} transcript{transcripts.length !== 1 ? "s" : ""}
           </div>
         </div>
 
         {/* Category counts */}
-        <div style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
+        <div style={{ marginLeft: "auto", display: "flex", gap: 8, flexWrap: "wrap" }}>
           {Object.entries(categoryColors).map(([key, { bg, label }]) => {
             const count = categorized[key].length;
             if (count === 0) return null;
@@ -729,7 +732,8 @@ export function ValidationTab({
               <select
                 value={gapGeminiModel}
                 onChange={(e) => setGapGeminiModel(e.target.value)}
-                style={{ background: "#0d0d16", border: "1px solid #333", borderRadius: 4, color: "#4285f4", fontSize: 11, padding: "4px 6px", fontWeight: 600 }}
+                className="dark-input"
+                style={{ color: "var(--info)", fontSize: 11, padding: "5px 8px", fontWeight: 600 }}
               >
                 <option value="thinking">Gemini Thinking</option>
                 <option value="pro">Gemini Pro</option>
@@ -772,14 +776,14 @@ export function ValidationTab({
       {filter === "transcription" && onUpdateUniversalCorrections && (
         <div style={{
           display: "flex", gap: 8, alignItems: "center", padding: "10px 14px",
-          background: "#12121f", border: "1px solid #1e1e30", borderRadius: 8, marginBottom: 12,
+          background: "var(--bg-surface)", border: "1px solid var(--border-subtle)", borderRadius: "var(--radius-md)", marginBottom: 12,
         }}>
-          <span style={{ fontSize: 10, color: "#f783ac", fontWeight: 600, flexShrink: 0 }}>New:</span>
+          <span style={{ fontSize: 11, color: "#f783ac", fontWeight: 700, flexShrink: 0 }}>New:</span>
           <input
             type="text" value={newCorrFrom} onChange={(e) => setNewCorrFrom(e.target.value)}
-            placeholder="Wrong word(s)" style={{ flex: 1, padding: "4px 8px", background: "#0a0a14", border: "1px solid #252538", borderRadius: 4, color: "#ff8888", fontSize: 11, fontFamily: "inherit" }}
+            placeholder="Wrong word(s)" className="dark-input" style={{ flex: 1, padding: "5px 8px", color: "var(--danger)", fontSize: 12 }}
           />
-          <span style={{ color: "#555", fontSize: 11 }}>&rarr;</span>
+          <span style={{ color: "var(--text-muted)", fontSize: 12 }}>&rarr;</span>
           <input
             type="text" value={newCorrTo} onChange={(e) => setNewCorrTo(e.target.value)}
             placeholder="Correct word(s)"
@@ -789,9 +793,10 @@ export function ValidationTab({
                 setNewCorrFrom(""); setNewCorrTo(""); setNewCorrPattern(false);
               }
             }}
-            style={{ flex: 1, padding: "4px 8px", background: "#0a0a14", border: "1px solid #252538", borderRadius: 4, color: "#51cf66", fontSize: 11, fontFamily: "inherit" }}
+            className="dark-input"
+            style={{ flex: 1, padding: "5px 8px", color: "var(--success)", fontSize: 12 }}
           />
-          <label style={{ display: "flex", alignItems: "center", gap: 3, fontSize: 10, color: "#888", cursor: "pointer", flexShrink: 0 }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11, color: "var(--text-secondary)", cursor: "pointer", flexShrink: 0 }}>
             <input type="checkbox" checked={newCorrPattern} onChange={(e) => setNewCorrPattern(e.target.checked)} style={{ accentColor: "#f783ac" }} />
             pattern
           </label>
@@ -803,9 +808,9 @@ export function ValidationTab({
             }}
             disabled={!newCorrFrom.trim() || !newCorrTo.trim()}
             style={{
-              padding: "4px 10px", background: newCorrFrom.trim() && newCorrTo.trim() ? "#f783ac22" : "none",
-              border: "1px solid #f783ac33", color: newCorrFrom.trim() && newCorrTo.trim() ? "#f783ac" : "#555",
-              borderRadius: 4, fontSize: 10, fontWeight: 600, cursor: newCorrFrom.trim() && newCorrTo.trim() ? "pointer" : "default",
+              padding: "5px 12px", background: newCorrFrom.trim() && newCorrTo.trim() ? "#f783ac22" : "none",
+              border: "1px solid #f783ac44", color: newCorrFrom.trim() && newCorrTo.trim() ? "#f783ac" : "var(--text-muted)",
+              borderRadius: 6, fontSize: 11, fontWeight: 600, cursor: newCorrFrom.trim() && newCorrTo.trim() ? "pointer" : "default",
             }}
           >
             Add Universal
@@ -815,13 +820,13 @@ export function ValidationTab({
 
       {/* Issues list */}
       {filteredIssues.length === 0 && filter !== "all" && (
-        <div style={{ textAlign: "center", padding: 40, color: "#666", fontSize: 13 }}>
+        <div style={{ textAlign: "center", padding: 40, color: "var(--text-muted)", fontSize: 13 }}>
           No issues in this category
         </div>
       )}
 
       {filteredIssues.length === 0 && filter === "all" && (
-        <div style={{ textAlign: "center", padding: 40, color: "#4ecdc4", fontSize: 13 }}>
+        <div style={{ textAlign: "center", padding: 40, color: "var(--teal)", fontSize: 13 }}>
           All {validation.summary.total} bits pass validation checks.
         </div>
       )}
@@ -840,9 +845,9 @@ export function ValidationTab({
           <div
             key={`${issue.bitId}-${idx}`}
             style={{
-              background: "#12121f",
-              border: `1px solid ${isExpanded ? catColor.bg : "#1e1e30"}`,
-              borderRadius: "8px",
+              background: "var(--bg-surface)",
+              border: `1px solid ${isExpanded ? catColor.bg : "var(--border-subtle)"}`,
+              borderRadius: "var(--radius-md)",
               marginBottom: 8,
               overflow: "hidden",
               transition: "all 0.15s",
@@ -869,19 +874,19 @@ export function ValidationTab({
 
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{
-                  fontSize: 12,
+                  fontSize: 13,
                   fontWeight: 600,
-                  color: "#ddd",
+                  color: "var(--text-primary)",
                   overflow: "hidden",
                   textOverflow: "ellipsis",
                   whiteSpace: "nowrap",
                 }}>
                   {issue.bitTitle || "Unknown bit"}
                 </div>
-                <div style={{ fontSize: 11, color: "#888", marginTop: 2 }}>
+                <div style={{ fontSize: 11, color: "var(--text-secondary)", marginTop: 2 }}>
                   {issue.error}
                   {issue.severity && issue.severity !== Infinity && (
-                    <span style={{ color: "#ff6b6b", marginLeft: 6, fontWeight: 600 }}>
+                    <span style={{ color: "var(--danger)", marginLeft: 6, fontWeight: 600 }}>
                       {issue.severity} chars
                     </span>
                   )}
@@ -897,10 +902,11 @@ export function ValidationTab({
                   }}
                   style={{
                     padding: "3px 8px",
-                    background: "#1e1e30",
+                    background: "var(--bg-elevated)",
+                    border: "1px solid var(--border-subtle)",
                     borderRadius: "4px",
-                    fontSize: 10,
-                    color: "#74c0fc",
+                    fontSize: 11,
+                    color: "var(--info)",
                     cursor: "pointer",
                     flexShrink: 0,
                   }}
@@ -914,7 +920,7 @@ export function ValidationTab({
                 fontSize: 10,
                 color: catColor.bg,
                 background: `${catColor.bg}20`,
-                padding: "2px 6px",
+                padding: "2px 7px",
                 borderRadius: "4px",
                 fontWeight: 600,
                 flexShrink: 0,
@@ -922,7 +928,7 @@ export function ValidationTab({
                 {catColor.label}
               </span>
 
-              <span style={{ color: "#666", fontSize: 10 }}>
+              <span style={{ color: "var(--text-muted)", fontSize: 10 }}>
                 {isExpanded ? "\u25B2" : "\u25BC"}
               </span>
             </div>
@@ -931,7 +937,7 @@ export function ValidationTab({
             {isExpanded && (bit || category === "gap" || category === "join" || category === "transcription") && (
               <div style={{
                 padding: "0 16px 16px",
-                borderTop: "1px solid #1e1e30",
+                borderTop: "1px solid var(--border-subtle)",
               }}>
                 {/* Bit info — only for non-gap issues */}
                 {bit && (
@@ -943,16 +949,16 @@ export function ValidationTab({
                     fontSize: 11,
                   }}>
                     <div>
-                      <div style={{ color: "#666", marginBottom: 4 }}>Position</div>
-                      <div style={{ color: "#ddd", fontFamily: "'JetBrains Mono', monospace" }}>
+                      <div style={{ color: "var(--text-muted)", marginBottom: 4 }}>Position</div>
+                      <div style={{ color: "var(--text-primary)", fontFamily: "var(--font-mono)" }}>
                         {bit.textPosition
                           ? `${bit.textPosition.startChar} - ${bit.textPosition.endChar} (${bit.textPosition.endChar - bit.textPosition.startChar} chars)`
                           : "No position data"}
                       </div>
                     </div>
                     <div>
-                      <div style={{ color: "#666", marginBottom: 4 }}>Source</div>
-                      <div style={{ color: "#ddd" }}>{bit.sourceFile || "unknown"}</div>
+                      <div style={{ color: "var(--text-muted)", marginBottom: 4 }}>Source</div>
+                      <div style={{ color: "var(--text-primary)" }}>{bit.sourceFile || "unknown"}</div>
                     </div>
                   </div>
                 )}
@@ -960,15 +966,16 @@ export function ValidationTab({
                 {/* Text comparison — mismatch only */}
                 {category === "mismatch" && bit && bit.fullText && (
                   <div style={{ marginTop: 12 }}>
-                    <div style={{ color: "#666", fontSize: 11, marginBottom: 4 }}>Stored text (first 200 chars)</div>
+                    <div style={{ color: "var(--text-muted)", fontSize: 11, marginBottom: 4 }}>Stored text (first 200 chars)</div>
                     <div style={{
-                      background: "#0a0a14",
+                      background: "var(--bg-input)",
+                      border: "1px solid var(--border-subtle)",
                       padding: "8px 12px",
-                      borderRadius: "4px",
+                      borderRadius: "6px",
                       fontSize: 11,
-                      color: "#bbb",
+                      color: "var(--text-secondary)",
                       lineHeight: 1.5,
-                      fontFamily: "'JetBrains Mono', monospace",
+                      fontFamily: "var(--font-mono)",
                       maxHeight: 80,
                       overflow: "hidden",
                     }}>
@@ -978,15 +985,16 @@ export function ValidationTab({
                 )}
                 {category === "mismatch" && bit && transcript && bit.textPosition && (
                   <div style={{ marginTop: 8 }}>
-                    <div style={{ color: "#666", fontSize: 11, marginBottom: 4 }}>Text at position (first 200 chars)</div>
+                    <div style={{ color: "var(--text-muted)", fontSize: 11, marginBottom: 4 }}>Text at position (first 200 chars)</div>
                     <div style={{
-                      background: "#0a0a14",
+                      background: "var(--bg-input)",
+                      border: "1px solid var(--border-subtle)",
                       padding: "8px 12px",
-                      borderRadius: "4px",
+                      borderRadius: "6px",
                       fontSize: 11,
-                      color: "#ffa94d",
+                      color: "var(--warning)",
                       lineHeight: 1.5,
-                      fontFamily: "'JetBrains Mono', monospace",
+                      fontFamily: "var(--font-mono)",
                       maxHeight: 80,
                       overflow: "hidden",
                     }}>
@@ -1004,17 +1012,18 @@ export function ValidationTab({
                   const otherBit = topics.find((t) => t.id === issue.overlappingBitId);
                   return (
                     <div style={{ marginTop: 12 }}>
-                      <div style={{ color: "#666", fontSize: 11, marginBottom: 4 }}>
+                      <div style={{ color: "var(--text-muted)", fontSize: 11, marginBottom: 4 }}>
                         This bit: "{bit.title}" ({bit.textPosition ? `${bit.textPosition.startChar}-${bit.textPosition.endChar}` : "?"})
                       </div>
                       <div style={{
-                        background: "#0a0a14",
+                        background: "var(--bg-input)",
+                        border: "1px solid var(--border-subtle)",
                         padding: "8px 12px",
-                        borderRadius: "4px",
+                        borderRadius: "6px",
                         fontSize: 11,
-                        color: "#ff8888",
+                        color: "var(--danger)",
                         lineHeight: 1.5,
-                        fontFamily: "'JetBrains Mono', monospace",
+                        fontFamily: "var(--font-mono)",
                         maxHeight: 120,
                         overflow: "auto",
                         whiteSpace: "pre-wrap",
@@ -1025,17 +1034,18 @@ export function ValidationTab({
                       </div>
                       {otherBit && (
                         <>
-                          <div style={{ color: "#666", fontSize: 11, marginBottom: 4, marginTop: 8 }}>
+                          <div style={{ color: "var(--text-muted)", fontSize: 11, marginBottom: 4, marginTop: 8 }}>
                             Overlaps with: "{otherBit.title}" ({otherBit.textPosition ? `${otherBit.textPosition.startChar}-${otherBit.textPosition.endChar}` : "?"})
                           </div>
                           <div style={{
-                            background: "#0a0a14",
+                            background: "var(--bg-input)",
+                            border: "1px solid var(--border-subtle)",
                             padding: "8px 12px",
-                            borderRadius: "4px",
+                            borderRadius: "6px",
                             fontSize: 11,
-                            color: "#ffaa88",
+                            color: "var(--warning)",
                             lineHeight: 1.5,
-                            fontFamily: "'JetBrains Mono', monospace",
+                            fontFamily: "var(--font-mono)",
                             maxHeight: 120,
                             overflow: "auto",
                             whiteSpace: "pre-wrap",
@@ -1053,15 +1063,16 @@ export function ValidationTab({
                 {/* Gap preview */}
                 {category === "gap" && issue.gapPreview && (
                   <div style={{ marginTop: 12 }}>
-                    <div style={{ color: "#666", fontSize: 11, marginBottom: 4 }}>Gap text preview</div>
+                    <div style={{ color: "var(--text-muted)", fontSize: 11, marginBottom: 4 }}>Gap text preview</div>
                     <div style={{
-                      background: "#0a0a14",
+                      background: "var(--bg-input)",
+                      border: "1px solid var(--border-subtle)",
                       padding: "8px 12px",
-                      borderRadius: "4px",
+                      borderRadius: "6px",
                       fontSize: 11,
-                      color: "#c4b5fd",
+                      color: "var(--text-primary)",
                       lineHeight: 1.5,
-                      fontFamily: "'JetBrains Mono', monospace",
+                      fontFamily: "var(--font-mono)",
                       maxHeight: 240,
                       overflow: "auto",
                       whiteSpace: "pre-wrap",
@@ -1075,7 +1086,7 @@ export function ValidationTab({
                 {/* Join suggestion detail */}
                 {category === "join" && issue.joinBitIds && (
                   <div style={{ marginTop: 12 }}>
-                    <div style={{ color: "#666", fontSize: 11, marginBottom: 6 }}>
+                    <div style={{ color: "var(--text-muted)", fontSize: 11, marginBottom: 6 }}>
                       Adjacent bits matching touchstone "{issue.touchstoneName}"
                     </div>
                     {issue.joinBitIds.map((jbId) => {
@@ -1085,9 +1096,10 @@ export function ValidationTab({
                         <div
                           key={jbId}
                           style={{
-                            background: "#0a0a14",
+                            background: "var(--bg-input)",
+                            border: "1px solid var(--border-subtle)",
                             padding: "6px 12px",
-                            borderRadius: "4px",
+                            borderRadius: "6px",
                             marginBottom: 4,
                             fontSize: 11,
                             display: "flex",
@@ -1095,22 +1107,22 @@ export function ValidationTab({
                             gap: 8,
                           }}
                         >
-                          <span style={{ color: "#4ecdc4", fontWeight: 600, flexShrink: 0 }}>
+                          <span style={{ color: "var(--teal)", fontWeight: 600, flexShrink: 0, fontFamily: "var(--font-mono)" }}>
                             {jb.textPosition ? `${jb.textPosition.startChar}-${jb.textPosition.endChar}` : "?"}
                           </span>
-                          <span style={{ color: "#ddd", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          <span style={{ color: "var(--text-primary)", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                             {jb.title}
                           </span>
                           <span
                             onClick={() => onSelectBit(jb)}
-                            style={{ color: "#74c0fc", cursor: "pointer", fontSize: 10, flexShrink: 0 }}
+                            style={{ color: "var(--info)", cursor: "pointer", fontSize: 11, flexShrink: 0 }}
                           >
                             detail
                           </span>
                         </div>
                       );
                     })}
-                    <div style={{ color: "#888", fontSize: 10, marginTop: 4 }}>
+                    <div style={{ color: "var(--text-muted)", fontSize: 11, marginTop: 4 }}>
                       These bits are sequential in the transcript and all belong to the same touchstone.
                       Joining them will merge their text and titles into a single bit.
                     </div>

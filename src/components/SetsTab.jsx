@@ -957,7 +957,7 @@ export default function SetsTab({
           )}
 
           {isExpanded && idealText && (
-            <div style={{ width: "100%", marginTop: 6, padding: "8px 10px", background: "#0a0a14", borderRadius: 5, border: "1px solid #1a1a2a", fontSize: 11, color: "#999", lineHeight: 1.5, whiteSpace: "pre-wrap" }}>
+            <div style={{ width: "100%", marginTop: 6, padding: "8px 10px", background: "var(--bg-input)", borderRadius: 6, border: "1px solid var(--border-subtle)", fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.55, whiteSpace: "pre-wrap" }}>
               {idealText}
             </div>
           )}
@@ -1054,18 +1054,18 @@ export default function SetsTab({
           const hoveredTs = hoveredItem?.touchstoneId ? allTouchstones.find(t => t.id === hoveredItem.touchstoneId) : null;
           const hoveredLabel = hoveredItem ? (hoveredTs ? `${hoveredTs.keyword ? `[${hoveredTs.keyword}] ` : ""}${hoveredTs.name}${durations[hoveredTimelineIdx] > 1 ? ` (${formatDuration(durations[hoveredTimelineIdx])})` : ""}` : hoveredItem.text || "Text") : null;
           return (
-            <div style={{ marginBottom: 12, padding: "10px 12px", background: "#0a0a14", borderRadius: 8, border: "1px solid #1e1e30" }}>
+            <div style={{ marginBottom: 12, padding: "10px 12px", background: "var(--bg-surface)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-                <span style={{ fontSize: 10, color: "#555", textTransform: "uppercase", letterSpacing: "0.5px" }}>Set Timeline</span>
-                {hoveredLabel && <span style={{ fontSize: 11, color: "#ddd", fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "70%" }}>{hoveredLabel}</span>}
+                <span style={{ fontSize: 11, color: "var(--text-muted)", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.5px" }}>Set Timeline</span>
+                {hoveredLabel && <span style={{ fontSize: 12, color: "var(--text-primary)", fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "70%" }}>{hoveredLabel}</span>}
               </div>
-              <div ref={timelineRef} style={{ display: "flex", flexWrap: "wrap", width: "100%", borderRadius: 3, overflow: "hidden", gap: "2px 0" }}
+              <div ref={timelineRef} style={{ display: "flex", flexWrap: "wrap", width: "100%", borderRadius: 4, overflow: "hidden", gap: "2px 0" }}
                 onMouseLeave={() => setHoveredTimelineIdx(null)}>
                 {timelineItems.map((item, idx) => {
                   const pct = (durations[idx] / ROW_DURATION) * 100;
                   const ts = item.touchstoneId ? allTouchstones.find(t => t.id === item.touchstoneId) : null;
-                  const bg = ts ? tsColor(ts.id) : "#16161f";
-                  const border = ts ? "none" : "1px solid #1e1e30";
+                  const bg = ts ? tsColor(ts.id) : "var(--bg-elevated)";
+                  const border = ts ? "none" : "1px solid var(--border-strong)";
                   const keyword = ts?.keyword;
                   return (
                     <div key={item.id} style={{

@@ -276,7 +276,8 @@ export function NetworkGraph({ topics, matches }) {
     bgRect.setAttribute("y", vbY);
     bgRect.setAttribute("width", vbW);
     bgRect.setAttribute("height", vbH);
-    bgRect.setAttribute("fill", "#0d0d1a");
+    const themeBg = getComputedStyle(document.documentElement).getPropertyValue("--bg-surface").trim() || "#0d0d1a";
+    bgRect.setAttribute("fill", themeBg);
     clone.insertBefore(bgRect, clone.firstChild);
     const svgString = new XMLSerializer().serializeToString(clone);
     // Use base64 data URL to avoid blob/encoding issues
@@ -299,13 +300,16 @@ export function NetworkGraph({ topics, matches }) {
 
   return (
     <div>
-      <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 8 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+        <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+          Interactive bit &amp; touchstone connection graph — scroll to zoom, drag to pan
+        </div>
         <button
           onClick={downloadPng}
+          className="btn-sm"
           style={{
-            padding: "5px 12px", background: "#1e1e30", color: "#4ecdc4",
-            border: "1px solid #4ecdc444", borderRadius: 6, fontWeight: 600,
-            fontSize: 11, cursor: "pointer",
+            background: "var(--teal-soft)", color: "var(--teal)",
+            border: "1px solid var(--teal)", fontWeight: 600,
           }}
         >
           Download PNG
@@ -313,12 +317,12 @@ export function NetworkGraph({ topics, matches }) {
       </div>
       <svg
         ref={svgRef}
-        style={{ width: "100%", height: "500px", background: "#0d0d1a", borderRadius: "12px" }}
+        style={{ width: "100%", height: "520px", background: "var(--bg-surface)", border: "1px solid var(--border-subtle)", borderRadius: "var(--radius-lg)" }}
       />
 
       {/* Confidence slider */}
-      <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 10, padding: "6px 12px", background: "#0d0d1a", borderRadius: 8, border: "1px solid #1e1e30" }}>
-        <span style={{ fontSize: 10, color: "#888", fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.5, whiteSpace: "nowrap" }}>Min confidence</span>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 10, padding: "8px 14px", background: "var(--bg-surface)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)" }}>
+        <span style={{ fontSize: 11, color: "var(--text-secondary)", fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.5, whiteSpace: "nowrap" }}>Min confidence</span>
         <input
           type="range"
           min={50}
@@ -328,7 +332,7 @@ export function NetworkGraph({ topics, matches }) {
           onChange={(e) => setMinConfidence(Number(e.target.value) / 100)}
           style={{ flex: 1, accentColor: confidenceColor(minConfidence, 0.50) }}
         />
-        <span style={{ fontSize: 12, fontWeight: 700, color: confidenceColor(minConfidence, 0.50), minWidth: 36, textAlign: "right" }}>
+        <span style={{ fontSize: 12, fontWeight: 700, color: confidenceColor(minConfidence, 0.50), minWidth: 36, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
           {Math.round(minConfidence * 100)}%
         </span>
       </div>
@@ -336,20 +340,20 @@ export function NetworkGraph({ topics, matches }) {
       {/* Match table */}
       {matches.length > 0 && (
         <div style={{ marginTop: 20 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-            <div style={{ fontSize: 13, fontWeight: 700, color: "#ccc" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, flexWrap: "wrap", gap: 8 }}>
+            <div style={{ fontSize: 13, fontWeight: 700, color: "var(--text-primary)" }}>
               Matches ({tableRows.length}{filterRel !== "all" ? ` of ${matches.length}` : ""})
             </div>
-            <div style={{ display: "flex", gap: 6 }}>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
               <button
                 onClick={() => setFilterRel("all")}
                 style={{
                   padding: "4px 10px",
-                  background: filterRel === "all" ? "#4ecdc4" : "#1e1e30",
-                  color: filterRel === "all" ? "#000" : "#888",
-                  border: "none",
-                  borderRadius: 4,
-                  fontSize: 10,
+                  background: filterRel === "all" ? "var(--teal)" : "var(--bg-elevated)",
+                  color: filterRel === "all" ? "#000" : "var(--text-secondary)",
+                  border: "1px solid var(--border-subtle)",
+                  borderRadius: 6,
+                  fontSize: 11,
                   fontWeight: 600,
                   cursor: "pointer",
                 }}
@@ -362,11 +366,11 @@ export function NetworkGraph({ topics, matches }) {
                   onClick={() => setFilterRel(filterRel === rel ? "all" : rel)}
                   style={{
                     padding: "4px 10px",
-                    background: filterRel === rel ? (relColors[rel] || "#888") : "#1e1e30",
-                    color: filterRel === rel ? "#000" : (relColors[rel] || "#888"),
-                    border: `1px solid ${relColors[rel] || "#555"}33`,
-                    borderRadius: 4,
-                    fontSize: 10,
+                    background: filterRel === rel ? (relColors[rel] || "var(--text-muted)") : "var(--bg-elevated)",
+                    color: filterRel === rel ? "#000" : (relColors[rel] || "var(--text-secondary)"),
+                    border: `1px solid ${relColors[rel] || "var(--border-strong)"}44`,
+                    borderRadius: 6,
+                    fontSize: 11,
                     fontWeight: 600,
                     cursor: "pointer",
                   }}
@@ -377,10 +381,10 @@ export function NetworkGraph({ topics, matches }) {
             </div>
           </div>
 
-          <div style={{ maxHeight: 400, overflowY: "auto", borderRadius: 8, border: "1px solid #1e1e30" }}>
+          <div style={{ maxHeight: 420, overflowY: "auto", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)", background: "var(--bg-surface)" }}>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
               <thead>
-                <tr style={{ borderBottom: "2px solid #1e1e30", background: "#0a0a14", position: "sticky", top: 0, zIndex: 1 }}>
+                <tr style={{ borderBottom: "2px solid var(--border-strong)", background: "var(--bg-elevated)", position: "sticky", top: 0, zIndex: 1 }}>
                   <th style={thStyle("source")} onClick={() => handleTableSort("source")}>Source{sortArrow("source")}</th>
                   <th style={thStyle("target")} onClick={() => handleTableSort("target")}>Target{sortArrow("target")}</th>
                   <th style={thStyle("relationship")} onClick={() => handleTableSort("relationship")}>Type{sortArrow("relationship")}</th>
@@ -390,28 +394,28 @@ export function NetworkGraph({ topics, matches }) {
               </thead>
               <tbody>
                 {tableRows.map((row) => (
-                  <tr key={row.id} style={{ borderBottom: "1px solid #1a1a2a" }}>
-                    <td style={{ padding: "8px", color: "#ddd" }}>
-                      <div style={{ fontWeight: 500 }}>{row.sourceTitle}</div>
-                      <div style={{ fontSize: 9, color: "#666" }}>{row.sourceFile}</div>
+                  <tr key={row.id} style={{ borderBottom: "1px solid var(--border-subtle)" }}>
+                    <td style={{ padding: "8px 10px", color: "var(--text-primary)" }}>
+                      <div style={{ fontWeight: 600 }}>{row.sourceTitle}</div>
+                      <div style={{ fontSize: 10, color: "var(--text-muted)" }}>{row.sourceFile}</div>
                     </td>
-                    <td style={{ padding: "8px", color: "#ddd" }}>
-                      <div style={{ fontWeight: 500 }}>{row.targetTitle}</div>
-                      <div style={{ fontSize: 9, color: "#666" }}>{row.targetFile}</div>
+                    <td style={{ padding: "8px 10px", color: "var(--text-primary)" }}>
+                      <div style={{ fontWeight: 600 }}>{row.targetTitle}</div>
+                      <div style={{ fontSize: 10, color: "var(--text-muted)" }}>{row.targetFile}</div>
                     </td>
-                    <td style={{ padding: "8px", textAlign: "center" }}>
+                    <td style={{ padding: "8px 10px", textAlign: "center" }}>
                       <span style={{
-                        color: relColors[row.relationship] || "#888",
+                        color: relColors[row.relationship] || "var(--text-secondary)",
                         fontWeight: 600,
                         fontSize: 11,
                       }}>
                         {row.relationship.replace("_", " ")}
                       </span>
                     </td>
-                    <td style={{ padding: "8px", textAlign: "center", fontWeight: 700, color: confidenceColor(row.confidence, minConfidence) }}>
+                    <td style={{ padding: "8px 10px", textAlign: "center", fontWeight: 700, color: confidenceColor(row.confidence, minConfidence), fontVariantNumeric: "tabular-nums" }}>
                       {row.matchPercentage}%
                     </td>
-                    <td style={{ padding: "8px", color: "#888", fontSize: 11, maxWidth: 300, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={row.reason}>
+                    <td style={{ padding: "8px 10px", color: "var(--text-secondary)", fontSize: 11, maxWidth: 320, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={row.reason}>
                       {row.reason || "-"}
                     </td>
                   </tr>

@@ -32,6 +32,8 @@ import { useTagMerge } from "./hooks/useTagMerge";
 import NotesTab from "./components/NotesTab";
 import SetsTab from "./components/SetsTab";
 import { SettingsTab } from "./components/SettingsTab";
+import { SKINS, applySkin, getStoredSkin } from "./utils/themes";
+import { isV2EngineAvailable } from "./utils/v2Engine";
 
 function ClearFiltersButton({ activeTab }) {
   const [hasFilters, setHasFilters] = useState(() => window.location.hash.includes("?"));
@@ -146,6 +148,20 @@ function ScrollToTop() {
 
 export default function ComedyParser() {
   const [state, dispatch] = useReducer(reducer, initialState);
+  const [skin, setSkinState] = useState(() => getStoredSkin());
+  const [v2Online, setV2Online] = useState(false);
+
+  const handleSelectSkin = useCallback((nextSkin) => {
+    setSkinState(applySkin(nextSkin));
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    const poll = () => isV2EngineAvailable().then((ok) => { if (alive) setV2Online(ok); });
+    poll();
+    const id = setInterval(poll, 20000);
+    return () => { alive = false; clearInterval(id); };
+  }, []);
   const stateRef = useRef(state);
   stateRef.current = state;
   const opQueue = useRef(new OpQueue()).current;
@@ -475,15 +491,83 @@ export default function ComedyParser() {
 
       {/* Header */}
       <div className="app-header">
-        {/* Row 1: Title + stats left, model + debug right */}
+        {/* Compact Row 1: Title + Clickable KPIs left, Skin + Engine + Actions right */}
         <div className="header-row">
           <div className="header-left">
-            <h1 className="app-title">Bit Parser</h1>
-            <span className="header-stats">
-              {topics.length} bits · {(touchstones?.confirmed?.length || 0) + (touchstones?.possible?.length || 0)} touchstones · {matches.length} connections · {transcripts.length} files
-            </span>
+            <h1 className="app-title">Topix</h1>
+            <div className="header-kpis">
+              <button className="kpi-pill" onClick={() => setActiveTab("bits")} title="View all bits">
+                <strong>{topics.length}</strong> bits
+              </button>
+              <button className="kpi-pill" onClick={() => setActiveTab("touchstones")} title="View touchstones">
+                <strong>{touchstones?.confirmed?.length || 0}</strong> touchstones
+                {(touchstones?.possible?.length || 0) > 0 && (
+                  <span style={{ color: "var(--warning)" }}>+{touchstones.possible.length}</span>
+                )}
+              </button>
+              <button className="kpi-pill" onClick={() => setActiveTab("transcripts")} title="View transcripts">
+                <strong>{transcripts.length}</strong> shows
+              </button>
+              {topics.length > 0 && (() => {
+                const assignedCount = new Set((touchstones?.confirmed || []).flatMap((t) => t.bitIds || [])).size;
+                const pct = Math.round((assignedCount / topics.length) * 100);
+                return (
+                  <button className="kpi-pill" onClick={() => setActiveTab("analytics")} title={`${assignedCount} of ${topics.length} bits assigned to confirmed touchstones`}>
+                    <strong>{pct}%</strong> clustered
+                  </button>
+                );
+              })()}
+              <span
+                className={`kpi-pill ${v2Online ? "v2-on" : "v2-off"}`}
+                title={v2Online ? "Topix v2 FastAPI engine active: Leiden clustering, Hybrid qwen3+FTS5 retrieval, Single-pass structured parsing" : "Topix v2 FastAPI engine offline — using local browser fallbacks"}
+              >
+                <span className={`status-dot ${v2Online ? "green" : ""}`} style={!v2Online ? { background: "var(--text-dim)" } : undefined} />
+                {v2Online ? "v2 Engine" : "Local Mode"}
+              </span>
+            </div>
           </div>
+
           <div className="header-right">
+            {lastSave && (
+              <span className="info-bar" title={dbStats ? `DB: ${JSON.stringify(dbStats)}` : undefined}>
+                <span className="indicator">
+                  <span className="status-dot green" />
+                  Saved {lastSave.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                </span>
+              </span>
+            )}
+            {topics.length > 0 && !processing && (
+              <button
+                onClick={async () => {
+                  try {
+                    set('status', `Embedding ${topics.length} bits...`);
+                    await embeddingStore.ensureEmbeddings(topics, embeddingModel, ({ done, total, status }) => {
+                      set('embeddingStatus', { cached: done, total });
+                      set('status', status);
+                    });
+                    set('embeddingStatus', { cached: embeddingStore.size, total: topics.length });
+                    set('status', `Embedded ${topics.length} bits.`);
+                  } catch (err) {
+                    set('status', `Embedding failed: ${err.message}`);
+                  }
+                }}
+                title={`Pre-compute embeddings (${embeddingStatus.cached}/${topics.length} cached)`}
+                className="embed-all-btn"
+              >
+                Embed {embeddingStatus.cached > 0 ? `${embeddingStatus.cached}/${topics.length}` : "All"}
+              </button>
+            )}
+            <select
+              className="skin-select"
+              value={skin}
+              onChange={(e) => handleSelectSkin(e.target.value)}
+              title="Switch interface skin"
+              aria-label="Interface skin"
+            >
+              {SKINS.map((s) => (
+                <option key={s.id} value={s.id}>{s.name}</option>
+              ))}
+            </select>
             {processing && (
               <button
                 onClick={transcriptOps.handleHardStop}
@@ -502,50 +586,6 @@ export default function ComedyParser() {
             </button>
             <ClearFiltersButton activeTab={activeTab} />
           </div>
-        </div>
-
-        {/* Row 2: Info left, action buttons right */}
-        <div className="header-row">
-          <div className="info-bar">
-            {lastSave && (
-              <span className="indicator">
-                <span className="status-dot green" />
-                Saved {lastSave.toLocaleTimeString()}
-              </span>
-            )}
-            {dbStats && (
-              <span title={`DB: ${JSON.stringify(dbStats)}`}>
-                {Object.values(dbStats).reduce((a, b) => a + b, 0)} items in DB
-              </span>
-            )}
-            {embeddingStatus.cached > 0 && (
-              <span className="indicator">
-                <span className="status-dot green-light" />
-                Embeddings: {embeddingStatus.cached}{embeddingStatus.total > 0 ? `/${embeddingStatus.total}` : ""} cached
-              </span>
-            )}
-            {topics.length > 0 && !processing && (
-              <button
-                onClick={async () => {
-                  try {
-                    set('status', `Embedding ${topics.length} bits...`);
-                    await embeddingStore.ensureEmbeddings(topics, embeddingModel, ({ done, total, status }) => {
-                      set('embeddingStatus', { cached: done, total });
-                      set('status', status);
-                    });
-                    set('embeddingStatus', { cached: embeddingStore.size, total: topics.length });
-                    set('status', `Embedded ${topics.length} bits.`);
-                  } catch (err) {
-                    set('status', `Embedding failed: ${err.message}`);
-                  }
-                }}
-                title="Pre-compute embeddings for all bits"
-                className="embed-all-btn"
-              >
-                Embed All
-              </button>
-            )}
-          </div>
           <input
             ref={restoreFileInput}
             type="file"
@@ -555,7 +595,7 @@ export default function ComedyParser() {
           />
         </div>
 
-        {/* Row 3: Tabs */}
+        {/* Row 2: Tabs */}
         <div className="tab-row">
           {["play", "transcripts", "bits", "touchstones", "notes", "sets", "analytics", "graph", "errors", "settings"].map((tab) => (
             <button
@@ -894,6 +934,8 @@ export default function ComedyParser() {
             topics={topics}
             onMassCommunion={communion.handleMassCommunion}
             transcriptOps={transcriptOps}
+            skin={skin}
+            onSelectSkin={handleSelectSkin}
           />
         )}
       </div>

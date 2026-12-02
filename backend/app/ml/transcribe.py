@@ -58,7 +58,7 @@ def _transcribe_sync(
         audio_pcm,
         language="en",
         vad_filter=True,
-        word_timestamps=True,
+        word_timestamps=False,
     )
     duration = float(info.duration or 0.0)
 
@@ -90,7 +90,9 @@ def _transcribe_sync(
         )
         if on_progress and duration > 0:
             pct = min(99, int((seg.end / duration) * 100))
-            on_progress(pct, 100, f"Transcribing {audio_path.name}: {pct}% ({int(seg.end)}s/{int(duration)}s)")
+            sm, ss = divmod(int(seg.start), 60)
+            em, es = divmod(int(seg.end), 60)
+            on_progress(pct, 100, f"[{sm:02d}:{ss:02d} -> {em:02d}:{es:02d}] {cleaned}")
 
     full_text = "".join(parts)
     if on_progress:

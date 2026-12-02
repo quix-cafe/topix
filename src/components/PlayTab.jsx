@@ -48,6 +48,8 @@ export function PlayTab({
   nowPlaying,
   vaultReady,
   onSyncJournals,
+  onRetranscribeReset,
+  onTranscribeDebug,
 }) {
   const [state, dispatch] = useReducer(playReducer, {
     files: [],
@@ -357,6 +359,9 @@ export function PlayTab({
     const targetFile = typeof singleFilename === "string" && singleFilename ? singleFilename : null;
     if (transcribeRunningRef.current) return;
     transcribeRunningRef.current = true;
+    const debugEntryId = `transcribe-${Date.now()}`;
+    const debugLabel = targetFile ? `whisper · ${targetFile}` : "whisper · batch";
+    onTranscribeDebug?.(debugEntryId, debugLabel, targetFile ? `Starting timed transcription for ${targetFile}...` : "Starting batch timed transcription...");
     setTranscribeStatus({
       status: targetFile ? `Timed transcribing ${targetFile}...` : "Starting timed transcription...",
       lines: [],
@@ -394,13 +399,27 @@ export function PlayTab({
                 ...prev,
                 status: msg.code === 0 ? "Timed transcription & laugh analysis complete" : (prev?.status || "Transcription finished with error"),
               }));
+              onTranscribeDebug?.(debugEntryId, debugLabel, msg.code === 0 ? "✓ Transcription & laugh analysis complete." : `✕ Exited with code ${msg.code}`);
               fetchFiles();
-              if (selectedHash) selectFile(selectedHash);
+              if (msg.code === 0 && selectedHash) {
+                try {
+                  const detailRes = await fetch(`${SERVER_URL}/api/transcripts/${selectedHash}`);
+                  if (detailRes.ok) {
+                    const fresh = await detailRes.json();
+                    if (targetFile && fresh.transcript_filename) {
+                      await onRetranscribeReset?.(fresh.transcript_filename, fresh.text || "", selectedHash);
+                    }
+                  }
+                } catch {}
+                await selectFile(selectedHash);
+              }
               setTimelineNonce((n) => n + 1);
             } else if (msg.error) {
+              onTranscribeDebug?.(debugEntryId, debugLabel, `ERROR: ${msg.error}`);
               setTranscribeStatus((prev) => ({ ...prev, status: `Error: ${msg.error}` }));
             } else if (msg.line) {
               const text = msg.line;
+              onTranscribeDebug?.(debugEntryId, debugLabel, text);
               currentStatus = text;
               const countMatch = text.match(/\[(\d+)\/(\d+)\]/);
               if (countMatch) {
@@ -419,11 +438,12 @@ export function PlayTab({
         }
       }
     } catch (err) {
+      onTranscribeDebug?.(debugEntryId, debugLabel, `ERROR: ${err.message}`);
       setTranscribeStatus((prev) => ({ ...(prev || {}), status: `Error: ${err.message}` }));
       transcribeRunningRef.current = false;
       setTranscribeRunning(false);
     }
-  }, [fetchFiles, selectFile, selectedHash]);
+  }, [fetchFiles, selectFile, selectedHash, onRetranscribeReset, onTranscribeDebug]);
   const pollRef = useRef(null);
 
   // Poll for transcript arrival on transcribing files

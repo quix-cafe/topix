@@ -422,7 +422,7 @@ async def v2_state_sync(req: VaultSyncPayload) -> dict:
                         int(b.get("timestamp") or now_ms),
                     ),
                 )
-                rebuild_bit_fts(conn, bid, b.get("title") or "", b.get("fullText") or "")
+                rebuild_bit_fts(conn, bid)
                 bits_upserted += 1
 
         # Keep touchstone memberships & removedBitIds synced for active-learning calibrator

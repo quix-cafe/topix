@@ -171,6 +171,110 @@ export default function ComedyParser() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  const handleRetranscribeReset = useCallback(async (transcriptFilename, newText, fileHash) => {
+    if (!transcriptFilename) return;
+    const s = stateRef.current;
+    const removedBitIds = new Set(
+      s.topics.filter((t) => t.sourceFile === transcriptFilename).map((t) => t.id)
+    );
+
+    const nextTranscripts = (() => {
+      const idx = s.transcripts.findIndex(
+        (tr) => tr.name === transcriptFilename || (fileHash && tr.playHash === fileHash)
+      );
+      if (idx >= 0) {
+        const copy = [...s.transcripts];
+        copy[idx] = { ...copy[idx], text: newText, timestamp: Date.now() };
+        return copy;
+      }
+      return [
+        { id: uid(), name: transcriptFilename, text: newText, playHash: fileHash || null, timestamp: Date.now() },
+        ...s.transcripts,
+      ];
+    })();
+
+    const nextTopics = s.topics.filter((t) => !removedBitIds.has(t.id));
+    const nextMatches = s.matches.filter(
+      (m) => !removedBitIds.has(m.sourceId) && !removedBitIds.has(m.targetId)
+    );
+
+    const cleanTsList = (list = []) =>
+      list
+        .map((ts) => {
+          const bitIds = (ts.bitIds || []).filter((id) => !removedBitIds.has(id));
+          if (bitIds.length === (ts.bitIds || []).length) return ts;
+          const coreBitIds = (ts.coreBitIds || []).filter((id) => !removedBitIds.has(id));
+          const instances = (ts.instances || []).filter((inst) => !removedBitIds.has(inst.bitId));
+          const sources = new Set(instances.map((i) => i.sourceFile).filter(Boolean));
+          return {
+            ...ts,
+            bitIds,
+            coreBitIds,
+            instances,
+            frequency: bitIds.length,
+            sourceCount: sources.size,
+            crossTranscript: sources.size > 1,
+          };
+        })
+        .filter((ts) => (ts.bitIds || []).length > 0);
+
+    const nextTouchstones = {
+      ...s.touchstones,
+      confirmed: cleanTsList(s.touchstones?.confirmed),
+      possible: cleanTsList(s.touchstones?.possible),
+      rejected: cleanTsList(s.touchstones?.rejected),
+    };
+
+    dispatch({
+      type: "MERGE",
+      payload: {
+        transcripts: nextTranscripts,
+        topics: nextTopics,
+        matches: nextMatches,
+        touchstones: nextTouchstones,
+        status: `Re-transcribed ${transcriptFilename} — cleared ${removedBitIds.size} stale bit${removedBitIds.size === 1 ? "" : "s"} & classifications.`,
+      },
+    });
+
+    await saveVaultState({
+      transcripts: nextTranscripts,
+      topics: nextTopics,
+      matches: nextMatches,
+      touchstones: nextTouchstones,
+      universalCorrections: s.universalCorrections,
+    });
+  }, []);
+
+  const handleTranscribeDebug = useCallback((entryId, modelLabel, line) => {
+    dispatch({
+      type: "UPDATE",
+      field: "debugLog",
+      fn: (prev) => {
+        const list = Array.isArray(prev) ? prev : [];
+        const idx = list.findIndex((e) => e.id === entryId);
+        if (idx >= 0) {
+          const copy = [...list];
+          copy[idx] = {
+            ...copy[idx],
+            rawText: `${copy[idx].rawText}\n${line}`,
+            timestamp: Date.now(),
+          };
+          return copy;
+        }
+        return [
+          ...list.slice(-39),
+          {
+            id: entryId,
+            type: "response",
+            model: modelLabel || "whisper (timed)",
+            rawText: line,
+            timestamp: Date.now(),
+          },
+        ];
+      },
+    });
+  }, []);
+
   const handleRetrainCalibrator = useCallback(async () => {
     try {
       dispatch({ type: "SET", field: "status", value: "Retraining active-learning match calibrator..." });
@@ -688,6 +792,8 @@ export default function ComedyParser() {
             onGoToMix={(tr) => { setMixTranscriptInit(tr); setSelectedTranscript(tr); setActiveTab("transcripts"); }}
             onSyncApply={transcriptOps.handleSyncApply}
             onSyncJournals={noteOps.syncJournals}
+            onRetranscribeReset={handleRetranscribeReset}
+            onTranscribeDebug={handleTranscribeDebug}
             playInitFile={playInitFile}
             onConsumePlayInit={() => setPlayInitFile(null)}
             onNowPlaying={setNowPlaying}

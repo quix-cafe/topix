@@ -572,7 +572,7 @@ async def transcribe_sse(request: Request):
                 last_pct = [-1]
 
                 def _on_prog(pct: int, _total: int, msg: str) -> None:
-                    if pct != last_pct[0] and (pct % 10 == 0 or pct == 100):
+                    if pct != last_pct[0] and (pct % 5 == 0 or pct == 100):
                         last_pct[0] = pct
                         loop.call_soon_threadsafe(progress_queue.put_nowait, msg)
 

@@ -86,6 +86,7 @@ export function PlayTab({
   const [laughData, setLaughData] = useState(null);
   const [analyzingLaughs, setAnalyzingLaughs] = useState(false);
   const [timelineData, setTimelineData] = useState(null);
+  const [timelineNonce, setTimelineNonce] = useState(0);
 
   const seekAudioTo = useCallback((sec) => {
     const audio = document.querySelector(".mini-player audio");
@@ -114,7 +115,7 @@ export function PlayTab({
       })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [selectedDetail?.audio_filename, selectedDetail?.has_audio]);
+  }, [selectedDetail?.audio_filename, selectedDetail?.has_audio, timelineNonce]);
 
   useEffect(() => {
     let cancelled = false;
@@ -139,7 +140,7 @@ export function PlayTab({
       })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [selectedDetail?.audio_filename, selectedDetail?.transcript_filename, selectedDetail?.text, selectedDetail?.duration_seconds, laughData, topics]);
+  }, [selectedDetail?.audio_filename, selectedDetail?.transcript_filename, selectedDetail?.text, selectedDetail?.duration_seconds, laughData, topics, timelineNonce]);
 
   const handleAnalyzeLaughs = async (force = false) => {
     if (!selectedDetail?.audio_filename || analyzingLaughs) return;
@@ -283,7 +284,7 @@ export function PlayTab({
   // On mount: fetch files + compute sync
   useEffect(() => {
     fetchFiles().then(() => {});
-  }, [fetchFiles]);
+  }, [fetchFiles, selectFile, selectedHash]);
 
   // After files load, auto-sync — but wait until vault data has loaded from IndexedDB
   const autoSyncRef = useRef(autoSync);
@@ -389,31 +390,30 @@ export function PlayTab({
             if (msg.done) {
               transcribeRunningRef.current = false;
               setTranscribeRunning(false);
-              setTranscribeStatus((prev) => ({ ...prev, status: "Transcription complete" }));
+              setTranscribeStatus((prev) => ({
+                ...prev,
+                status: msg.code === 0 ? "Timed transcription & laugh analysis complete" : (prev?.status || "Transcription finished with error"),
+              }));
               fetchFiles();
+              if (selectedHash) selectFile(selectedHash);
+              setTimelineNonce((n) => n + 1);
+            } else if (msg.error) {
+              setTranscribeStatus((prev) => ({ ...prev, status: `Error: ${msg.error}` }));
             } else if (msg.line) {
               const text = msg.line;
-              // 🎤 lines = file status updates
-              if (text.includes("🎤") || text.includes("\uD83C\uDFA4")) {
-                currentStatus = text;
-                // Try to extract file count from patterns like "Transcribing 2/5"
-                const countMatch = text.match(/(\d+)\s*\/\s*(\d+)/);
-                if (countMatch) { filesDone = parseInt(countMatch[1]) - 1; filesTotal = parseInt(countMatch[2]); }
-                setTranscribeStatus((prev) => ({ ...prev, status: currentStatus, filesDone, filesTotal }));
-              } else if (/^[\u2800-\u28FF]/.test(text) || text.includes('\u2501')) {
-                // Spinner/progress lines — update progress indicator
-                setTranscribeStatus((prev) => ({ ...prev, progress: text }));
-              } else if (text.startsWith("[") && text.includes("-->")) {
-                // Timestamp segment lines — show latest transcript chunk
-                const content = text.replace(/^\[[\d:.]+\s*-->\s*[\d:.]+\]\s*/, "");
-                setTranscribeStatus((prev) => ({
-                  ...prev,
-                  lines: [content].slice(-1),
-                }));
-              } else if (text.startsWith("Error")) {
-                setTranscribeStatus((prev) => ({ ...prev, status: text }));
+              currentStatus = text;
+              const countMatch = text.match(/\[(\d+)\/(\d+)\]/);
+              if (countMatch) {
+                filesDone = parseInt(countMatch[1]) - 1;
+                filesTotal = parseInt(countMatch[2]);
               }
-              // Ignore other noise
+              setTranscribeStatus((prev) => ({
+                ...prev,
+                status: currentStatus,
+                filesDone,
+                filesTotal,
+                lines: [...(prev?.lines || []).slice(-2), text],
+              }));
             }
           } catch {}
         }
@@ -423,7 +423,7 @@ export function PlayTab({
       transcribeRunningRef.current = false;
       setTranscribeRunning(false);
     }
-  }, [fetchFiles]);
+  }, [fetchFiles, selectFile, selectedHash]);
   const pollRef = useRef(null);
 
   // Poll for transcript arrival on transcribing files

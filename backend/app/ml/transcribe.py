@@ -24,6 +24,16 @@ def apply_universal_corrections(text: str, corrections: list[tuple[str, str]]) -
     return out
 
 
+_CACHED_WHISPER: dict[str, object] = {}
+
+
+def _get_whisper_model(model_size: str):
+    if model_size not in _CACHED_WHISPER:
+        from faster_whisper import WhisperModel
+        _CACHED_WHISPER[model_size] = WhisperModel(model_size, device="cpu", compute_type="int8")
+    return _CACHED_WHISPER[model_size]
+
+
 def _transcribe_sync(
     audio_path: Path,
     model_size: str,
@@ -31,7 +41,7 @@ def _transcribe_sync(
     on_progress: Callable[[int, int, str], None] | None = None,
 ) -> tuple[str, list[Utterance], float]:
     try:
-        from faster_whisper import WhisperModel
+        from faster_whisper import WhisperModel  # noqa: F401
     except ImportError as exc:
         raise RuntimeError(
             "faster-whisper is not installed. Run: uv sync --directory backend --extra asr"
@@ -40,7 +50,7 @@ def _transcribe_sync(
     if on_progress:
         on_progress(0, 100, f"Loading faster-whisper ({model_size}, INT8 CPU)...")
 
-    model = WhisperModel(model_size, device="cpu", compute_type="int8")
+    model = _get_whisper_model(model_size)
     segments_iter, info = model.transcribe(
         str(audio_path),
         language="en",

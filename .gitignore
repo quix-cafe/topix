@@ -4,3 +4,13 @@ dist/
 passthru.log
 .claude/
 .gitnexus
+topix-backup-*.json
+skidl_REPL.*
+__pycache__/
+*.pyc
+.venv/
+*.db
+*.db-wal
+*.db-shm
+backend/eval/cache/
+

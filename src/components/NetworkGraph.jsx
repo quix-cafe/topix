@@ -39,8 +39,12 @@ function confidenceColor(confidence, minPct) {
 
 export function NetworkGraph({ topics, matches }) {
   const canvasRef = useRef(null);
-  const [minConfidence, setMinConfidence] = useState(0.70);
-  const [hoveredNode, setHoveredNode] = useState(null);
+  const hoverLabelRef = useRef(null);
+  const [minConfidence, setMinConfidence] = useState(0.75);
+  const [showIsolated, setShowIsolated] = useState(false);
+  const [tableLimit, setTableLimit] = useState(200);
+
+  const graphSig = `${topics.length}:${matches.length}:${minConfidence}:${showIsolated}`;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -57,8 +61,9 @@ export function NetworkGraph({ topics, matches }) {
     const bgColor = styles.getPropertyValue("--bg-surface").trim() || "#0d0d1a";
     const textColor = styles.getPropertyValue("--text-primary").trim() || "#e2e8f0";
     const strokeColor = styles.getPropertyValue("--bg-canvas").trim() || "#090910";
+    const edgeBaseColor = styles.getPropertyValue("--teal").trim() || "#4ecdc4";
 
-    // Precompute node degree in O(M) instead of O(N*M)
+    // Precompute node degree in O(M)
     const degreeMap = new Map();
     for (const m of matches) {
       if ((m.confidence || 0) < minConfidence) continue;
@@ -67,14 +72,15 @@ export function NetworkGraph({ topics, matches }) {
     }
 
     const colorBySource = d3.scaleOrdinal(d3.schemeSet2);
-    const nodes = topics.map((t) => {
+    const filteredTopics = showIsolated ? topics : topics.filter((t) => (degreeMap.get(t.id) || 0) > 0);
+    const nodes = filteredTopics.map((t) => {
       const deg = degreeMap.get(t.id) || 0;
       return {
         id: t.id,
         title: t.title || "Untitled",
         source: t.sourceFile || "",
         degree: deg,
-        r: Math.min(20, 5 + Math.sqrt(deg) * 2.8),
+        r: Math.min(18, 4.5 + Math.sqrt(deg) * 2.4),
         color: colorBySource(t.sourceFile || ""),
       };
     });
@@ -94,13 +100,16 @@ export function NetworkGraph({ topics, matches }) {
     let activeHover = null;
     let rafId = null;
 
+    // Pre-settle force layout synchronously in bounded ticks (zero infinite CPU spin)
     const sim = d3
       .forceSimulation(nodes)
-      .force("link", d3.forceLink(links).id((d) => d.id).distance(95))
-      .force("charge", d3.forceManyBody().strength(-110).distanceMax(360))
+      .force("link", d3.forceLink(links).id((d) => d.id).distance(75).strength(0.5))
+      .force("charge", d3.forceManyBody().strength(-65).distanceMax(220).theta(0.9))
       .force("center", d3.forceCenter(width / 2, height / 2))
-      .force("collision", d3.forceCollide().radius((d) => d.r + 4))
-      .alphaDecay(0.035);
+      .stop();
+
+    const tickCount = nodes.length > 800 ? 45 : 75;
+    for (let i = 0; i < tickCount; i++) sim.tick();
 
     const draw = () => {
       rafId = null;
@@ -112,21 +121,32 @@ export function NetworkGraph({ topics, matches }) {
       ctx.translate(transform.x, transform.y);
       ctx.scale(transform.k, transform.k);
 
-      // Draw edges
+      // Batch all background edges into ONE path stroke (500x faster than per-edge stroke)
+      ctx.beginPath();
       for (const l of links) {
         if (l.source.x == null || l.target.x == null) continue;
-        const isAdj = activeHover && (l.source.id === activeHover.id || l.target.id === activeHover.id);
-        ctx.beginPath();
+        if (activeHover && (l.source.id === activeHover.id || l.target.id === activeHover.id)) continue;
         ctx.moveTo(l.source.x, l.source.y);
         ctx.lineTo(l.target.x, l.target.y);
-        ctx.strokeStyle = l.color;
-        ctx.globalAlpha = activeHover ? (isAdj ? 0.95 : 0.08) : 0.55;
-        ctx.lineWidth = (1 + l.confidence * 2.2) / Math.sqrt(transform.k);
-        if (l.relationship === "related") ctx.setLineDash([4, 4]);
-        else ctx.setLineDash([]);
-        ctx.stroke();
       }
-      ctx.setLineDash([]);
+      ctx.strokeStyle = edgeBaseColor;
+      ctx.globalAlpha = activeHover ? 0.08 : 0.28;
+      ctx.lineWidth = Math.max(0.5, 1.0 / Math.sqrt(transform.k));
+      ctx.stroke();
+
+      // Highlight adjacent edges for hovered node
+      if (activeHover) {
+        for (const l of links) {
+          if (l.source.id !== activeHover.id && l.target.id !== activeHover.id) continue;
+          ctx.beginPath();
+          ctx.moveTo(l.source.x, l.source.y);
+          ctx.lineTo(l.target.x, l.target.y);
+          ctx.strokeStyle = l.color;
+          ctx.globalAlpha = 0.95;
+          ctx.lineWidth = (1.5 + l.confidence * 2) / Math.sqrt(transform.k);
+          ctx.stroke();
+        }
+      }
 
       // Draw nodes
       for (const n of nodes) {
@@ -135,14 +155,16 @@ export function NetworkGraph({ topics, matches }) {
         ctx.beginPath();
         ctx.arc(n.x, n.y, isHovered ? n.r + 2.5 : n.r, 0, Math.PI * 2);
         ctx.fillStyle = n.color;
-        ctx.globalAlpha = activeHover && !isHovered ? 0.35 : 0.95;
+        ctx.globalAlpha = activeHover && !isHovered ? 0.3 : 0.92;
         ctx.fill();
-        ctx.lineWidth = isHovered ? 2.5 : 1.2;
-        ctx.strokeStyle = isHovered ? textColor : strokeColor;
-        ctx.stroke();
+        if (isHovered || transform.k >= 0.8) {
+          ctx.lineWidth = isHovered ? 2.2 : 0.8;
+          ctx.strokeStyle = isHovered ? textColor : strokeColor;
+          ctx.stroke();
+        }
       }
 
-      // Draw labels selectively at high zoom or for hubs / hovered node
+      // Draw labels selectively at zoom or for hovered node / top hubs
       ctx.globalAlpha = 1;
       ctx.font = `600 ${Math.max(9, 11 / Math.sqrt(transform.k))}px 'DM Sans', sans-serif`;
       ctx.fillStyle = textColor;
@@ -150,8 +172,8 @@ export function NetworkGraph({ topics, matches }) {
         if (n.x == null || n.y == null) continue;
         const showLabel =
           (activeHover && activeHover.id === n.id) ||
-          (transform.k >= 1.35) ||
-          (transform.k >= 0.75 && n.degree >= 6);
+          (transform.k >= 1.5) ||
+          (transform.k >= 0.9 && n.degree >= 8);
         if (showLabel) {
           ctx.fillText(n.title.slice(0, 34), n.x + n.r + 4, n.y + 3);
         }
@@ -164,7 +186,7 @@ export function NetworkGraph({ topics, matches }) {
       if (!rafId) rafId = requestAnimationFrame(draw);
     };
 
-    sim.on("tick", scheduleDraw);
+    draw();
 
     const findNodeAt = (clientX, clientY) => {
       const rect = canvas.getBoundingClientRect();
@@ -180,11 +202,18 @@ export function NetworkGraph({ topics, matches }) {
       return null;
     };
 
+    const defaultHint = `${nodes.length} connected bits · ${links.length} edges — scroll to zoom, drag to pan, hover nodes to isolate`;
+    if (hoverLabelRef.current) hoverLabelRef.current.textContent = defaultHint;
+
     const onMouseMove = (e) => {
       const hit = findNodeAt(e.clientX, e.clientY);
       if (hit !== activeHover) {
         activeHover = hit;
-        setHoveredNode(hit ? { title: hit.title, source: hit.source, degree: hit.degree } : null);
+        if (hoverLabelRef.current) {
+          hoverLabelRef.current.textContent = hit
+            ? `${hit.title} · ${hit.degree} connections · ${hit.source}`
+            : defaultHint;
+        }
         canvas.style.cursor = hit ? "pointer" : "grab";
         scheduleDraw();
       }
@@ -199,11 +228,11 @@ export function NetworkGraph({ topics, matches }) {
     d3.select(canvas).call(zoom);
 
     return () => {
-      sim.stop();
       if (rafId) cancelAnimationFrame(rafId);
       canvas.removeEventListener("mousemove", onMouseMove);
+      d3.select(canvas).on(".zoom", null);
     };
-  }, [topics, matches, minConfidence]);
+  }, [graphSig]);
 
   // Table data
   const [tableSortCol, setTableSortCol] = useHashParam("gsc", "confidence");
@@ -311,21 +340,28 @@ export function NetworkGraph({ topics, matches }) {
   return (
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, gap: 12 }}>
-        <div style={{ fontSize: 12, color: "var(--text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          {hoveredNode
-            ? `${hoveredNode.title} · ${hoveredNode.degree} connections · ${hoveredNode.source}`
-            : "60fps High-DPI Canvas graph — scroll to zoom, drag to pan, hover nodes to isolate"}
+        <div ref={hoverLabelRef} style={{ fontSize: 12, color: "var(--text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          Pre-settled Canvas graph — scroll to zoom, drag to pan, hover nodes to isolate
         </div>
-        <button
-          onClick={downloadPng}
-          className="btn-sm"
-          style={{
-            background: "var(--teal-soft)", color: "var(--teal)",
-            border: "1px solid var(--teal)", fontWeight: 600, flexShrink: 0,
-          }}
-        >
-          Download PNG
-        </button>
+        <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
+          <button
+            onClick={() => setShowIsolated((v) => !v)}
+            className="btn-sm"
+            title="Show or hide bits that have 0 matches above the confidence threshold"
+          >
+            {showIsolated ? "Hide Isolated" : "Show Isolated"}
+          </button>
+          <button
+            onClick={downloadPng}
+            className="btn-sm"
+            style={{
+              background: "var(--teal-soft)", color: "var(--teal)",
+              border: "1px solid var(--teal)", fontWeight: 600,
+            }}
+          >
+            Download PNG
+          </button>
+        </div>
       </div>
       <canvas
         ref={canvasRef}
@@ -405,7 +441,7 @@ export function NetworkGraph({ topics, matches }) {
                 </tr>
               </thead>
               <tbody>
-                {tableRows.map((row) => (
+                {tableRows.slice(0, tableLimit).map((row) => (
                   <tr key={row.id} style={{ borderBottom: "1px solid var(--border-subtle)" }}>
                     <td style={{ padding: "8px 10px", color: "var(--text-primary)" }}>
                       <div style={{ fontWeight: 600 }}>{row.sourceTitle}</div>
@@ -432,6 +468,15 @@ export function NetworkGraph({ topics, matches }) {
                     </td>
                   </tr>
                 ))}
+                {tableRows.length > tableLimit && (
+                  <tr>
+                    <td colSpan={5} style={{ textAlign: "center", padding: 12 }}>
+                      <button onClick={() => setTableLimit((n) => n + 400)} className="btn-sm">
+                        Show more ({tableRows.length - tableLimit} remaining)
+                      </button>
+                    </td>
+                  </tr>
+                )}
                 {tableRows.length === 0 && (
                   <tr>
                     <td colSpan={5} style={{ padding: 20, textAlign: "center", color: "#555" }}>

@@ -692,19 +692,47 @@ export function NetworkGraph({ topics, matches, touchstones }) {
         if (!showAll && !isPrimaryFocus) continue;
 
         const pts = [];
-        let minY = Infinity, sumX = 0, visibleCount = 0;
+        let visibleCount = 0;
         for (const bid of grp.members) {
           if (!graph.hasNode(bid)) continue;
           const attrs = graph.getNodeAttributes(bid);
           const vp = renderer.graphToViewport({ x: attrs.x, y: attrs.y });
           pts.push([vp.x, vp.y]);
-          sumX += vp.x;
-          if (vp.y < minY) minY = vp.y;
           if (vp.x >= -60 && vp.x <= width + 60 && vp.y >= -60 && vp.y <= height + 60) visibleCount++;
         }
         if (visibleCount === 0) continue;
 
-        drawRoundedHull(ctx, pts, pad);
+        // In Organic Web, prevent unlinked/distant member bits from stretching a giant empty hull:
+        // keep the main boundary around the spatial core and tether distant outliers with dashed lines + halo rings
+        let corePts = pts;
+        let outlierPts = [];
+        if (mode === "organic" && pts.length >= 3) {
+          const xs = pts.map((p) => p[0]).sort((a, b) => a - b);
+          const ys = pts.map((p) => p[1]).sort((a, b) => a - b);
+          const medX = xs[Math.floor(xs.length / 2)];
+          const medY = ys[Math.floor(ys.length / 2)];
+          const dists = pts.map((p) => Math.hypot(p[0] - medX, p[1] - medY));
+          const sortedD = [...dists].sort((a, b) => a - b);
+          const medD = sortedD[Math.floor(sortedD.length / 2)] || 40;
+          const cutoff = Math.max(110, medD * 2.2);
+          corePts = [];
+          for (let i = 0; i < pts.length; i++) {
+            if (dists[i] <= cutoff) corePts.push(pts[i]);
+            else outlierPts.push(pts[i]);
+          }
+          if (corePts.length === 0) {
+            corePts = pts;
+            outlierPts = [];
+          }
+        }
+
+        const sumX = corePts.reduce((acc, p) => acc + p[0], 0);
+        const sumY = corePts.reduce((acc, p) => acc + p[1], 0);
+        const cx = sumX / corePts.length;
+        const cy = sumY / corePts.length;
+        const minY = Math.min(...corePts.map((p) => p[1]));
+
+        drawRoundedHull(ctx, corePts, pad);
         ctx.fillStyle = grp.color;
         ctx.globalAlpha = activeId
           ? (isPrimaryFocus ? 0.20 : isLinkedFocus ? 0.13 : 0.03)
@@ -719,6 +747,22 @@ export function NetworkGraph({ topics, matches, touchstones }) {
         if (!grp.confirmed) ctx.setLineDash([4, 4]);
         else ctx.setLineDash([]);
         ctx.stroke();
+
+        // Draw faint dashed tethers + halo rings for any distant outlier bits in the same touchstone
+        if (outlierPts.length > 0) {
+          ctx.setLineDash([4, 5]);
+          ctx.lineWidth = 1.2;
+          ctx.globalAlpha = 0.55;
+          for (const [ox, oy] of outlierPts) {
+            ctx.beginPath();
+            ctx.moveTo(cx, cy);
+            ctx.lineTo(ox, oy);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(ox, oy, Math.max(9, pad * 0.65), 0, Math.PI * 2);
+            ctx.stroke();
+          }
+        }
         ctx.setLineDash([]);
 
         const wantsLabel =
@@ -728,7 +772,6 @@ export function NetworkGraph({ topics, matches, touchstones }) {
 
         if (wantsLabel) {
           const label = grp.name.slice(0, 32);
-          const cx = sumX / pts.length;
           const ly = minY - pad - 5;
           const halfW = (ctx.measureText(label).width / 2) + 6;
           const box = { x1: cx - halfW, x2: cx + halfW, y1: ly - 13, y2: ly + 3 };

@@ -1,6 +1,8 @@
 import { useRef, useEffect, useState, useMemo } from "react";
 import { useHashParam } from "../hooks/useHashParam";
 import * as d3 from "d3";
+import Graph from "graphology";
+import Sigma from "sigma";
 
 // Confidence-based color stops — fixed palette from 50% to 100%
 const COLOR_STOPS = [
@@ -38,7 +40,8 @@ function confidenceColor(confidence, minPct) {
 }
 
 export function NetworkGraph({ topics, matches }) {
-  const canvasRef = useRef(null);
+  const containerRef = useRef(null);
+  const sigmaRef = useRef(null);
   const hoverLabelRef = useRef(null);
   const [minConfidence, setMinConfidence] = useState(0.75);
   const [showIsolated, setShowIsolated] = useState(false);
@@ -47,21 +50,12 @@ export function NetworkGraph({ topics, matches }) {
   const graphSig = `${topics.length}:${matches.length}:${minConfidence}:${showIsolated}`;
 
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas || topics.length === 0) return;
+    const container = containerRef.current;
+    if (!container || topics.length === 0) return;
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const width = canvas.clientWidth || 900;
-    const height = canvas.clientHeight || 520;
-    canvas.width = Math.round(width * dpr);
-    canvas.height = Math.round(height * dpr);
-
-    const ctx = canvas.getContext("2d");
     const styles = getComputedStyle(document.documentElement);
-    const bgColor = styles.getPropertyValue("--bg-surface").trim() || "#0d0d1a";
     const textColor = styles.getPropertyValue("--text-primary").trim() || "#e2e8f0";
-    const strokeColor = styles.getPropertyValue("--bg-canvas").trim() || "#090910";
-    const edgeBaseColor = styles.getPropertyValue("--teal").trim() || "#4ecdc4";
+    const mutedEdge = styles.getPropertyValue("--border-strong").trim() || "#2e324a";
 
     // Precompute node degree in O(M)
     const degreeMap = new Map();
@@ -73,164 +67,126 @@ export function NetworkGraph({ topics, matches }) {
 
     const colorBySource = d3.scaleOrdinal(d3.schemeSet2);
     const filteredTopics = showIsolated ? topics : topics.filter((t) => (degreeMap.get(t.id) || 0) > 0);
-    const nodes = filteredTopics.map((t) => {
+    const simNodes = filteredTopics.map((t, idx) => {
       const deg = degreeMap.get(t.id) || 0;
+      const angle = (idx / Math.max(1, filteredTopics.length)) * Math.PI * 2;
+      const rad = 180 + (idx % 7) * 28;
       return {
         id: t.id,
         title: t.title || "Untitled",
         source: t.sourceFile || "",
         degree: deg,
-        r: Math.min(18, 4.5 + Math.sqrt(deg) * 2.4),
+        size: Math.min(16, 4 + Math.sqrt(deg) * 2.2),
         color: colorBySource(t.sourceFile || ""),
+        x: Math.cos(angle) * rad,
+        y: Math.sin(angle) * rad,
       };
     });
 
-    const nodeIds = new Set(nodes.map((n) => n.id));
-    const links = matches
-      .filter((m) => nodeIds.has(m.sourceId) && nodeIds.has(m.targetId) && (m.confidence || 0) >= minConfidence)
-      .map((m) => ({
+    const nodeIds = new Set(simNodes.map((n) => n.id));
+    const seenEdgeKeys = new Set();
+    const simLinks = [];
+    for (const m of matches) {
+      if (!nodeIds.has(m.sourceId) || !nodeIds.has(m.targetId) || m.sourceId === m.targetId) continue;
+      if ((m.confidence || 0) < minConfidence) continue;
+      const ek = m.sourceId < m.targetId ? `${m.sourceId}:${m.targetId}` : `${m.targetId}:${m.sourceId}`;
+      if (seenEdgeKeys.has(ek)) continue;
+      seenEdgeKeys.add(ek);
+      simLinks.push({
         source: m.sourceId,
         target: m.targetId,
         confidence: m.confidence || 0,
-        relationship: m.relationship,
         color: confidenceColor(m.confidence || 0, minConfidence),
-      }));
+      });
+    }
 
-    let transform = d3.zoomIdentity;
-    let activeHover = null;
-    let rafId = null;
-
-    // Pre-settle force layout synchronously in bounded ticks (zero infinite CPU spin)
+    // Fast bounded pre-layout (runs once, never blocks pan/zoom)
     const sim = d3
-      .forceSimulation(nodes)
-      .force("link", d3.forceLink(links).id((d) => d.id).distance(75).strength(0.5))
-      .force("charge", d3.forceManyBody().strength(-65).distanceMax(220).theta(0.9))
-      .force("center", d3.forceCenter(width / 2, height / 2))
+      .forceSimulation(simNodes)
+      .force("link", d3.forceLink(simLinks).id((d) => d.id).distance(60).strength(0.6))
+      .force("charge", d3.forceManyBody().strength(-45).distanceMax(200).theta(0.9))
+      .force("center", d3.forceCenter(0, 0))
       .stop();
 
-    const tickCount = nodes.length > 800 ? 45 : 75;
-    for (let i = 0; i < tickCount; i++) sim.tick();
+    const ticks = simNodes.length > 700 ? 35 : 55;
+    for (let i = 0; i < ticks; i++) sim.tick();
 
-    const draw = () => {
-      rafId = null;
-      ctx.save();
-      ctx.scale(dpr, dpr);
-      ctx.fillStyle = bgColor;
-      ctx.fillRect(0, 0, width, height);
-
-      ctx.translate(transform.x, transform.y);
-      ctx.scale(transform.k, transform.k);
-
-      // Batch all background edges into ONE path stroke (500x faster than per-edge stroke)
-      ctx.beginPath();
-      for (const l of links) {
-        if (l.source.x == null || l.target.x == null) continue;
-        if (activeHover && (l.source.id === activeHover.id || l.target.id === activeHover.id)) continue;
-        ctx.moveTo(l.source.x, l.source.y);
-        ctx.lineTo(l.target.x, l.target.y);
+    // Build Graphology graph for WebGL Sigma renderer
+    const graph = new Graph({ multi: false, type: "undirected" });
+    for (const n of simNodes) {
+      graph.addNode(n.id, {
+        label: n.title,
+        x: Number.isFinite(n.x) ? n.x : 0,
+        y: Number.isFinite(n.y) ? n.y : 0,
+        size: n.size,
+        color: n.color,
+        source: n.source,
+        degree: n.degree,
+      });
+    }
+    for (const l of simLinks) {
+      const sId = typeof l.source === "object" ? l.source.id : l.source;
+      const tId = typeof l.target === "object" ? l.target.id : l.target;
+      if (graph.hasNode(sId) && graph.hasNode(tId) && !graph.hasEdge(sId, tId)) {
+        graph.addEdge(sId, tId, {
+          size: Math.max(0.6, l.confidence * 1.8),
+          color: l.color,
+        });
       }
-      ctx.strokeStyle = edgeBaseColor;
-      ctx.globalAlpha = activeHover ? 0.08 : 0.28;
-      ctx.lineWidth = Math.max(0.5, 1.0 / Math.sqrt(transform.k));
-      ctx.stroke();
+    }
 
-      // Highlight adjacent edges for hovered node
-      if (activeHover) {
-        for (const l of links) {
-          if (l.source.id !== activeHover.id && l.target.id !== activeHover.id) continue;
-          ctx.beginPath();
-          ctx.moveTo(l.source.x, l.source.y);
-          ctx.lineTo(l.target.x, l.target.y);
-          ctx.strokeStyle = l.color;
-          ctx.globalAlpha = 0.95;
-          ctx.lineWidth = (1.5 + l.confidence * 2) / Math.sqrt(transform.k);
-          ctx.stroke();
+    let hoveredId = null;
+    let hoveredNeighbors = null;
+
+    const renderer = new Sigma(graph, container, {
+      renderEdgeLabels: false,
+      labelRenderedSizeThreshold: 9,
+      labelDensity: 0.07,
+      labelGridCellSize: 70,
+      labelColor: { color: textColor },
+      defaultEdgeColor: mutedEdge,
+      zIndex: true,
+      allowInvalidContainer: true,
+      nodeReducer: (node, data) => {
+        if (!hoveredId) return data;
+        if (node === hoveredId || hoveredNeighbors?.has(node)) {
+          return { ...data, zIndex: 2, highlighted: node === hoveredId };
         }
-      }
-
-      // Draw nodes
-      for (const n of nodes) {
-        if (n.x == null || n.y == null) continue;
-        const isHovered = activeHover && activeHover.id === n.id;
-        ctx.beginPath();
-        ctx.arc(n.x, n.y, isHovered ? n.r + 2.5 : n.r, 0, Math.PI * 2);
-        ctx.fillStyle = n.color;
-        ctx.globalAlpha = activeHover && !isHovered ? 0.3 : 0.92;
-        ctx.fill();
-        if (isHovered || transform.k >= 0.8) {
-          ctx.lineWidth = isHovered ? 2.2 : 0.8;
-          ctx.strokeStyle = isHovered ? textColor : strokeColor;
-          ctx.stroke();
+        return { ...data, color: mutedEdge, label: "", zIndex: 0 };
+      },
+      edgeReducer: (edge, data) => {
+        if (!hoveredId) return data;
+        if (graph.hasExtremity(edge, hoveredId)) {
+          return { ...data, size: (data.size || 1) * 1.6, zIndex: 2 };
         }
-      }
+        return { ...data, hidden: true };
+      },
+    });
+    sigmaRef.current = renderer;
 
-      // Draw labels selectively at zoom or for hovered node / top hubs
-      ctx.globalAlpha = 1;
-      ctx.font = `600 ${Math.max(9, 11 / Math.sqrt(transform.k))}px 'DM Sans', sans-serif`;
-      ctx.fillStyle = textColor;
-      for (const n of nodes) {
-        if (n.x == null || n.y == null) continue;
-        const showLabel =
-          (activeHover && activeHover.id === n.id) ||
-          (transform.k >= 1.5) ||
-          (transform.k >= 0.9 && n.degree >= 8);
-        if (showLabel) {
-          ctx.fillText(n.title.slice(0, 34), n.x + n.r + 4, n.y + 3);
-        }
-      }
-
-      ctx.restore();
-    };
-
-    const scheduleDraw = () => {
-      if (!rafId) rafId = requestAnimationFrame(draw);
-    };
-
-    draw();
-
-    const findNodeAt = (clientX, clientY) => {
-      const rect = canvas.getBoundingClientRect();
-      const mx = (clientX - rect.left - transform.x) / transform.k;
-      const my = (clientY - rect.top - transform.y) / transform.k;
-      for (let i = nodes.length - 1; i >= 0; i--) {
-        const n = nodes[i];
-        const dx = mx - n.x;
-        const dy = my - n.y;
-        const hitR = Math.max(n.r + 4, 10 / transform.k);
-        if (dx * dx + dy * dy <= hitR * hitR) return n;
-      }
-      return null;
-    };
-
-    const defaultHint = `${nodes.length} connected bits · ${links.length} edges — scroll to zoom, drag to pan, hover nodes to isolate`;
+    const defaultHint = `${simNodes.length} bits · ${simLinks.length} edges (WebGL GPU) — scroll to zoom, drag to pan, hover to isolate`;
     if (hoverLabelRef.current) hoverLabelRef.current.textContent = defaultHint;
 
-    const onMouseMove = (e) => {
-      const hit = findNodeAt(e.clientX, e.clientY);
-      if (hit !== activeHover) {
-        activeHover = hit;
-        if (hoverLabelRef.current) {
-          hoverLabelRef.current.textContent = hit
-            ? `${hit.title} · ${hit.degree} connections · ${hit.source}`
-            : defaultHint;
-        }
-        canvas.style.cursor = hit ? "pointer" : "grab";
-        scheduleDraw();
+    renderer.on("enterNode", ({ node }) => {
+      hoveredId = node;
+      hoveredNeighbors = new Set(graph.neighbors(node));
+      const attrs = graph.getNodeAttributes(node);
+      if (hoverLabelRef.current) {
+        hoverLabelRef.current.textContent = `${attrs.label} · ${attrs.degree} connections · ${attrs.source}`;
       }
-    };
-
-    canvas.addEventListener("mousemove", onMouseMove);
-
-    const zoom = d3.zoom().scaleExtent([0.15, 6]).on("zoom", (e) => {
-      transform = e.transform;
-      scheduleDraw();
+      renderer.refresh({ skipIndexation: true });
     });
-    d3.select(canvas).call(zoom);
+
+    renderer.on("leaveNode", () => {
+      hoveredId = null;
+      hoveredNeighbors = null;
+      if (hoverLabelRef.current) hoverLabelRef.current.textContent = defaultHint;
+      renderer.refresh({ skipIndexation: true });
+    });
 
     return () => {
-      if (rafId) cancelAnimationFrame(rafId);
-      canvas.removeEventListener("mousemove", onMouseMove);
-      d3.select(canvas).on(".zoom", null);
+      sigmaRef.current = null;
+      renderer.kill();
     };
   }, [graphSig]);
 
@@ -329,11 +285,23 @@ export function NetworkGraph({ topics, matches }) {
   }, [matches, minConfidence]);
 
   const downloadPng = () => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
+    const renderer = sigmaRef.current;
+    if (!renderer) return;
+    const { width, height } = renderer.getDimensions();
+    const out = document.createElement("canvas");
+    out.width = width;
+    out.height = height;
+    const ctx = out.getContext("2d");
+    const bg = getComputedStyle(document.documentElement).getPropertyValue("--bg-surface").trim() || "#0d0d1a";
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, width, height);
+    const canvases = renderer.getCanvases();
+    for (const key of ["edges", "nodes", "labels", "hovers"]) {
+      if (canvases[key]) ctx.drawImage(canvases[key], 0, 0, width, height);
+    }
     const a = document.createElement("a");
     a.download = "topix-graph.png";
-    a.href = canvas.toDataURL("image/png");
+    a.href = out.toDataURL("image/png");
     a.click();
   };
 
@@ -363,9 +331,9 @@ export function NetworkGraph({ topics, matches }) {
           </button>
         </div>
       </div>
-      <canvas
-        ref={canvasRef}
-        style={{ width: "100%", height: "520px", display: "block", background: "var(--bg-surface)", border: "1px solid var(--border-subtle)", borderRadius: "var(--radius-lg)", cursor: "grab" }}
+      <div
+        ref={containerRef}
+        style={{ width: "100%", height: "540px", position: "relative", background: "var(--bg-surface)", border: "1px solid var(--border-subtle)", borderRadius: "var(--radius-lg)", overflow: "hidden" }}
       />
 
       {/* Confidence slider */}

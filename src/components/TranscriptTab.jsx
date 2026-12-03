@@ -136,7 +136,7 @@ const PASTE_MODEL_OPTIONS = [
 function ReParseMenu({ transcript, processing, reParseTranscript, onImportParsedJSON, actionBtnStyle, selectedModel }) {
   const [open, setOpen] = useState(null); // null | "menu" | "paste"
   const [pasteText, setPasteText] = useState("");
-  const [pasteModel, setPasteModel] = useState("gemini-thinking");
+  const [pasteModel, setPasteModel] = useState("qwen3.5:9b");
   const [customModel, setCustomModel] = useState("");
   const [copyFeedback, setCopyFeedback] = useState(false);
   const menuRef = useRef(null);

@@ -260,7 +260,7 @@ function TouchstoneDetail({ touchstone, bits, allTouchstones, onSelectBit, onBac
           />
           {onGenerateTags && (
             <button onClick={() => onGenerateTags(touchstone.id)} disabled={processing}
-              title="Auto-generate tags using Gemini Thinking"
+              title="Auto-generate tags using local Ollama (qwen3.5:9b)"
               style={{ background: "none", border: "1px solid #4ecdc433", color: processing ? "#555" : "#4ecdc4", borderRadius: 4, padding: "2px 8px", fontSize: 10, cursor: processing ? "default" : "pointer", fontWeight: 600 }}>
               AI Tag
             </button>

@@ -178,19 +178,19 @@ export default function ComedyParser() {
       s.topics.filter((t) => t.sourceFile === transcriptFilename).map((t) => t.id)
     );
 
+    let updatedTr = null;
     const nextTranscripts = (() => {
       const idx = s.transcripts.findIndex(
         (tr) => tr.name === transcriptFilename || (fileHash && tr.playHash === fileHash)
       );
       if (idx >= 0) {
         const copy = [...s.transcripts];
-        copy[idx] = { ...copy[idx], text: newText, timestamp: Date.now() };
+        updatedTr = { ...copy[idx], text: newText, timestamp: Date.now() };
+        copy[idx] = updatedTr;
         return copy;
       }
-      return [
-        { id: uid(), name: transcriptFilename, text: newText, playHash: fileHash || null, timestamp: Date.now() },
-        ...s.transcripts,
-      ];
+      updatedTr = { id: uid(), name: transcriptFilename, text: newText, playHash: fileHash || null, timestamp: Date.now() };
+      return [updatedTr, ...s.transcripts];
     })();
 
     const nextTopics = s.topics.filter((t) => !removedBitIds.has(t.id));
@@ -243,6 +243,7 @@ export default function ComedyParser() {
       touchstones: nextTouchstones,
       universalCorrections: s.universalCorrections,
     });
+    return updatedTr;
   }, []);
 
   const handleTranscribeDebug = useCallback((entryId, modelLabel, line) => {

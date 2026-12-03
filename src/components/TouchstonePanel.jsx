@@ -296,7 +296,7 @@ export function TouchstonePanel({
           <button onClick={async () => {
             const count = await onGenerateAllTags();
             if (!count) alert("All touchstones already have tags.");
-          }} disabled={processing} title="Auto-generate thematic tags for all untagged touchstones using Gemini Thinking" style={{
+          }} disabled={processing} title="Auto-generate thematic tags for all untagged touchstones using local Ollama (qwen3.5:9b)" style={{
             padding: "6px 12px", background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#4ecdc4",
             border: "1px solid #4ecdc440", borderRadius: 6, fontWeight: 600, fontSize: 11, cursor: processing ? "default" : "pointer",
           }}>
@@ -317,11 +317,11 @@ export function TouchstonePanel({
           return (
             <button
               onClick={async () => {
-                if (!confirm(`Modernize ${autoCount} auto-generated title${autoCount !== 1 ? "s" : ""} via gemini-flash? This will not affect manually-edited titles.`)) return;
+                if (!confirm(`Modernize ${autoCount} auto-generated title${autoCount !== 1 ? "s" : ""} via local Ollama? This will not affect manually-edited titles.`)) return;
                 await onModernizeTitles();
               }}
               disabled={processing}
-              title="One-time: rename every auto-generated title (skips manually-edited ones) via gemini-flash, using ideal text + why-matched reasons. New titles will not show as 'edited'."
+              title="One-time: rename every auto-generated title (skips manually-edited ones) via local Ollama, using ideal text + why-matched reasons. New titles will not show as 'edited'."
               style={{
                 padding: "6px 12px", background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#c4b5fd",
                 border: "1px solid #c4b5fd40", borderRadius: 6, fontWeight: 600, fontSize: 11, cursor: processing ? "default" : "pointer",

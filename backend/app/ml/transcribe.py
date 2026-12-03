@@ -241,7 +241,7 @@ def build_aligned_timeline(
     laugh_data = get_cached_laugh_analysis(conn, audio_filename)
     laugh_segs = laugh_data.get("segments", []) if laugh_data else []
 
-    # Prepare bit ranges
+    # Prepare bit ranges in strict chronological order (by startChar)
     norm_bits = []
     for b in bits or []:
         pos = b.get("textPosition") or {}
@@ -257,6 +257,7 @@ def build_aligned_timeline(
                 "endSec": None,
             }
         )
+    norm_bits.sort(key=lambda nb: (nb["startChar"], nb["endChar"]))
 
     # 1. Align each line with overlapping YAMNet laugh segments and parsed bits
     for line in lines:
@@ -278,13 +279,18 @@ def build_aligned_timeline(
         line["laughHit"] = peak_intensity > 0.0
         line["laughType"] = laugh_type
 
-        # Match line to bit by character span midpoint
-        mid_c = (int(line.get("startChar") or 0) + int(line.get("endChar") or 0)) // 2
+        # Match line to bit by largest character overlap (much more reliable than midpoint alone)
+        l_sc = int(line.get("startChar") or 0)
+        l_ec = int(line.get("endChar") or l_sc)
         matched_bit = None
+        best_overlap = 0
         for nb in norm_bits:
-            if nb["endChar"] > nb["startChar"] and nb["startChar"] <= mid_c <= nb["endChar"]:
+            if nb["endChar"] <= nb["startChar"]:
+                continue
+            ov = min(l_ec, nb["endChar"]) - max(l_sc, nb["startChar"])
+            if ov > best_overlap:
+                best_overlap = ov
                 matched_bit = nb
-                break
         if matched_bit:
             line["bitId"] = matched_bit["id"]
             line["bitTitle"] = matched_bit["title"]
@@ -327,6 +333,7 @@ def build_aligned_timeline(
             }
         )
 
+    aligned_bits.sort(key=lambda b: (b["startChar"], b["startSec"]))
     return {
         "audioFilename": audio_filename,
         "exactTiming": exact_timing,

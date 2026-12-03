@@ -1,4 +1,5 @@
 import { useCallback } from "react";
+import { callOllama } from "../utils/ollama";
 import { extractCompleteJsonObjects } from "../utils/jsonParser";
 import { SYSTEM_DEFINE_MASTER_TAGS } from "../utils/prompts";
 import { setEmbedPaused, isEmbedPaused, embedBatch, cosineSimilarity, getEmbedQueueDepth, isEmbedRunning } from "../utils/embeddings";
@@ -66,29 +67,24 @@ export function useTagMerge(ctx) {
       const survivors = [...survivorCounts.entries()];
       survivors.sort((a, b) => b[1] - a[1]);
 
-      // ── Phase 2: Top-down master list via gemini-thinking ──────────
+      // ── Phase 2: Top-down master list via local Ollama ──────────
       const TOP_N = 150;
       const topTags = survivors.slice(0, TOP_N);
-      set('status', `Phase 2: asking gemini-thinking to define master list from top ${topTags.length} tags...`);
+      const llmModel = s.selectedModel || "qwen3.5:9b";
+      set('status', `Phase 2: asking ${llmModel} to define master list from top ${topTags.length} tags...`);
       const topListMsg = `Here are the comedian's most-used tags with usage counts:\n${topTags.map(([t, c]) => `${t} (${c})`).join(", ")}`;
-      const masterRes = await fetch("/api/llm/call", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ provider: "gemini", gemini_model: "thinking", system: SYSTEM_DEFINE_MASTER_TAGS, user: topListMsg }),
-      });
-      const masterData = await masterRes.json();
-      if (!masterRes.ok) throw new Error(masterData.error || "Gemini master-list call failed");
+      const masterRaw = await callOllama(SYSTEM_DEFINE_MASTER_TAGS, topListMsg, llmModel, null, null, null, null, null, null, { num_predict: 4096 });
 
       let parsed;
-      try { parsed = JSON.parse(masterData.result); }
+      try { parsed = JSON.parse(masterRaw); }
       catch {
-        const ex = extractCompleteJsonObjects(masterData.result);
+        const ex = extractCompleteJsonObjects(masterRaw);
         parsed = Array.isArray(ex) ? ex[0] : ex;
       }
       const masterList = Array.isArray(parsed?.canonical) ? parsed.canonical
         : Array.isArray(parsed) ? parsed
         : [];
-      if (masterList.length === 0) throw new Error("Gemini returned no canonical master tags");
+      if (masterList.length === 0) throw new Error(`${llmModel} returned no canonical master tags`);
 
       const masterUniq = [...new Set(masterList.map((t) => String(t).trim()).filter(Boolean))];
       const masterKeyToCanonical = new Map();

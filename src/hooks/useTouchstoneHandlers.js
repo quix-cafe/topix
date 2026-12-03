@@ -236,23 +236,18 @@ export function useTouchstoneHandlers(ctx) {
     const userMsg = `TOUCHSTONE: "${ts.name}"\n\n--- ANCHOR INSTANCES (${anchorBits.length} core/sainted bits) ---\n${anchorText}${userReasonsBlock}\n\n--- CANDIDATES TO EVALUATE (${candidateBits.length}) ---\n${candidateText}`;
 
     try {
+      const llmModel = s.selectedModel || "qwen3.5:9b";
       set('processing', true);
-      set('status', `Refreshing reasoning for "${ts.name}" (gemini-thinking)...`);
-      const res = await fetch("/api/llm/call", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ provider: "gemini", gemini_model: "thinking", system: SYSTEM_TOUCHSTONE_VERIFY, user: userMsg }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Gemini API call failed");
+      set('status', `Refreshing reasoning for "${ts.name}" (${llmModel})...`);
+      const rawText = await callOllama(SYSTEM_TOUCHSTONE_VERIFY, userMsg, llmModel, null, addDebugEntry, null, null, null, null, { num_predict: 4096 });
       let result;
       try {
-        result = JSON.parse(data.result);
+        result = JSON.parse(rawText);
       } catch {
-        const extracted = extractCompleteJsonObjects(data.result);
+        const extracted = extractCompleteJsonObjects(rawText);
         result = Array.isArray(extracted) ? extracted[0] : extracted;
       }
-      if (!result) throw new Error("No valid JSON in Gemini response");
+      if (!result) throw new Error(`No valid JSON in ${llmModel} response`);
 
       const rejected = new Set((ts.rejectedReasons || []).map((r) => r.toLowerCase().trim()));
       const finalReasons = (result.group_reasoning || []).filter((r) => !rejected.has(r.toLowerCase().trim())).slice(0, 6);
@@ -360,20 +355,15 @@ export function useTouchstoneHandlers(ctx) {
     const userMsg = `TOUCHSTONE: "${ts.name}"${reasonsBlock}${idealBlock}`;
 
     try {
+      const llmModel = s.selectedModel || "qwen3.5:9b";
       set('processing', true);
-      set('status', `Generating tags for "${ts.name}" (gemini-thinking)...`);
-      const res = await fetch("/api/llm/call", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ provider: "gemini", gemini_model: "thinking", system: SYSTEM_TOUCHSTONE_TAG, user: userMsg }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Gemini API call failed");
+      set('status', `Generating tags for "${ts.name}" (${llmModel})...`);
+      const rawText = await callOllama(SYSTEM_TOUCHSTONE_TAG, userMsg, llmModel, null, addDebugEntry, null, null, null, null, { num_predict: 1024 });
       let result;
       try {
-        result = JSON.parse(data.result);
+        result = JSON.parse(rawText);
       } catch {
-        const extracted = extractCompleteJsonObjects(data.result);
+        const extracted = extractCompleteJsonObjects(rawText);
         result = Array.isArray(extracted) ? extracted[0] : extracted;
       }
       if (!result?.tags || !Array.isArray(result.tags)) throw new Error("No valid tags in response");
@@ -684,23 +674,17 @@ export function useTouchstoneHandlers(ctx) {
 
       let title = '';
       let lastErr = null;
+      const llmModel = s.selectedModel || "qwen3.5:9b";
       for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
         const attemptLabel = attempt > 1 ? ` [retry ${attempt}/${MAX_ATTEMPTS}]` : '';
-        set('status', `Modernizing ${i + 1}/${targets.length} via gemini-flash${attemptLabel}: "${(ts.name || '').slice(0, 50)}"...`);
+        set('status', `Modernizing ${i + 1}/${targets.length} via ${llmModel}${attemptLabel}: "${(ts.name || '').slice(0, 50)}"...`);
         const ctrl = new AbortController();
         const timeout = setTimeout(() => ctrl.abort(), PER_CALL_TIMEOUT_MS);
         try {
-          const res = await fetch('/api/llm/call', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ provider: 'gemini', gemini_model: 'flash', system: systemPrompt, user: userMsg }),
-            signal: ctrl.signal,
-          });
-          const data = await res.json();
-          if (!res.ok) throw new Error(data.error || `gemini-flash error ${res.status}`);
-          const candidate = cleanTitle(data.result);
+          const rawTitle = await callOllama(systemPrompt, userMsg, llmModel, ctrl.signal, addDebugEntry, null, null, null, null, { num_predict: 128 });
+          const candidate = cleanTitle(rawTitle);
           if (looksValid(candidate)) { title = candidate; break; }
-          lastErr = new Error(`Invalid/interrupted response: ${JSON.stringify(String(data.result || '').slice(0, 80))}`);
+          lastErr = new Error(`Invalid/interrupted response: ${JSON.stringify(String(rawTitle || '').slice(0, 80))}`);
           console.warn(`[Modernize] ${ts.id} attempt ${attempt} got invalid response: ${lastErr.message}`);
         } catch (err) {
           lastErr = err;

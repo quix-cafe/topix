@@ -89,6 +89,9 @@ export function PlayTab({
   const [analyzingLaughs, setAnalyzingLaughs] = useState(false);
   const [timelineData, setTimelineData] = useState(null);
   const [timelineNonce, setTimelineNonce] = useState(0);
+  const [expandedBitId, setExpandedBitId] = useState(null);
+  const [activeBitId, setActiveBitId] = useState(null);
+  const transcriptBoxRef = useRef(null);
 
   const seekAudioTo = useCallback((sec) => {
     const audio = document.querySelector(".mini-player audio");
@@ -97,6 +100,32 @@ export function PlayTab({
       audio.play().catch(() => {});
     }
   }, []);
+
+  const jumpToBit = useCallback((bitMeta) => {
+    if (!bitMeta) return;
+    setActiveBitId(bitMeta.id);
+    if (Number.isFinite(bitMeta.startSec)) {
+      seekAudioTo(bitMeta.startSec);
+    }
+    const container = transcriptBoxRef.current;
+    if (!container) return;
+    // Try exact bit header anchor first, then nearest line by startSec
+    let target = container.querySelector(`[data-bit-anchor="${CSS.escape(bitMeta.id)}"]`);
+    if (!target) {
+      const lineEls = [...container.querySelectorAll("[data-line-sec]")];
+      let best = null;
+      let bestDiff = Infinity;
+      for (const el of lineEls) {
+        const s = parseFloat(el.getAttribute("data-line-sec") || "0");
+        const diff = Math.abs(s - (bitMeta.startSec || 0));
+        if (diff < bestDiff) { bestDiff = diff; best = el; }
+      }
+      target = best;
+    }
+    if (target) {
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [seekAudioTo]);
 
   const fmtTime = (sec) => {
     if (sec == null || !Number.isFinite(sec)) return "0:00";
@@ -122,9 +151,12 @@ export function PlayTab({
   useEffect(() => {
     let cancelled = false;
     setTimelineData(null);
+    setExpandedBitId(null);
+    setActiveBitId(null);
     if (!selectedDetail?.audio_filename) return;
     const fileBits = topics
       .filter((t) => t.sourceFile === selectedDetail.transcript_filename)
+      .sort((a, b) => (a.textPosition?.startChar ?? 0) - (b.textPosition?.startChar ?? 0))
       .map((t) => ({ id: t.id, title: t.title, textPosition: t.textPosition }));
     fetch("/api/v2/audio/timeline", {
       method: "POST",
@@ -402,18 +434,26 @@ export function PlayTab({
               onTranscribeDebug?.(debugEntryId, debugLabel, msg.code === 0 ? "✓ Transcription & laugh analysis complete." : `✕ Exited with code ${msg.code}`);
               fetchFiles();
               if (msg.code === 0 && selectedHash) {
+                let updatedTr = null;
                 try {
                   const detailRes = await fetch(`${SERVER_URL}/api/transcripts/${selectedHash}`);
                   if (detailRes.ok) {
                     const fresh = await detailRes.json();
                     if (targetFile && fresh.transcript_filename) {
-                      await onRetranscribeReset?.(fresh.transcript_filename, fresh.text || "", selectedHash);
+                      updatedTr = await onRetranscribeReset?.(fresh.transcript_filename, fresh.text || "", selectedHash);
                     }
                   }
                 } catch {}
                 await selectFile(selectedHash);
+                setTimelineNonce((n) => n + 1);
+                // Automatically parse the freshly transcribed set with qwen3.5:9b
+                if (targetFile && updatedTr && parseAll) {
+                  onTranscribeDebug?.(debugEntryId, debugLabel, `Auto-parsing ${updatedTr.name} with qwen3.5:9b...`);
+                  parseAll([updatedTr]);
+                }
+              } else {
+                setTimelineNonce((n) => n + 1);
               }
-              setTimelineNonce((n) => n + 1);
             } else if (msg.error) {
               onTranscribeDebug?.(debugEntryId, debugLabel, `ERROR: ${msg.error}`);
               setTranscribeStatus((prev) => ({ ...prev, status: `Error: ${msg.error}` }));
@@ -443,7 +483,7 @@ export function PlayTab({
       transcribeRunningRef.current = false;
       setTranscribeRunning(false);
     }
-  }, [fetchFiles, selectFile, selectedHash, onRetranscribeReset, onTranscribeDebug]);
+  }, [fetchFiles, selectFile, selectedHash, onRetranscribeReset, onTranscribeDebug, parseAll]);
   const pollRef = useRef(null);
 
   // Poll for transcript arrival on transcribing files
@@ -1101,37 +1141,75 @@ export function PlayTab({
                     })}
                   </div>
                 )}
-                {/* Per-bit stage timing & laugh breakdown */}
+                {/* Per-bit stage timing & laugh breakdown — chronological & expandable */}
                 {timelineData?.bits?.length > 0 && (
-                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", paddingTop: 2 }}>
-                    {timelineData.bits.map((b) => (
-                      <button
-                        key={b.id}
-                        onClick={() => seekAudioTo(b.startSec)}
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 5,
-                          padding: "3px 8px",
-                          fontSize: 11,
-                          borderRadius: 6,
-                          background: "var(--bg-surface)",
-                          border: "1px solid var(--border-subtle)",
-                          color: "var(--text-primary)",
-                          cursor: "pointer",
-                        }}
-                        title={`Jump to ${fmtTime(b.startSec)} — ${b.title} (${b.durationSec}s, ${b.laughCount} laughs, ${b.lpm} LPM)`}
-                      >
-                        <span className="mono" style={{ fontSize: 10, color: "var(--teal)" }}>{fmtTime(b.startSec)}</span>
-                        <span style={{ maxWidth: 150, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: 600 }}>{b.title}</span>
-                        <span className="mono" style={{ fontSize: 10, color: "var(--text-muted)" }}>{Math.round(b.durationSec)}s</span>
-                        {b.laughCount > 0 && (
-                          <span className="mono" style={{ fontSize: 10, color: "var(--success)", fontWeight: 700 }}>
-                            {b.lpm} LPM
-                          </span>
-                        )}
-                      </button>
-                    ))}
+                  <div style={{ display: "flex", flexDirection: "column", gap: 4, maxHeight: 220, overflowY: "auto", paddingTop: 4, borderTop: "1px solid var(--border-subtle)" }}>
+                    {timelineData.bits.map((b, idx) => {
+                      const fullBit = topics.find((t) => t.id === b.id);
+                      const isExpanded = expandedBitId === b.id;
+                      const isActive = activeBitId === b.id;
+                      return (
+                        <div
+                          key={b.id}
+                          style={{
+                            borderRadius: 6,
+                            background: isActive ? "var(--bg-elevated)" : "var(--bg-surface)",
+                            border: `1px solid ${isActive ? "var(--accent)" : "var(--border-subtle)"}`,
+                            overflow: "hidden",
+                          }}
+                        >
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "4px 8px", fontSize: 11.5 }}>
+                            <button
+                              onClick={() => setExpandedBitId(isExpanded ? null : b.id)}
+                              style={{
+                                background: "none", border: "none", color: "var(--text-muted)",
+                                cursor: "pointer", padding: "0 2px", fontSize: 11, flexShrink: 0,
+                              }}
+                              title={isExpanded ? "Collapse bit" : "Expand bit text"}
+                            >
+                              {isExpanded ? "▾" : "▸"}
+                            </button>
+                            <div
+                              onClick={() => jumpToBit(b)}
+                              style={{ display: "flex", alignItems: "center", gap: 7, flex: 1, minWidth: 0, cursor: "pointer" }}
+                              title={`Scroll transcript & jump audio to ${fmtTime(b.startSec)}`}
+                            >
+                              <span className="mono" style={{ fontSize: 10, color: "var(--text-muted)", width: 16, textAlign: "right", flexShrink: 0 }}>{idx + 1}.</span>
+                              <span className="mono" style={{ fontSize: 10.5, color: "var(--teal)", flexShrink: 0 }}>{fmtTime(b.startSec)}</span>
+                              <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: 600, color: "var(--text-primary)" }}>{b.title}</span>
+                              <span className="mono" style={{ fontSize: 10, color: "var(--text-muted)", flexShrink: 0 }}>{Math.round(b.durationSec)}s</span>
+                              {b.laughCount > 0 && (
+                                <span className="mono" style={{ fontSize: 10, color: "var(--success)", fontWeight: 700, flexShrink: 0 }}>
+                                  {b.laughCount} · {b.lpm} LPM
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          {isExpanded && fullBit && (
+                            <div style={{ padding: "8px 10px 10px 28px", borderTop: "1px solid var(--border-subtle)", background: "var(--bg-input)", fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.55 }}>
+                              {fullBit.summary && (
+                                <div style={{ fontSize: 11, color: "var(--text-muted)", marginBottom: 6, fontStyle: "italic" }}>{fullBit.summary}</div>
+                              )}
+                              <div style={{ whiteSpace: "pre-wrap", maxHeight: 140, overflowY: "auto" }}>{fullBit.fullText}</div>
+                              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 8 }}>
+                                <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                                  {(fullBit.tags || []).slice(0, 6).map((tag) => (
+                                    <span key={tag} className="pill" style={{ fontSize: 10, background: "var(--bg-elevated)", color: "var(--text-muted)" }}>#{tag}</span>
+                                  ))}
+                                </div>
+                                <button
+                                  onClick={() => jumpToBit(b)}
+                                  className="btn-sm"
+                                  style={{ padding: "2px 8px", fontSize: 10, color: "var(--teal)", borderColor: "var(--teal)", flexShrink: 0 }}
+                                >
+                                  Scroll &amp; Play {fmtTime(b.startSec)}
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -1139,7 +1217,7 @@ export function PlayTab({
 
             {/* Transcript text — interactive timed lines with laugh volume meters */}
             {timelineData?.lines?.length > 0 ? (
-              <div className="play-transcript-box" style={{ display: "flex", flexDirection: "column", gap: 3, whiteSpace: "normal" }}>
+              <div ref={transcriptBoxRef} className="play-transcript-box" style={{ display: "flex", flexDirection: "column", gap: 3, whiteSpace: "normal" }}>
                 {(() => {
                   const bitById = new Map((timelineData.bits || []).map((b) => [b.id, b]));
                   let prevBitId = null;
@@ -1147,12 +1225,14 @@ export function PlayTab({
                     const showBitHeader = line.bitId && line.bitId !== prevBitId;
                     prevBitId = line.bitId;
                     const bitMeta = line.bitId ? bitById.get(line.bitId) : null;
+                    const isBitActive = line.bitId && line.bitId === activeBitId;
                     const laughPct = Math.min(100, Math.round((line.laughIntensity || 0) * 180));
                     return (
-                      <div key={line.idx}>
+                      <div key={line.idx} data-line-sec={line.startSec}>
                         {showBitHeader && bitMeta && (
                           <div
-                            onClick={() => seekAudioTo(bitMeta.startSec)}
+                            data-bit-anchor={bitMeta.id}
+                            onClick={() => jumpToBit(bitMeta)}
                             style={{
                               display: "flex",
                               alignItems: "center",
@@ -1160,10 +1240,10 @@ export function PlayTab({
                               gap: 8,
                               marginTop: 8,
                               marginBottom: 4,
-                              padding: "4px 8px",
+                              padding: "5px 8px",
                               borderRadius: 6,
-                              background: "var(--bg-elevated)",
-                              borderLeft: "3px solid var(--accent)",
+                              background: isBitActive ? "var(--accent-soft)" : "var(--bg-elevated)",
+                              borderLeft: `3px solid ${isBitActive ? "var(--teal)" : "var(--accent)"}`,
                               cursor: "pointer",
                               fontSize: 11,
                             }}
@@ -1188,7 +1268,7 @@ export function PlayTab({
                             padding: "2px 6px",
                             borderRadius: 4,
                             cursor: "pointer",
-                            background: line.laughHit ? "var(--success-soft)" : "transparent",
+                            background: line.laughHit ? "var(--success-soft)" : isBitActive ? "var(--bg-elevated)" : "transparent",
                           }}
                           title={`Jump to ${fmtTime(line.startSec)}${line.laughHit ? ` · laugh intensity ${Math.round(line.laughIntensity * 100)}%` : ""}`}
                         >

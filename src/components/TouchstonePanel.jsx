@@ -35,7 +35,7 @@ export function TouchstonePanel({
   touchstones, bits, matches, notes, onSelectBit, onHunt, onRectifyOverlaps, huntProgress, processing,
   onGenerateTitle, onRenameTouchstone, onRemoveInstance, onRemoveTouchstone, onConfirmTouchstone, onRestoreTouchstone, onCreateTouchstone,
   onUpdateInstanceRelationship, onGoToMix, onMergeTouchstone, onRefreshReasons, onUpdateTouchstoneEdits,
-  onCommuneTouchstone, onSynthesizeTouchstone, onMassTouchstoneCommunion, onPruneTouchstone, onMassPrune, onRecalcScores, onSaintInstance, onToggleCoreBit,
+  onCommuneTouchstone, onSynthesizeTouchstone, onMassTouchstoneCommunion, onPruneTouchstone, onMassPrune, onRecalcScores, onCullWeakMatches, onSaintInstance, onToggleCoreBit,
   onRelateTouchstone, onUnrelateTouchstone, onAutoRelateAll, onRejectCoreless, onRedetect, onAbsorbUnmatched,
   onGenerateTags, onGenerateAllTags, onModernizeTitles,
   initialTouchstoneId, onConsumeInitialTouchstone, onGoToNote,
@@ -241,6 +241,22 @@ export function TouchstonePanel({
           }}
             title="Cap inflated LLM match scores using actual text similarity — instant, no LLM calls">
             Recalc Scores
+          </button>
+        )}
+        {onCullWeakMatches && (
+          <button
+            onClick={() => {
+              if (!confirm("Remove weak false-positive bridge matches (calibrator score < 45%) and re-run Leiden clustering?")) return;
+              onCullWeakMatches();
+            }}
+            disabled={processing}
+            style={{
+              padding: "6px 12px", background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#ff8787",
+              border: "1px solid #ff878740", borderRadius: 6, fontWeight: 600, fontSize: 11, cursor: processing ? "default" : "pointer",
+            }}
+            title="Use your trained active-learning calibrator to strip noisy v1 bridge matches (<45%) that cause bloated clusters — instant, no LLM calls"
+          >
+            Cull Weak Matches
           </button>
         )}
         {onMassPrune && (confirmed.length + possible.length + rejected.length) > 0 && (

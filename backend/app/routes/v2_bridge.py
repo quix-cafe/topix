@@ -959,3 +959,61 @@ async def v2_embedding_coords() -> dict:
     _PCA_CACHE["count"] = n
     _PCA_CACHE["coords"] = coords
     return {"count": len(coords), "coords": coords}
+
+
+# ─── 8. Cull Weak / False-Positive Bridge Matches via Calibrator ─────────────
+
+
+class CullWeakMatchesRequest(BaseModel):
+    matches: list[dict]
+    threshold: float = 0.45
+
+
+@router.post("/matches/cull-weak")
+async def v2_cull_weak_matches(req: CullWeakMatchesRequest) -> dict:
+    """Filter out weak/false-positive bridge matches using the trained active-learning calibrator."""
+    from app.ml.calibrator import extract_pair_features, load_calibrator, score_pair_calibrated, train_calibrator, _unpack_vec
+
+    with get_conn() as conn:
+        cal = load_calibrator(conn)
+        if not cal:
+            cal = train_calibrator(conn)
+        if not cal or not cal.get("trained"):
+            return {"ok": False, "kept": req.matches, "removedCount": 0, "reason": "Calibrator not trained"}
+
+        bits = {
+            r["id"]: dict(r)
+            for r in conn.execute("SELECT id, title, full_text, source_file FROM bits").fetchall()
+        }
+        vecs = {
+            r["bit_id"]: _unpack_vec(r["embedding"])
+            for r in conn.execute("SELECT bit_id, embedding FROM bits_vec").fetchall()
+        }
+
+    kept: list[dict] = []
+    removed_ids: list[str] = []
+    for m in req.matches:
+        s_id, t_id = m.get("sourceId"), m.get("targetId")
+        a, b = bits.get(s_id), bits.get(t_id)
+        if not a or not b:
+            kept.append(m)
+            continue
+        feats = extract_pair_features(a, b, vecs.get(s_id), vecs.get(t_id))
+        prob = score_pair_calibrated(cal, feats)
+        if prob < req.threshold:
+            removed_ids.append(m.get("id", ""))
+        else:
+            kept.append(m)
+
+    # Also remove culled matches from SQLite matches table
+    if removed_ids:
+        with get_conn() as conn:
+            conn.executemany("DELETE FROM matches WHERE id = ?", [(mid,) for mid in removed_ids if mid])
+            conn.commit()
+
+    return {
+        "ok": True,
+        "kept": kept,
+        "removedCount": len(removed_ids),
+        "threshold": req.threshold,
+    }

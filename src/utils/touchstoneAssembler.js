@@ -113,9 +113,9 @@ export function assembleAndMergeTouchstones({
   const confirmedAbsorptions = new Map(); // confirmed ts id -> set of new bitIds to add
 
   // First pass: check if detected clusters overlap with confirmed touchstones
-  // Purge any legacy Union-Find mega-clusters (>60 bits) from prev.possible
+  // Purge any legacy Union-Find / bloated mega-clusters (>40 bits) from prev.possible
   const allConfirmed = prev.confirmed || [];
-  const allPossible = (prev.possible || []).filter((ts) => (ts.bitIds?.length || 0) <= 60);
+  const allPossible = (prev.possible || []).filter((ts) => (ts.bitIds?.length || 0) <= 40);
 
   for (const detectedTs of (detected.possible || [])) {
     const key = keyOf(detectedTs);

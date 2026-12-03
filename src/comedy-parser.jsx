@@ -276,6 +276,40 @@ export default function ComedyParser() {
     });
   }, []);
 
+  const handleCullWeakMatches = useCallback(async () => {
+    const s = stateRef.current;
+    if (s.processing || !(s.matches?.length)) return;
+    try {
+      set('processing', true);
+      set('status', `Scoring ${s.matches.length} matches with active-learning calibrator...`);
+      const res = await fetch("/api/v2/matches/cull-weak", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ matches: s.matches, threshold: 0.45 }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.reason || "Cull failed");
+      if (data.removedCount === 0) {
+        set('status', "No weak bridge matches found — all matches pass calibrator (>=45%).");
+      } else {
+        set('matches', data.kept);
+        set('status', `Culled ${data.removedCount} weak bridge match${data.removedCount === 1 ? "" : "es"} (${data.kept.length} kept). Re-detecting touchstones...`);
+        await saveVaultState({
+          transcripts: s.transcripts,
+          topics: s.topics,
+          matches: data.kept,
+          touchstones: s.touchstones,
+          universalCorrections: s.universalCorrections,
+        });
+      }
+    } catch (err) {
+      set('status', `Cull weak matches failed: ${err.message}`);
+    } finally {
+      set('processing', false);
+    }
+  }, []);
+
   const handleRetrainCalibrator = useCallback(async () => {
     try {
       dispatch({ type: "SET", field: "status", value: "Retraining active-learning match calibrator..." });
@@ -414,7 +448,13 @@ export default function ComedyParser() {
           topics,
           transcripts,
           matches: saved.matches || [],
-          touchstones: saved.touchstones || { confirmed: [], possible: [] },
+          touchstones: (() => {
+            const rawTs = saved.touchstones || { confirmed: [], possible: [], rejected: [] };
+            const cleanPossible = (rawTs.possible || []).filter((ts) => (ts.bitIds?.length || 0) <= 40);
+            const culled = (rawTs.possible || []).length - cleanPossible.length;
+            if (culled > 0) console.log(`[Vault] Auto-culled ${culled} bloated possible touchstone(s) (>40 bits)`);
+            return { ...rawTs, possible: cleanPossible };
+          })(),
           notes: saved.notes || [],
           sets: saved.sets || [],
           universalCorrections: saved.universalCorrections || [],
@@ -953,6 +993,7 @@ export default function ComedyParser() {
               onPruneTouchstone={communion.handlePruneTouchstone}
               onMassPrune={communion.handleMassPrune}
               onRecalcScores={communion.handleRecalcScores}
+              onCullWeakMatches={handleCullWeakMatches}
               onSaintInstance={tsHandlers.onSaintInstance}
               onToggleCoreBit={tsHandlers.onToggleCoreBit}
               onRelateTouchstone={tsHandlers.onRelateTouchstone}

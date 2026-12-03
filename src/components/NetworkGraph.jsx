@@ -108,7 +108,7 @@ const VIEW_MODES = [
   { id: "flow", label: "Setlist Flow", title: "Touchstone-level graph showing how jokes actually transition back-to-back across your sets" },
 ];
 
-export function NetworkGraph({ topics, matches, touchstones }) {
+export function NetworkGraph({ topics, matches, touchstones, onSelectBit }) {
   const containerRef = useRef(null);
   const hullCanvasRef = useRef(null);
   const sigmaRef = useRef(null);
@@ -116,6 +116,7 @@ export function NetworkGraph({ topics, matches, touchstones }) {
   const layoutsRef = useRef({});
   const animRef = useRef(null);
   const hoverLabelRef = useRef(null);
+  const clearPinRef = useRef(null);
 
   const [rawViewMode, setViewMode] = useHashParam("gv", "organic");
   const viewMode = VIEW_MODES.some((m) => m.id === rawViewMode) ? rawViewMode : "organic";
@@ -123,6 +124,7 @@ export function NetworkGraph({ topics, matches, touchstones }) {
   const [showIsolated, setShowIsolated] = useState(false);
   const [colorMode, setColorMode] = useState("touchstone"); // "touchstone" | "source"
   const [tableLimit, setTableLimit] = useState(200);
+  const [pinnedFilter, setPinnedFilter] = useState(null); // { id, label, isFlow, bitIds? }
 
   const viewModeRef = useRef(viewMode);
   viewModeRef.current = viewMode;
@@ -239,6 +241,7 @@ export function NetworkGraph({ topics, matches, touchstones }) {
       for (const n of flowNodes) {
         graph.addNode(n.id, {
           label: n.label,
+          labelColor: labelMidGray,
           x: n.x,
           y: n.y,
           size: n.size,
@@ -247,15 +250,16 @@ export function NetworkGraph({ topics, matches, touchstones }) {
           source: `${n.freq} performances (${n.category})`,
         });
       }
+      const flowBaseEdge = isLightSkin ? "#94a3b8" : "#64748b";
       for (const l of flowLinks) {
         const sId = typeof l.source === "object" ? l.source.id : l.source;
         const tId = typeof l.target === "object" ? l.target.id : l.target;
         if (graph.hasNode(sId) && graph.hasNode(tId) && !graph.hasEdge(sId, tId)) {
           graph.addEdge(sId, tId, {
-            size: Math.min(5, 0.7 + l.weight * 0.7),
+            size: Math.min(5, 0.9 + l.weight * 0.75),
             weight: l.weight,
             confidence: Math.min(1, 0.55 + l.weight * 0.12),
-            color: l.weight >= 3 ? accentColor : mutedEdge,
+            color: l.weight >= 3 ? accentColor : l.weight === 2 ? tealColor : flowBaseEdge,
           });
         }
       }
@@ -439,6 +443,7 @@ export function NetworkGraph({ topics, matches, touchstones }) {
         const pos = initialPos.get(n.id) || [0, 0];
         graph.addNode(n.id, {
           label: n.title,
+          labelColor: labelMidGray,
           x: pos[0],
           y: pos[1],
           size: n.size,
@@ -531,47 +536,16 @@ export function NetworkGraph({ topics, matches, touchstones }) {
 
     const renderer = new Sigma(graph, container, {
       renderEdgeLabels: false,
-      labelRenderedSizeThreshold: isFlowMode ? 5 : 9,
-      labelDensity: isFlowMode ? 0.14 : 0.07,
-      labelGridCellSize: 70,
-      labelColor: { color: labelMidGray },
-      defaultDrawNodeLabel: (context, data, settings) => {
-        if (!data.label) return;
-        const size = settings.labelSize || 12;
-        const font = settings.labelFont || "'DM Sans', sans-serif";
-        const weight = data.highlighted ? "700" : "500";
-        context.font = `${weight} ${size}px ${font}`;
-        context.fillStyle = data.highlighted ? textPrimary : labelMidGray;
-        context.fillText(data.label, data.x + data.size + 4, data.y + size / 3);
-      },
-      defaultDrawNodeHover: (context, data, settings) => {
-        if (!data.label) return;
-        const size = settings.labelSize || 12;
-        const font = settings.labelFont || "'DM Sans', sans-serif";
-        context.font = `700 ${size}px ${font}`;
-        const label = data.label;
-        const textWidth = context.measureText(label).width;
-        const padX = 7;
-        const boxH = size + 10;
-        const x = data.x + data.size + 4;
-        const y = data.y - boxH / 2;
-        context.fillStyle = bgElevated;
-        context.strokeStyle = borderStrong;
-        context.lineWidth = 1;
-        context.beginPath();
-        context.roundRect(x - 3, y, textWidth + padX * 2, boxH, 5);
-        context.fill();
-        context.stroke();
-        context.fillStyle = textPrimary;
-        context.fillText(label, x + padX - 3, data.y + size / 3);
-      },
+      labelRenderedSizeThreshold: isFlowMode ? 2 : 9,
+      labelDensity: isFlowMode ? 0.35 : 0.08,
+      labelGridCellSize: isFlowMode ? 55 : 70,
       defaultEdgeColor: mutedEdge,
       zIndex: true,
       allowInvalidContainer: true,
       nodeReducer: (node, data) => {
-        if (!activeId) return data;
+        if (!activeId) return { ...data, labelColor: labelMidGray };
         if (node === activeId) {
-          return { ...data, zIndex: 3, highlighted: true, forceLabel: true };
+          return { ...data, zIndex: 3, highlighted: true, forceLabel: true, labelColor: textPrimary };
         }
         const isNeighbor = activeNeighbors?.has(node);
         const isStrong = strongNeighbors?.has(node);
@@ -586,6 +560,7 @@ export function NetworkGraph({ topics, matches, touchstones }) {
               forceLabel: true,
               size: isStrong ? data.size * 1.15 : data.size,
               color: isStrong ? data.color : weakEdgeColor,
+              labelColor: isStrong ? textPrimary : labelMidGray,
             };
           }
           return { ...data, color: dimNodeColor, label: "", zIndex: 0 };
@@ -593,13 +568,13 @@ export function NetworkGraph({ topics, matches, touchstones }) {
 
         // Bit-level views: ALL sibling bits in the focused touchstone light up brightly!
         if (isSameTs) {
-          return { ...data, zIndex: 3, highlighted: true, forceLabel: isStrong || data.degree >= 3 };
+          return { ...data, zIndex: 3, highlighted: true, forceLabel: isStrong || data.degree >= 3, labelColor: textPrimary };
         }
         if (isStrong) {
-          return { ...data, zIndex: 2, forceLabel: true };
+          return { ...data, zIndex: 2, forceLabel: true, labelColor: textPrimary };
         }
         if (isNeighbor) {
-          return { ...data, zIndex: 1, color: weakEdgeColor, label: data.label };
+          return { ...data, zIndex: 1, color: weakEdgeColor, label: data.label, labelColor: labelMidGray };
         }
         return { ...data, color: dimNodeColor, label: "", zIndex: 0 };
       },
@@ -765,10 +740,10 @@ export function NetworkGraph({ topics, matches, touchstones }) {
         }
         ctx.setLineDash([]);
 
-        const wantsLabel =
-          isPrimaryFocus ||
-          isLinkedFocus ||
-          (showAll && grp.members.length >= minMembersForLabel);
+        // When a node is hovered/pinned in Touchstone Islands, fade out all non-connected touchstone titles
+        const wantsLabel = activeId
+          ? (isPrimaryFocus || isLinkedFocus)
+          : (showAll && grp.members.length >= minMembersForLabel);
 
         if (wantsLabel) {
           const label = grp.name.slice(0, 32);
@@ -809,9 +784,31 @@ export function NetworkGraph({ topics, matches, touchstones }) {
       }
     });
 
+    const syncPinnedState = () => {
+      if (!pinnedId || !graph.hasNode(pinnedId)) {
+        setPinnedFilter(null);
+        return;
+      }
+      const a = graph.getNodeAttributes(pinnedId);
+      if (isFlowMode) {
+        const ts = activeTouchstones.find((t) => t.id === pinnedId);
+        setPinnedFilter({ id: pinnedId, label: a.label, isFlow: true, bitIds: new Set(ts?.bitIds || []) });
+      } else {
+        setPinnedFilter({ id: pinnedId, label: a.label, isFlow: false });
+      }
+    };
+
+    clearPinRef.current = () => {
+      pinnedId = null;
+      recomputeFocus();
+      syncPinnedState();
+      renderer.refresh({ skipIndexation: true });
+    };
+
     renderer.on("clickNode", ({ node }) => {
       pinnedId = pinnedId === node ? null : node;
       recomputeFocus();
+      syncPinnedState();
       renderer.refresh({ skipIndexation: true });
     });
 
@@ -819,6 +816,7 @@ export function NetworkGraph({ topics, matches, touchstones }) {
       if (pinnedId) {
         pinnedId = null;
         recomputeFocus();
+        syncPinnedState();
         renderer.refresh({ skipIndexation: true });
       }
     });
@@ -827,6 +825,7 @@ export function NetworkGraph({ topics, matches, touchstones }) {
       if (e.key === "Escape" && pinnedId) {
         pinnedId = null;
         recomputeFocus();
+        syncPinnedState();
         renderer.refresh({ skipIndexation: true });
       }
     };
@@ -834,6 +833,7 @@ export function NetworkGraph({ topics, matches, touchstones }) {
 
     return () => {
       window.removeEventListener("keydown", onKeyDown);
+      clearPinRef.current = null;
       if (animRef.current) cancelAnimationFrame(animRef.current);
       sigmaRef.current = null;
       graphRef.current = null;
@@ -909,6 +909,8 @@ export function NetworkGraph({ topics, matches, touchstones }) {
         if (!src || !tgt) return null;
         return {
           id: m.id,
+          sourceId: m.sourceId,
+          targetId: m.targetId,
           sourceTitle: src.title,
           sourceFile: src.sourceFile,
           targetTitle: tgt.title,
@@ -921,6 +923,14 @@ export function NetworkGraph({ topics, matches, touchstones }) {
       })
       .filter(Boolean)
       .filter((r) => r.confidence >= minConfidence);
+
+    if (pinnedFilter) {
+      if (pinnedFilter.isFlow && pinnedFilter.bitIds) {
+        rows = rows.filter((r) => pinnedFilter.bitIds.has(r.sourceId) || pinnedFilter.bitIds.has(r.targetId));
+      } else {
+        rows = rows.filter((r) => r.sourceId === pinnedFilter.id || r.targetId === pinnedFilter.id);
+      }
+    }
 
     if (filterRel !== "all") {
       rows = rows.filter((r) => r.relationship === filterRel);
@@ -938,7 +948,7 @@ export function NetworkGraph({ topics, matches, touchstones }) {
     });
 
     return rows;
-  }, [matches, topicMap, tableSortCol, tableSortDir, filterRel, minConfidence]);
+  }, [matches, topicMap, tableSortCol, tableSortDir, filterRel, minConfidence, pinnedFilter]);
 
   const handleTableSort = (col) => {
     if (tableSortCol === col) {
@@ -1101,8 +1111,22 @@ export function NetworkGraph({ topics, matches, touchstones }) {
       {matches.length > 0 && (
         <div style={{ marginTop: 20 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, flexWrap: "wrap", gap: 8 }}>
-            <div style={{ fontSize: 13, fontWeight: 700, color: "var(--text-primary)" }}>
-              Matches ({tableRows.length}{filterRel !== "all" ? ` of ${matches.length}` : ""})
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <span style={{ fontSize: 13, fontWeight: 700, color: "var(--text-primary)" }}>
+                Matches ({tableRows.length}{filterRel !== "all" || pinnedFilter ? ` of ${matches.length}` : ""})
+              </span>
+              {pinnedFilter && (
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "2px 8px", borderRadius: 6, background: "var(--teal-soft)", border: "1px solid var(--teal)", fontSize: 11, color: "var(--teal)", fontWeight: 600 }}>
+                  <span>Focused: {pinnedFilter.label}</span>
+                  <button
+                    onClick={() => clearPinRef.current?.()}
+                    style={{ background: "none", border: "none", color: "var(--teal)", cursor: "pointer", padding: 0, fontWeight: 700, fontSize: 11 }}
+                    title="Clear node filter"
+                  >
+                    ✕
+                  </button>
+                </span>
+              )}
             </div>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
               <button
@@ -1156,11 +1180,23 @@ export function NetworkGraph({ topics, matches, touchstones }) {
                 {tableRows.slice(0, tableLimit).map((row) => (
                   <tr key={row.id} style={{ borderBottom: "1px solid var(--border-subtle)" }}>
                     <td style={{ padding: "8px 10px", color: "var(--text-primary)" }}>
-                      <div style={{ fontWeight: 600 }}>{row.sourceTitle}</div>
+                      <div
+                        onClick={() => { const b = topicMap.get(row.sourceId); if (b && onSelectBit) onSelectBit(b); }}
+                        style={{ fontWeight: 600, cursor: onSelectBit ? "pointer" : "default", color: onSelectBit ? "var(--text-primary)" : undefined }}
+                        title={onSelectBit ? "Click to open bit details & edit" : undefined}
+                      >
+                        {row.sourceTitle}
+                      </div>
                       <div style={{ fontSize: 10, color: "var(--text-muted)" }}>{row.sourceFile}</div>
                     </td>
                     <td style={{ padding: "8px 10px", color: "var(--text-primary)" }}>
-                      <div style={{ fontWeight: 600 }}>{row.targetTitle}</div>
+                      <div
+                        onClick={() => { const b = topicMap.get(row.targetId); if (b && onSelectBit) onSelectBit(b); }}
+                        style={{ fontWeight: 600, cursor: onSelectBit ? "pointer" : "default", color: onSelectBit ? "var(--text-primary)" : undefined }}
+                        title={onSelectBit ? "Click to open bit details & edit" : undefined}
+                      >
+                        {row.targetTitle}
+                      </div>
                       <div style={{ fontSize: 10, color: "var(--text-muted)" }}>{row.targetFile}</div>
                     </td>
                     <td style={{ padding: "8px 10px", textAlign: "center" }}>

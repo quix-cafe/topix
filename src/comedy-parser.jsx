@@ -910,7 +910,7 @@ export default function ComedyParser() {
                     </button>
                   </div>
                 </div>
-                <NetworkGraph topics={topics} matches={matches} touchstones={touchstones} />
+                <NetworkGraph topics={topics} matches={matches} touchstones={touchstones} onSelectBit={setSelectedTopic} />
               </>
             )}
           </div>

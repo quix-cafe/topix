@@ -870,7 +870,7 @@ export default function ComedyParser() {
                     </button>
                   </div>
                 </div>
-                <NetworkGraph topics={topics} matches={matches} />
+                <NetworkGraph topics={topics} matches={matches} touchstones={touchstones} />
               </>
             )}
           </div>

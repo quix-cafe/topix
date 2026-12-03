@@ -39,23 +39,120 @@ function confidenceColor(confidence, minPct) {
   return `rgb(${r},${g},${b})`;
 }
 
-export function NetworkGraph({ topics, matches }) {
+const TS_HULL_PALETTE = [
+  "#ff6b6b", "#4ecdc4", "#51cf66", "#ffa94d", "#74c0fc", "#da77f2",
+  "#ffd43b", "#f783ac", "#63e6be", "#a9e34b", "#ff8787", "#91a7ff",
+  "#e599f7", "#38d9a9", "#ffc078", "#66d9e8",
+];
+
+function hashColor(str) {
+  let h = 0;
+  for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) | 0;
+  return TS_HULL_PALETTE[Math.abs(h) % TS_HULL_PALETTE.length];
+}
+
+function drawRoundedHull(ctx, pts, pad = 16) {
+  if (pts.length === 0) return;
+  if (pts.length === 1) {
+    ctx.beginPath();
+    ctx.arc(pts[0][0], pts[0][1], pad, 0, Math.PI * 2);
+    return;
+  }
+  if (pts.length === 2) {
+    const [a, b] = pts;
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = (-dy / len) * pad, ny = (dx / len) * pad;
+    const ang = Math.atan2(dy, dx);
+    ctx.beginPath();
+    ctx.arc(a[0], a[1], pad, ang + Math.PI / 2, ang + (3 * Math.PI) / 2);
+    ctx.arc(b[0], b[1], pad, ang - Math.PI / 2, ang + Math.PI / 2);
+    ctx.closePath();
+    return;
+  }
+  const hull = d3.polygonHull(pts);
+  if (!hull || hull.length < 3) {
+    // Collinear fallback
+    const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+    const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+    const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+    const rx = (Math.max(...xs) - Math.min(...xs)) / 2 + pad;
+    const ry = (Math.max(...ys) - Math.min(...ys)) / 2 + pad;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    return;
+  }
+  // Expand hull vertices outward from centroid by `pad` px and draw smooth quadratic loop
+  const [cx, cy] = d3.polygonCentroid(hull);
+  const expanded = hull.map(([x, y]) => {
+    const dx = x - cx, dy = y - cy;
+    const len = Math.hypot(dx, dy) || 1;
+    return [x + (dx / len) * pad, y + (dy / len) * pad];
+  });
+  ctx.beginPath();
+  const n = expanded.length;
+  const mid = (p1, p2) => [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2];
+  const start = mid(expanded[n - 1], expanded[0]);
+  ctx.moveTo(start[0], start[1]);
+  for (let i = 0; i < n; i++) {
+    const curr = expanded[i];
+    const next = expanded[(i + 1) % n];
+    const m = mid(curr, next);
+    ctx.quadraticCurveTo(curr[0], curr[1], m[0], m[1]);
+  }
+  ctx.closePath();
+}
+
+export function NetworkGraph({ topics, matches, touchstones }) {
   const containerRef = useRef(null);
+  const hullCanvasRef = useRef(null);
   const sigmaRef = useRef(null);
   const hoverLabelRef = useRef(null);
   const [minConfidence, setMinConfidence] = useState(0.75);
   const [showIsolated, setShowIsolated] = useState(false);
+  const [showHulls, setShowHulls] = useState(true);
+  const [colorMode, setColorMode] = useState("touchstone"); // "touchstone" | "source"
   const [tableLimit, setTableLimit] = useState(200);
 
-  const graphSig = `${topics.length}:${matches.length}:${minConfidence}:${showIsolated}`;
+  const activeTouchstones = useMemo(() => {
+    if (!touchstones) return [];
+    const list = Array.isArray(touchstones)
+      ? touchstones
+      : [...(touchstones.confirmed || []), ...(touchstones.possible || [])];
+    return list.filter((ts) => (ts.bitIds?.length || 0) >= 2);
+  }, [touchstones]);
+
+  const graphSig = `${topics.length}:${matches.length}:${activeTouchstones.length}:${minConfidence}:${showIsolated}:${colorMode}:${showHulls}`;
 
   useEffect(() => {
     const container = containerRef.current;
+    const hullCanvas = hullCanvasRef.current;
     if (!container || topics.length === 0) return;
 
     const styles = getComputedStyle(document.documentElement);
     const textColor = styles.getPropertyValue("--text-primary").trim() || "#e2e8f0";
     const mutedEdge = styles.getPropertyValue("--border-strong").trim() || "#2e324a";
+    const unassignedColor = styles.getPropertyValue("--text-muted").trim() || "#64748b";
+
+    // Map each bit -> primary touchstone (confirmed takes priority over possible)
+    const bitToTs = new Map();
+    const tsCenterMap = new Map();
+    const sortedTs = [...activeTouchstones].sort((a, b) =>
+      (a.category === "confirmed" ? 0 : 1) - (b.category === "confirmed" ? 0 : 1)
+    );
+    sortedTs.forEach((ts, idx) => {
+      const ang = (idx / Math.max(1, sortedTs.length)) * Math.PI * 2;
+      const ring = 220 + (idx % 5) * 95;
+      tsCenterMap.set(ts.id, {
+        x: Math.cos(ang) * ring,
+        y: Math.sin(ang) * ring,
+        color: hashColor(ts.id),
+        ts,
+      });
+      for (const bid of ts.bitIds || []) {
+        if (!bitToTs.has(bid)) bitToTs.set(bid, ts);
+      }
+    });
 
     // Precompute node degree in O(M)
     const degreeMap = new Map();
@@ -66,20 +163,31 @@ export function NetworkGraph({ topics, matches }) {
     }
 
     const colorBySource = d3.scaleOrdinal(d3.schemeSet2);
-    const filteredTopics = showIsolated ? topics : topics.filter((t) => (degreeMap.get(t.id) || 0) > 0);
+    const filteredTopics = showIsolated
+      ? topics
+      : topics.filter((t) => (degreeMap.get(t.id) || 0) > 0 || bitToTs.has(t.id));
+
     const simNodes = filteredTopics.map((t, idx) => {
       const deg = degreeMap.get(t.id) || 0;
-      const angle = (idx / Math.max(1, filteredTopics.length)) * Math.PI * 2;
-      const rad = 180 + (idx % 7) * 28;
+      const ts = bitToTs.get(t.id);
+      const center = ts ? tsCenterMap.get(ts.id) : null;
+      const jitterAng = (idx * 2.39996) % (Math.PI * 2);
+      const jitterR = 14 + (idx % 4) * 9;
+      const x = center ? center.x + Math.cos(jitterAng) * jitterR : Math.cos(jitterAng) * (360 + (idx % 6) * 40);
+      const y = center ? center.y + Math.sin(jitterAng) * jitterR : Math.sin(jitterAng) * (360 + (idx % 6) * 40);
       return {
         id: t.id,
         title: t.title || "Untitled",
         source: t.sourceFile || "",
+        tsId: ts?.id || null,
+        tsName: ts?.name || null,
         degree: deg,
         size: Math.min(16, 4 + Math.sqrt(deg) * 2.2),
-        color: colorBySource(t.sourceFile || ""),
-        x: Math.cos(angle) * rad,
-        y: Math.sin(angle) * rad,
+        color: colorMode === "touchstone"
+          ? (center ? center.color : unassignedColor)
+          : colorBySource(t.sourceFile || ""),
+        x,
+        y,
       };
     });
 
@@ -100,15 +208,16 @@ export function NetworkGraph({ topics, matches }) {
       });
     }
 
-    // Fast bounded pre-layout (runs once, never blocks pan/zoom)
+    // Fast bounded pre-layout with gentle touchstone cohesion force so boundaries stay crisp
     const sim = d3
       .forceSimulation(simNodes)
-      .force("link", d3.forceLink(simLinks).id((d) => d.id).distance(60).strength(0.6))
-      .force("charge", d3.forceManyBody().strength(-45).distanceMax(200).theta(0.9))
-      .force("center", d3.forceCenter(0, 0))
+      .force("link", d3.forceLink(simLinks).id((d) => d.id).distance(55).strength(0.55))
+      .force("charge", d3.forceManyBody().strength(-40).distanceMax(180).theta(0.9))
+      .force("tsX", d3.forceX((d) => (d.tsId && tsCenterMap.get(d.tsId) ? tsCenterMap.get(d.tsId).x : 0)).strength((d) => (d.tsId ? 0.25 : 0.02)))
+      .force("tsY", d3.forceY((d) => (d.tsId && tsCenterMap.get(d.tsId) ? tsCenterMap.get(d.tsId).y : 0)).strength((d) => (d.tsId ? 0.25 : 0.02)))
       .stop();
 
-    const ticks = simNodes.length > 700 ? 35 : 55;
+    const ticks = simNodes.length > 700 ? 35 : 50;
     for (let i = 0; i < ticks; i++) sim.tick();
 
     // Build Graphology graph for WebGL Sigma renderer
@@ -122,6 +231,7 @@ export function NetworkGraph({ topics, matches }) {
         color: n.color,
         source: n.source,
         degree: n.degree,
+        tsName: n.tsName,
       });
     }
     for (const l of simLinks) {
@@ -133,6 +243,20 @@ export function NetworkGraph({ topics, matches }) {
           color: l.color,
         });
       }
+    }
+
+    // Prepare visible touchstone groups for hull overlay
+    const hullGroups = [];
+    for (const ts of sortedTs) {
+      const members = (ts.bitIds || []).filter((id) => graph.hasNode(id));
+      if (members.length < 2) continue;
+      hullGroups.push({
+        id: ts.id,
+        name: ts.name || "Touchstone",
+        confirmed: ts.category === "confirmed",
+        color: hashColor(ts.id),
+        members,
+      });
     }
 
     let hoveredId = null;
@@ -164,7 +288,71 @@ export function NetworkGraph({ topics, matches }) {
     });
     sigmaRef.current = renderer;
 
-    const defaultHint = `${simNodes.length} bits · ${simLinks.length} edges (WebGL GPU) — scroll to zoom, drag to pan, hover to isolate`;
+    // Lightweight touchstone convex-hull overlay synced to Sigma's camera
+    const drawHulls = () => {
+      if (!hullCanvas) return;
+      const { width, height } = renderer.getDimensions();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const targetW = Math.round(width * dpr);
+      const targetH = Math.round(height * dpr);
+      if (hullCanvas.width !== targetW || hullCanvas.height !== targetH) {
+        hullCanvas.width = targetW;
+        hullCanvas.height = targetH;
+      }
+      const ctx = hullCanvas.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+      if (!showHulls || hullGroups.length === 0) return;
+
+      const camRatio = renderer.getCamera().ratio || 1;
+      const pad = Math.max(10, Math.min(24, 15 / Math.sqrt(camRatio)));
+      ctx.font = "700 11px 'DM Sans', sans-serif";
+      ctx.textAlign = "center";
+
+      for (const grp of hullGroups) {
+        const pts = [];
+        let minY = Infinity, sumX = 0;
+        let visibleCount = 0;
+        for (const bid of grp.members) {
+          const attrs = graph.getNodeAttributes(bid);
+          const vp = renderer.graphToViewport({ x: attrs.x, y: attrs.y });
+          pts.push([vp.x, vp.y]);
+          sumX += vp.x;
+          if (vp.y < minY) minY = vp.y;
+          if (vp.x >= -60 && vp.x <= width + 60 && vp.y >= -60 && vp.y <= height + 60) visibleCount++;
+        }
+        if (visibleCount === 0) continue;
+
+        const isHoveredGrp = hoveredId && grp.members.includes(hoveredId);
+        drawRoundedHull(ctx, pts, pad);
+        ctx.fillStyle = grp.color;
+        ctx.globalAlpha = hoveredId ? (isHoveredGrp ? 0.20 : 0.03) : (grp.confirmed ? 0.11 : 0.06);
+        ctx.fill();
+
+        ctx.strokeStyle = grp.color;
+        ctx.lineWidth = isHoveredGrp ? 2.2 : (grp.confirmed ? 1.4 : 1.0);
+        ctx.globalAlpha = hoveredId ? (isHoveredGrp ? 0.95 : 0.12) : (grp.confirmed ? 0.65 : 0.40);
+        if (!grp.confirmed) ctx.setLineDash([4, 4]);
+        else ctx.setLineDash([]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Show touchstone name above hull when zoomed in or hovered
+        if (isHoveredGrp || (camRatio < 0.85 && grp.confirmed) || (camRatio < 0.55)) {
+          const cx = sumX / pts.length;
+          const labelY = minY - pad - 5;
+          ctx.globalAlpha = isHoveredGrp ? 1 : 0.88;
+          ctx.fillStyle = grp.color;
+          ctx.fillText(grp.name.slice(0, 32), cx, labelY);
+        }
+      }
+      ctx.globalAlpha = 1;
+    };
+
+    renderer.on("afterRender", drawHulls);
+    drawHulls();
+
+    const defaultHint = `${simNodes.length} bits · ${simLinks.length} edges · ${hullGroups.length} touchstone boundaries (WebGL)`;
     if (hoverLabelRef.current) hoverLabelRef.current.textContent = defaultHint;
 
     renderer.on("enterNode", ({ node }) => {
@@ -172,7 +360,7 @@ export function NetworkGraph({ topics, matches }) {
       hoveredNeighbors = new Set(graph.neighbors(node));
       const attrs = graph.getNodeAttributes(node);
       if (hoverLabelRef.current) {
-        hoverLabelRef.current.textContent = `${attrs.label} · ${attrs.degree} connections · ${attrs.source}`;
+        hoverLabelRef.current.textContent = `${attrs.tsName ? `[${attrs.tsName}] ` : ""}${attrs.label} · ${attrs.degree} connections · ${attrs.source}`;
       }
       renderer.refresh({ skipIndexation: true });
     });
@@ -296,6 +484,9 @@ export function NetworkGraph({ topics, matches }) {
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, width, height);
     const canvases = renderer.getCanvases();
+    if (hullCanvasRef.current && showHulls) {
+      ctx.drawImage(hullCanvasRef.current, 0, 0, width, height);
+    }
     for (const key of ["edges", "nodes", "labels", "hovers"]) {
       if (canvases[key]) ctx.drawImage(canvases[key], 0, 0, width, height);
     }
@@ -311,7 +502,22 @@ export function NetworkGraph({ topics, matches }) {
         <div ref={hoverLabelRef} style={{ fontSize: 12, color: "var(--text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
           Pre-settled Canvas graph — scroll to zoom, drag to pan, hover nodes to isolate
         </div>
-        <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
+        <div style={{ display: "flex", gap: 8, flexShrink: 0, flexWrap: "wrap" }}>
+          <button
+            onClick={() => setShowHulls((v) => !v)}
+            className="btn-sm"
+            style={{ color: showHulls ? "var(--accent)" : undefined, borderColor: showHulls ? "var(--accent)" : undefined }}
+            title="Toggle translucent convex-hull boundaries and names around each touchstone's bits"
+          >
+            {showHulls ? "Boundaries ON" : "Boundaries OFF"}
+          </button>
+          <button
+            onClick={() => setColorMode((m) => (m === "touchstone" ? "source" : "touchstone"))}
+            className="btn-sm"
+            title="Switch node coloring between Touchstone membership and Source Transcript"
+          >
+            Color: {colorMode === "touchstone" ? "Touchstones" : "Transcripts"}
+          </button>
           <button
             onClick={() => setShowIsolated((v) => !v)}
             className="btn-sm"
@@ -331,10 +537,13 @@ export function NetworkGraph({ topics, matches }) {
           </button>
         </div>
       </div>
-      <div
-        ref={containerRef}
-        style={{ width: "100%", height: "540px", position: "relative", background: "var(--bg-surface)", border: "1px solid var(--border-subtle)", borderRadius: "var(--radius-lg)", overflow: "hidden" }}
-      />
+      <div style={{ position: "relative", width: "100%", height: "560px", background: "var(--bg-surface)", border: "1px solid var(--border-subtle)", borderRadius: "var(--radius-lg)", overflow: "hidden" }}>
+        <div ref={containerRef} style={{ position: "absolute", inset: 0 }} />
+        <canvas
+          ref={hullCanvasRef}
+          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none", zIndex: 2 }}
+        />
+      </div>
 
       {/* Confidence slider */}
       <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 10, padding: "8px 14px", background: "var(--bg-surface)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)" }}>

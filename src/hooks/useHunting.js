@@ -366,7 +366,7 @@ export function useHunting(ctx) {
       const v2Res = await getHybridCandidatesV2({
         bits: allBits,
         queryBitIds: trBits.map((b) => b.id),
-        topK: 10,
+        topK: 15,
         crossTranscriptOnly: true,
         embedModel: embModel,
       });

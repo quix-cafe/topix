@@ -49,10 +49,20 @@ export function useTouchstoneDetection(ctx, { topics, matches, processing }) {
       detected = await detectTouchstonesLeidenV2({ topics: s.topics, matches: s.matches || [], minFrequency: 2 });
       if (detected) engineLabel = "Leiden v2";
     } catch (err) {
-      console.warn("[Touchstones v2] Leiden unavailable, falling back to Union-Find:", err.message);
+      // Retry once in case uvicorn was mid-reload
+      try {
+        await new Promise((r) => setTimeout(r, 1200));
+        detected = await detectTouchstonesLeidenV2({ topics: s.topics, matches: s.matches || [], minFrequency: 2 });
+        if (detected) engineLabel = "Leiden v2";
+      } catch (err2) {
+        console.warn("[Touchstones v2] Leiden unavailable, falling back to Union-Find:", err2.message);
+      }
     }
     if (!detected) {
       detected = detectTouchstones(s.topics, s.matches || [], 2);
+      if (detected?.possible) {
+        detected.possible = detected.possible.filter((ts) => (ts.bitIds?.length || 0) <= 60);
+      }
     }
 
     const latest = stateRef.current;
@@ -127,6 +137,9 @@ export function useTouchstoneDetection(ctx, { topics, matches, processing }) {
       if (cancelled) return;
       if (!detected) {
         detected = detectTouchstones(topics, matches, 2);
+        if (detected?.possible) {
+          detected.possible = detected.possible.filter((ts) => (ts.bitIds?.length || 0) <= 60);
+        }
       }
       const prev = stateRef.current.touchstones || {};
       const assembled = assembleAndMergeTouchstones({ detected, previousTouchstones: prev, topics, matches, findCachedName });

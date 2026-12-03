@@ -18,7 +18,7 @@ from app.ml.clustering import edge_score
 from app.ml.embeddings import sync_bit_embeddings
 from app.ml.llm import ollama_client
 from app.ml.parser import parse_transcript_indexed
-from app.ml.retrieval import find_hybrid_bit_candidates
+from app.ml.retrieval import find_hybrid_bit_candidates, find_nearest_touchstones
 
 router = APIRouter(tags=["v2_bridge"])
 
@@ -159,15 +159,32 @@ async def v2_hybrid_candidates(req: V2HybridCandidatesRequest) -> dict:
         embed_stats = await sync_bit_embeddings(conn, model=emb_model, bit_ids=all_ids)
 
         candidates_by_bit: dict[str, list[dict]] = {}
+        # Map confirmed touchstones -> a representative core/first bit for guaranteed Hunt coverage
+        ts_anchor_map: dict[str, tuple[str, str]] = {}
+        for row in conn.execute(
+            """
+            SELECT tb.touchstone_id, tb.bit_id, b.source_file
+            FROM touchstone_bits tb
+            JOIN touchstones t ON t.id = tb.touchstone_id
+            JOIN bits b ON b.id = tb.bit_id
+            WHERE t.category = 'confirmed'
+            ORDER BY tb.is_core DESC, tb.confidence DESC
+            """
+        ).fetchall():
+            if row["touchstone_id"] not in ts_anchor_map:
+                ts_anchor_map[row["touchstone_id"]] = (row["bit_id"], row["source_file"] or "")
+
+        src_file_by_id = {b.id: b.sourceFile for b in req.bits}
+
         for qid in req.queryBitIds:
             cands = find_hybrid_bit_candidates(
                 conn,
                 source_bit_id=qid,
                 top_k=req.topK,
                 cross_transcript_only=req.crossTranscriptOnly,
-                min_hybrid_score=0.22,
+                min_hybrid_score=0.18,
             )
-            candidates_by_bit[qid] = [
+            merged = [
                 {
                     "bitId": c.bit_id,
                     "score": c.hybrid_score,
@@ -176,6 +193,34 @@ async def v2_hybrid_candidates(req: V2HybridCandidatesRequest) -> dict:
                 }
                 for c in cands
             ]
+            seen_cands = {c.bit_id for c in cands}
+            q_file = src_file_by_id.get(qid, "")
+
+            # Also inject anchor bit from top-3 nearest confirmed touchstones so fresh bits never miss an existing joke
+            try:
+                near_ts = find_nearest_touchstones(conn, bit_id=qid, top_k=3, min_cosine=0.42)
+                for nts in near_ts:
+                    anchor = ts_anchor_map.get(nts.touchstone_id)
+                    if not anchor:
+                        continue
+                    anchor_bid, anchor_file = anchor
+                    if anchor_bid == qid or anchor_bid in seen_cands:
+                        continue
+                    if req.crossTranscriptOnly and q_file and anchor_file == q_file:
+                        continue
+                    seen_cands.add(anchor_bid)
+                    merged.append(
+                        {
+                            "bitId": anchor_bid,
+                            "score": round(nts.cosine_score, 4),
+                            "denseScore": round(nts.cosine_score, 4),
+                            "bm25Score": 0.0,
+                        }
+                    )
+            except Exception:
+                pass
+
+            candidates_by_bit[qid] = merged[: max(req.topK, len(merged))]
 
     return {
         "embedStats": embed_stats,
@@ -251,10 +296,41 @@ async def v2_leiden_detect(req: V2LeidenDetectRequest) -> dict:
         seed=42,
     )
 
+    # Guardrail: recursively sub-partition any mega-cluster (>35 bits) at higher resolution
+    MAX_CLUSTER_SIZE = 35
+    refined_clusters: list[list[int]] = []
+
+    def _split_if_oversized(indices: list[int], cur_res: float, depth: int = 0) -> None:
+        if len(indices) <= MAX_CLUSTER_SIZE or depth >= 2:
+            if len(indices) <= 60:
+                refined_clusters.append(indices)
+            return
+        subg = g.induced_subgraph(indices)
+        sub_part = leidenalg.find_partition(
+            subg,
+            leidenalg.RBConfigurationVertexPartition,
+            weights="weight" if "weight" in subg.es.attributes() else None,
+            resolution_parameter=cur_res * 2.0,
+            seed=42 + depth,
+        )
+        if len(sub_part) <= 1:
+            if len(indices) <= 60:
+                refined_clusters.append(indices)
+            return
+        for sub_c in sub_part:
+            if len(sub_c) >= req.minFrequency:
+                mapped = [indices[local_i] for local_i in sub_c]
+                _split_if_oversized(mapped, cur_res * 2.0, depth + 1)
+
+    for cluster_indices in partition:
+        if len(cluster_indices) < req.minFrequency:
+            continue
+        _split_if_oversized(list(cluster_indices), res, 0)
+
     now_ms = int(time.time() * 1000)
     possible: list[dict] = []
 
-    for cluster_indices in partition:
+    for cluster_indices in refined_clusters:
         if len(cluster_indices) < req.minFrequency:
             continue
         member_ids = [bit_ids[i] for i in cluster_indices]

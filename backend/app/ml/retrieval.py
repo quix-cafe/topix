@@ -189,13 +189,14 @@ def find_hybrid_bit_candidates(
         d_score = dense_scores.get(bid, 0.0)
         b_score = bm25_norm.get(bid, 0.0)
         hyb = w_dense * d_score + w_bm25 * b_score
+        if hyb < min_hybrid_score:
+            continue
         if cal_model is not None:
             feats = extract_pair_features(src_dict, dict(r), None, None)
             feats[0] = d_score  # reuse already-computed sqlite-vec cosine
             cal_prob = score_pair_calibrated(cal_model, feats)
-            hyb = 0.55 * hyb + 0.45 * cal_prob
-        if hyb < min_hybrid_score:
-            continue
+            # Gentle rerank blend so high-cosine evolved jokes are never suppressed
+            hyb = 0.75 * hyb + 0.25 * cal_prob
 
         rrf = 0.0
         if bid in dense_ranks:

@@ -723,6 +723,7 @@ export function NetworkGraph({ topics, matches, touchstones, onSelectBit }) {
         const cx = sumX / corePts.length;
         const cy = sumY / corePts.length;
         const minY = Math.min(...corePts.map((p) => p[1]));
+        const maxY = Math.max(...corePts.map((p) => p[1]));
 
         drawRoundedHull(ctx, corePts, pad);
         ctx.fillStyle = grp.color;
@@ -764,15 +765,42 @@ export function NetworkGraph({ topics, matches, touchstones, onSelectBit }) {
 
         if (wantsLabel) {
           const label = grp.name.slice(0, 32);
-          const ly = minY - pad - 5;
           const halfW = (ctx.measureText(label).width / 2) + 6;
-          const box = { x1: cx - halfW, x2: cx + halfW, y1: ly - 13, y2: ly + 3 };
-          const collides = !isPrimaryFocus && placedLabelBoxes.some(
-            (b) => !(box.x2 < b.x1 || box.x1 > b.x2 || box.y2 < b.y1 || box.y1 > b.y2)
-          );
-          if (!collides) {
-            placedLabelBoxes.push(box);
-            ctx.globalAlpha = isPrimaryFocus ? 1 : isLinkedFocus ? 0.95 : 0.90;
+          const overlaps = (y) => {
+            const box = { x1: cx - halfW, x2: cx + halfW, y1: y - 13, y2: y + 3 };
+            return placedLabelBoxes.some(
+              (b) => !(box.x2 < b.x1 || box.x1 > b.x2 || box.y2 < b.y1 || box.y1 > b.y2)
+            );
+          };
+
+          let ly = minY - pad - 5;
+          let shouldDraw = true;
+
+          if (activeId) {
+            // In focus mode, ALWAYS show both the primary and every linked touchstone's title;
+            // if two adjacent islands collide, nudge the second label below its hull or up/down
+            if (!isPrimaryFocus && overlaps(ly)) {
+              const candidates = [
+                maxY + pad + 13,
+                ly - 15,
+                maxY + pad + 28,
+                ly - 30,
+              ];
+              const freeY = candidates.find((y) => !overlaps(y));
+              if (freeY !== undefined) ly = freeY;
+            }
+          } else if (overlaps(ly)) {
+            shouldDraw = false;
+          }
+
+          if (shouldDraw) {
+            placedLabelBoxes.push({ x1: cx - halfW, x2: cx + halfW, y1: ly - 13, y2: ly + 3 });
+            if (activeId) {
+              ctx.globalAlpha = 0.86;
+              ctx.fillStyle = bgElevated;
+              ctx.fillRect(cx - halfW + 2, ly - 11, (halfW - 2) * 2, 14);
+            }
+            ctx.globalAlpha = isPrimaryFocus ? 1 : isLinkedFocus ? 0.96 : 0.90;
             ctx.fillStyle = grp.color;
             ctx.fillText(label, cx, ly);
           }

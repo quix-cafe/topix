@@ -149,8 +149,13 @@ export function NetworkGraph({ topics, matches, touchstones }) {
     }
 
     const styles = getComputedStyle(document.documentElement);
-    const textColor = styles.getPropertyValue("--text-primary").trim() || "#e2e8f0";
-    const mutedEdge = styles.getPropertyValue("--border-strong").trim() || "#2e324a";
+    const bgSurface = styles.getPropertyValue("--bg-surface").trim() || "#0d0d1a";
+    const bgElevated = styles.getPropertyValue("--bg-elevated").trim() || "#1a1a2e";
+    const borderStrong = styles.getPropertyValue("--border-strong").trim() || "#2e324a";
+    const textPrimary = styles.getPropertyValue("--text-primary").trim() || "#e2e8f0";
+    const isLightSkin = document.documentElement.dataset.skin === "paper";
+    const labelMidGray = isLightSkin ? "#475569" : "#9ca3af";
+    const mutedEdge = borderStrong;
     const unassignedColor = styles.getPropertyValue("--text-muted").trim() || "#64748b";
     const accentColor = styles.getPropertyValue("--accent").trim() || "#ff6b6b";
     const tealColor = styles.getPropertyValue("--teal").trim() || "#4ecdc4";
@@ -526,7 +531,37 @@ export function NetworkGraph({ topics, matches, touchstones }) {
       labelRenderedSizeThreshold: isFlowMode ? 5 : 9,
       labelDensity: isFlowMode ? 0.14 : 0.07,
       labelGridCellSize: 70,
-      labelColor: { color: textColor },
+      labelColor: { color: labelMidGray },
+      defaultDrawNodeLabel: (context, data, settings) => {
+        if (!data.label) return;
+        const size = settings.labelSize || 12;
+        const font = settings.labelFont || "'DM Sans', sans-serif";
+        const weight = data.highlighted ? "700" : "500";
+        context.font = `${weight} ${size}px ${font}`;
+        context.fillStyle = data.highlighted ? textPrimary : labelMidGray;
+        context.fillText(data.label, data.x + data.size + 4, data.y + size / 3);
+      },
+      defaultDrawNodeHover: (context, data, settings) => {
+        if (!data.label) return;
+        const size = settings.labelSize || 12;
+        const font = settings.labelFont || "'DM Sans', sans-serif";
+        context.font = `700 ${size}px ${font}`;
+        const label = data.label;
+        const textWidth = context.measureText(label).width;
+        const padX = 7;
+        const boxH = size + 10;
+        const x = data.x + data.size + 4;
+        const y = data.y - boxH / 2;
+        context.fillStyle = bgElevated;
+        context.strokeStyle = borderStrong;
+        context.lineWidth = 1;
+        context.beginPath();
+        context.roundRect(x - 3, y, textWidth + padX * 2, boxH, 5);
+        context.fill();
+        context.stroke();
+        context.fillStyle = textPrimary;
+        context.fillText(label, x + padX - 3, data.y + size / 3);
+      },
       defaultEdgeColor: mutedEdge,
       zIndex: true,
       allowInvalidContainer: true,

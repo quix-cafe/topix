@@ -155,6 +155,9 @@ export function NetworkGraph({ topics, matches, touchstones }) {
     const textPrimary = styles.getPropertyValue("--text-primary").trim() || "#e2e8f0";
     const isLightSkin = document.documentElement.dataset.skin === "paper";
     const labelMidGray = isLightSkin ? "#475569" : "#9ca3af";
+    const dimNodeColor = isLightSkin ? "#cbd5e1" : "#242736";
+    const dimEdgeColor = isLightSkin ? "#e2e8f0" : "#1b1e2c";
+    const weakEdgeColor = isLightSkin ? "#94a3b8" : "#5a6278";
     const mutedEdge = borderStrong;
     const unassignedColor = styles.getPropertyValue("--text-muted").trim() || "#64748b";
     const accentColor = styles.getPropertyValue("--accent").trim() || "#ff6b6b";
@@ -582,10 +585,10 @@ export function NetworkGraph({ topics, matches, touchstones }) {
               zIndex: isStrong ? 3 : 2,
               forceLabel: true,
               size: isStrong ? data.size * 1.15 : data.size,
-              color: isStrong ? data.color : "rgba(148,163,184,0.68)",
+              color: isStrong ? data.color : weakEdgeColor,
             };
           }
-          return { ...data, color: "rgba(100,116,139,0.18)", label: "", zIndex: 0 };
+          return { ...data, color: dimNodeColor, label: "", zIndex: 0 };
         }
 
         // Bit-level views: ALL sibling bits in the focused touchstone light up brightly!
@@ -596,9 +599,9 @@ export function NetworkGraph({ topics, matches, touchstones }) {
           return { ...data, zIndex: 2, forceLabel: true };
         }
         if (isNeighbor) {
-          return { ...data, zIndex: 1, color: "rgba(148,163,184,0.48)", label: data.label };
+          return { ...data, zIndex: 1, color: weakEdgeColor, label: data.label };
         }
-        return { ...data, color: "rgba(100,116,139,0.16)", label: "", zIndex: 0 };
+        return { ...data, color: dimNodeColor, label: "", zIndex: 0 };
       },
       edgeReducer: (edge, data) => {
         if (!activeId) return data;
@@ -609,15 +612,15 @@ export function NetworkGraph({ topics, matches, touchstones }) {
           if (touchesActive) {
             const w = data.weight || 1;
             if (w >= 3) {
-              return { ...data, color: accentColor, size: Math.min(4.8, 2.2 + w * 0.5), zIndex: 3 };
+              return { ...data, color: accentColor, size: Math.min(4.8, 2.4 + w * 0.5), zIndex: 3 };
             }
             if (w === 2) {
-              return { ...data, color: tealColor, size: 2.0, zIndex: 2 };
+              return { ...data, color: tealColor, size: 2.2, zIndex: 2 };
             }
-            return { ...data, color: "rgba(148,163,184,0.48)", size: 1.1, zIndex: 1 };
+            return { ...data, color: weakEdgeColor, size: 1.2, zIndex: 1 };
           }
-          // Fade out all unrelated connections in Setlist Flow
-          return { ...data, color: "rgba(100,116,139,0.06)", size: 0.4, zIndex: 0 };
+          // Non-related links: solid dark gray (never colored)
+          return { ...data, color: dimEdgeColor, size: 0.4, zIndex: 0 };
         }
 
         const primaryTs = graph.getNodeAttributes(activeId).tsId;
@@ -632,17 +635,18 @@ export function NetworkGraph({ topics, matches, touchstones }) {
             return {
               ...data,
               color: bothInPrimaryTs ? data.color : tealColor,
-              size: Math.max(1.8, (data.size || 1) * 1.65),
+              size: Math.max(2.0, (data.size || 1) * 1.7),
               zIndex: 3,
             };
           }
-          return { ...data, color: "rgba(148,163,184,0.42)", size: 0.9, zIndex: 1 };
+          return { ...data, color: weakEdgeColor, size: 1.0, zIndex: 1 };
         }
         if (touchesPrimaryTs) {
-          // Weak external connections from sibling bits in the focused touchstone: half-visible
-          return { ...data, color: "rgba(148,163,184,0.28)", size: 0.75, zIndex: 1 };
+          // Weak external connections from sibling bits in the focused touchstone: mid-dark gray
+          return { ...data, color: weakEdgeColor, size: 0.85, zIndex: 1 };
         }
-        return { ...data, hidden: true };
+        // All non-related links: subtle dark gray (never colored)
+        return { ...data, color: dimEdgeColor, size: 0.35, zIndex: 0 };
       },
     });
     sigmaRef.current = renderer;

@@ -33,7 +33,7 @@ function hashColor(str) {
   return TS_HULL_PALETTE[Math.abs(h) % TS_HULL_PALETTE.length];
 }
 
-function confidenceColor(confidence, minPct) {
+function confidenceColor(confidence, minPct, alpha = 1) {
   const range = 1.0 - minPct;
   const t = range > 0 ? Math.max(0, Math.min(1, (confidence - minPct) / range)) : 1;
   const absPct = minPct + t * range;
@@ -49,7 +49,7 @@ function confidenceColor(confidence, minPct) {
   const r = Math.round(lo.r + (hi.r - lo.r) * f);
   const g = Math.round(lo.g + (hi.g - lo.g) * f);
   const b = Math.round(lo.b + (hi.b - lo.b) * f);
-  return `rgb(${r},${g},${b})`;
+  return alpha < 1 ? `rgba(${r},${g},${b},${alpha})` : `rgb(${r},${g},${b})`;
 }
 
 function drawRoundedHull(ctx, pts, pad = 15) {
@@ -103,9 +103,8 @@ function drawRoundedHull(ctx, pts, pad = 15) {
 }
 
 const VIEW_MODES = [
-  { id: "organic", label: "Organic Web", title: "Pure gravity web of linked bits — hover any bit to reveal its touchstone boundary" },
-  { id: "islands", label: "Touchstone Islands", title: "Non-overlapping Fibonacci spiral of touchstones with persistent boundaries" },
-  { id: "galaxy", label: "Semantic Galaxy", title: "2D PCA map of qwen3-embedding vectors — similar themes form natural continents" },
+  { id: "organic", label: "Organic Web", title: "Pure gravity web of linked bits — strong matches glow brightly, weaker matches appear half-visible; click a node to pin focus" },
+  { id: "islands", label: "Touchstone Islands", title: "Non-overlapping touchstone islands positioned by cross-touchstone gravity so tightly related jokes sit next to each other" },
   { id: "flow", label: "Setlist Flow", title: "Touchstone-level graph showing how jokes actually transition back-to-back across your sets" },
 ];
 
@@ -118,12 +117,12 @@ export function NetworkGraph({ topics, matches, touchstones }) {
   const animRef = useRef(null);
   const hoverLabelRef = useRef(null);
 
-  const [viewMode, setViewMode] = useHashParam("gv", "organic");
+  const [rawViewMode, setViewMode] = useHashParam("gv", "organic");
+  const viewMode = VIEW_MODES.some((m) => m.id === rawViewMode) ? rawViewMode : "organic";
   const [minConfidence, setMinConfidence] = useState(0.75);
   const [showIsolated, setShowIsolated] = useState(false);
   const [colorMode, setColorMode] = useState("touchstone"); // "touchstone" | "source"
   const [tableLimit, setTableLimit] = useState(200);
-  const [semanticCoords, setSemanticCoords] = useState(null);
 
   const viewModeRef = useRef(viewMode);
   viewModeRef.current = viewMode;
@@ -136,23 +135,9 @@ export function NetworkGraph({ topics, matches, touchstones }) {
     return list.filter((ts) => (ts.bitIds?.length || 0) >= 2);
   }, [touchstones]);
 
-  // Fetch 2D PCA embedding coords lazily when Semantic Galaxy is opened (cached thereafter)
-  useEffect(() => {
-    if (viewMode !== "galaxy" || semanticCoords) return;
-    let cancelled = false;
-    fetch("/api/v2/embeddings/coords")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (!cancelled && data?.coords) setSemanticCoords(data.coords);
-      })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [viewMode, semanticCoords]);
-
   const isFlowMode = viewMode === "flow";
   const graphSig = `${isFlowMode ? "flow" : "bits"}:${topics.length}:${matches.length}:${activeTouchstones.length}:${minConfidence}:${showIsolated}:${colorMode}`;
 
-  // Build graph + precompute layouts whenever structural inputs or bit-vs-flow topology changes
   useEffect(() => {
     const container = containerRef.current;
     const hullCanvas = hullCanvasRef.current;
@@ -168,6 +153,7 @@ export function NetworkGraph({ topics, matches, touchstones }) {
     const mutedEdge = styles.getPropertyValue("--border-strong").trim() || "#2e324a";
     const unassignedColor = styles.getPropertyValue("--text-muted").trim() || "#64748b";
     const accentColor = styles.getPropertyValue("--accent").trim() || "#ff6b6b";
+    const tealColor = styles.getPropertyValue("--teal").trim() || "#4ecdc4";
 
     const graph = new Graph({ multi: false, type: "undirected" });
     let hullGroups = [];
@@ -184,7 +170,6 @@ export function NetworkGraph({ topics, matches, touchstones }) {
         }
       }
 
-      // Compute stage transitions across transcripts
       const transWeights = new Map();
       const bySource = new Map();
       for (const b of topics) {
@@ -201,7 +186,6 @@ export function NetworkGraph({ topics, matches, touchstones }) {
           transWeights.set(k, (transWeights.get(k) || 0) + 1);
         }
       }
-      // Also include manual relatedIds
       for (const ts of activeTouchstones) {
         for (const relId of ts.relatedIds || []) {
           if (!tsById.has(relId) || relId === ts.id) continue;
@@ -239,7 +223,7 @@ export function NetworkGraph({ topics, matches, touchstones }) {
         .force("link", d3.forceLink(flowLinks).id((d) => d.id).distance((l) => Math.max(45, 110 - l.weight * 12)).strength((l) => Math.min(0.8, 0.15 + l.weight * 0.12)))
         .force("charge", d3.forceManyBody().strength(-160).distanceMax(340))
         .force("center", d3.forceCenter(0, 0))
-        .force("collide", d3.forceCollide().radius((d) => d.size + 10))
+        .force("collide", d3.forceCollide().radius((d) => d.size + 12))
         .stop();
       for (let i = 0; i < 80; i++) sim.tick();
 
@@ -260,30 +244,26 @@ export function NetworkGraph({ topics, matches, touchstones }) {
         if (graph.hasNode(sId) && graph.hasNode(tId) && !graph.hasEdge(sId, tId)) {
           graph.addEdge(sId, tId, {
             size: Math.min(5, 0.7 + l.weight * 0.7),
+            weight: l.weight,
+            confidence: Math.min(1, 0.55 + l.weight * 0.12),
             color: l.weight >= 3 ? accentColor : mutedEdge,
           });
         }
       }
       layoutsRef.current = {};
-      defaultHint = `${flowNodes.length} touchstones · ${flowLinks.length} stage transitions (WebGL Setlist Flow) — hover a joke to see its set neighbors`;
+      defaultHint = `${flowNodes.length} touchstones · ${flowLinks.length} stage transitions — hover or click any touchstone to pin & see closely related neighbors`;
     } else {
-      // ── BIT-LEVEL VIEWS: Organic Web / Touchstone Islands / Semantic Galaxy ──
+      // ── BIT-LEVEL VIEWS: Organic Web & Force-Positioned Touchstone Islands ──
       const bitToTs = new Map();
       const sortedTs = [...activeTouchstones].sort((a, b) =>
         (a.category === "confirmed" ? 0 : 1) - (b.category === "confirmed" ? 0 : 1) ||
         (b.bitIds?.length || 0) - (a.bitIds?.length || 0)
       );
-      const tsCenterMap = new Map();
-      const SPIRAL_SPACING = 88;
-      sortedTs.forEach((ts, idx) => {
-        const r = SPIRAL_SPACING * Math.sqrt(idx + 1);
-        const ang = idx * GOLDEN_ANGLE;
-        tsCenterMap.set(ts.id, { x: Math.cos(ang) * r, y: Math.sin(ang) * r, color: hashColor(ts.id) });
+      for (const ts of sortedTs) {
         for (const bid of ts.bitIds || []) {
           if (!bitToTs.has(bid)) bitToTs.set(bid, ts);
         }
-      });
-      const outerHaloR = SPIRAL_SPACING * Math.sqrt(sortedTs.length + 4) + 110;
+      }
 
       const degreeMap = new Map();
       for (const m of matches) {
@@ -300,7 +280,6 @@ export function NetworkGraph({ topics, matches, touchstones }) {
       const baseNodes = filteredTopics.map((t, idx) => {
         const deg = degreeMap.get(t.id) || 0;
         const ts = bitToTs.get(t.id);
-        const center = ts ? tsCenterMap.get(ts.id) : null;
         return {
           id: t.id,
           title: t.title || "Untitled",
@@ -310,30 +289,35 @@ export function NetworkGraph({ topics, matches, touchstones }) {
           degree: deg,
           size: Math.min(14, 3.8 + Math.sqrt(deg) * 2.0),
           color: colorMode === "touchstone"
-            ? (center ? center.color : unassignedColor)
+            ? (ts ? hashColor(ts.id) : unassignedColor)
             : colorBySource(t.sourceFile || ""),
           idx,
         };
       });
 
-      const nodeIds = new Set(baseNodes.map((n) => n.id));
+      const nodeById = new Map(baseNodes.map((n) => [n.id, n]));
       const seenEdgeKeys = new Set();
       const edgeList = [];
       for (const m of matches) {
-        if (!nodeIds.has(m.sourceId) || !nodeIds.has(m.targetId) || m.sourceId === m.targetId) continue;
+        const srcN = nodeById.get(m.sourceId);
+        const tgtN = nodeById.get(m.targetId);
+        if (!srcN || !tgtN || m.sourceId === m.targetId) continue;
         if ((m.confidence || 0) < minConfidence) continue;
         const ek = m.sourceId < m.targetId ? `${m.sourceId}:${m.targetId}` : `${m.targetId}:${m.sourceId}`;
         if (seenEdgeKeys.has(ek)) continue;
         seenEdgeKeys.add(ek);
+        const sameTs = Boolean(srcN.tsId && srcN.tsId === tgtN.tsId);
         edgeList.push({
           source: m.sourceId,
           target: m.targetId,
+          sameTs,
           confidence: m.confidence || 0,
+          relationship: m.relationship || "same_bit",
           color: confidenceColor(m.confidence || 0, minConfidence),
         });
       }
 
-      // 1) Pure Organic Gravity Layout (strictly driven by real match links)
+      // 1) Pure Organic Gravity Layout (strictly driven by actual match links)
       const orgNodes = baseNodes.map((n) => {
         const ang = n.idx * GOLDEN_ANGLE;
         const r = 18 * Math.sqrt(n.idx + 1);
@@ -349,40 +333,105 @@ export function NetworkGraph({ topics, matches, touchstones }) {
       for (let i = 0; i < (orgNodes.length > 700 ? 45 : 65); i++) orgSim.tick();
       const organicPos = new Map(orgNodes.map((n) => [n.id, [n.x, n.y]]));
 
-      // 2) Touchstone Islands Layout (Fibonacci spiral + tight intra-island positions)
+      // 2) Force-Positioned Touchstone Islands Layout:
+      //    Position island centers using cross-touchstone match gravity + collision avoidance
+      //    so tightly related touchstones sit right next to each other!
+      const primaryByTs = new Map();
+      for (const n of baseNodes) {
+        if (!n.tsId) continue;
+        if (!primaryByTs.has(n.tsId)) primaryByTs.set(n.tsId, []);
+        primaryByTs.get(n.tsId).push(n.id);
+      }
+
+      const islandMetaNodes = [];
+      const islandById = new Map();
+      sortedTs.forEach((ts, idx) => {
+        const members = primaryByTs.get(ts.id) || [];
+        if (members.length === 0) return;
+        const islandR = Math.max(18, 12 + 8.5 * Math.sqrt(members.length));
+        const r = 82 * Math.sqrt(idx + 1);
+        const ang = idx * GOLDEN_ANGLE;
+        const node = {
+          id: ts.id,
+          radius: islandR,
+          x: Math.cos(ang) * r,
+          y: Math.sin(ang) * r,
+        };
+        islandMetaNodes.push(node);
+        islandById.set(ts.id, node);
+      });
+
+      // Aggregate cross-touchstone match counts into island-to-island gravity links
+      const crossTsWeights = new Map();
+      for (const e of edgeList) {
+        const sTs = nodeById.get(e.source)?.tsId;
+        const tTs = nodeById.get(e.target)?.tsId;
+        if (!sTs || !tTs || sTs === tTs) continue;
+        if (!islandById.has(sTs) || !islandById.has(tTs)) continue;
+        const k = sTs < tTs ? `${sTs}::${tTs}` : `${tTs}::${sTs}`;
+        crossTsWeights.set(k, (crossTsWeights.get(k) || 0) + 1);
+      }
+      const islandLinks = [];
+      for (const [k, count] of crossTsWeights.entries()) {
+        const [a, b] = k.split("::");
+        const ra = islandById.get(a).radius;
+        const rb = islandById.get(b).radius;
+        islandLinks.push({
+          source: a,
+          target: b,
+          count,
+          dist: ra + rb + Math.max(20, 65 - count * 5),
+        });
+      }
+
+      const islandSim = d3
+        .forceSimulation(islandMetaNodes)
+        .force(
+          "link",
+          d3.forceLink(islandLinks)
+            .id((d) => d.id)
+            .distance((l) => l.dist)
+            .strength((l) => Math.min(0.95, 0.25 + l.count * 0.14))
+        )
+        .force("charge", d3.forceManyBody().strength(-120).distanceMax(420))
+        .force("center", d3.forceCenter(0, 0))
+        .force("collide", d3.forceCollide().radius((d) => d.radius + 22).iterations(3))
+        .stop();
+      for (let i = 0; i < 85; i++) islandSim.tick();
+
+      let maxIslandExtent = 260;
+      for (const n of islandMetaNodes) {
+        const d = Math.hypot(n.x, n.y) + n.radius;
+        if (d > maxIslandExtent) maxIslandExtent = d;
+      }
+      const outerHaloR = maxIslandExtent + 70;
+
       const tsLocalCounter = new Map();
       const islandsPos = new Map();
       for (const n of baseNodes) {
-        const center = n.tsId ? tsCenterMap.get(n.tsId) : null;
+        const center = n.tsId ? islandById.get(n.tsId) : null;
         if (center) {
           const localIdx = tsLocalCounter.get(n.tsId) || 0;
           tsLocalCounter.set(n.tsId, localIdx + 1);
-          const localR = localIdx === 0 ? 0 : 11 + 7.5 * Math.sqrt(localIdx);
+          const localR = localIdx === 0 ? 0 : 9 + 7 * Math.sqrt(localIdx);
           const localAng = localIdx * GOLDEN_ANGLE;
           islandsPos.set(n.id, [center.x + Math.cos(localAng) * localR, center.y + Math.sin(localAng) * localR]);
         } else {
           const ang = n.idx * GOLDEN_ANGLE;
-          const r = outerHaloR + (n.idx % 5) * 28;
+          const r = outerHaloR + (n.idx % 5) * 26;
           islandsPos.set(n.id, [Math.cos(ang) * r, Math.sin(ang) * r]);
         }
       }
 
       layoutsRef.current = { organic: organicPos, islands: islandsPos };
-
-      const initialPos = viewModeRef.current === "islands"
-        ? islandsPos
-        : viewModeRef.current === "galaxy" && semanticCoords
-          ? null
-          : organicPos;
+      const initialPos = viewModeRef.current === "islands" ? islandsPos : organicPos;
 
       for (const n of baseNodes) {
-        const pos = initialPos
-          ? initialPos.get(n.id)
-          : (semanticCoords?.[n.id] || organicPos.get(n.id));
+        const pos = initialPos.get(n.id) || [0, 0];
         graph.addNode(n.id, {
           label: n.title,
-          x: pos?.[0] ?? 0,
-          y: pos?.[1] ?? 0,
+          x: pos[0],
+          y: pos[1],
           size: n.size,
           color: n.color,
           source: n.source,
@@ -394,19 +443,14 @@ export function NetworkGraph({ topics, matches, touchstones }) {
       for (const e of edgeList) {
         if (graph.hasNode(e.source) && graph.hasNode(e.target) && !graph.hasEdge(e.source, e.target)) {
           graph.addEdge(e.source, e.target, {
-            size: Math.max(0.6, e.confidence * 1.6),
-            color: e.color,
+            size: e.sameTs ? Math.max(0.7, e.confidence * 1.5) : Math.max(0.9, e.confidence * 1.8),
+            confidence: e.confidence,
+            sameTs: e.sameTs,
+            color: e.sameTs ? e.color : confidenceColor(e.confidence, minConfidence, 0.72),
           });
         }
       }
 
-      // Primary-ownership hull groups
-      const primaryByTs = new Map();
-      for (const n of baseNodes) {
-        if (!n.tsId) continue;
-        if (!primaryByTs.has(n.tsId)) primaryByTs.set(n.tsId, []);
-        primaryByTs.get(n.tsId).push(n.id);
-      }
       for (const ts of sortedTs) {
         const members = primaryByTs.get(ts.id) || [];
         if (members.length < 2) continue;
@@ -418,13 +462,53 @@ export function NetworkGraph({ topics, matches, touchstones }) {
           members,
         });
       }
-      defaultHint = `${baseNodes.length} bits · ${edgeList.length} edges (WebGL) — hover any bit to inspect its touchstone & neighbors`;
+      defaultHint = `${baseNodes.length} bits · ${edgeList.length} edges — hover to preview, click any node to pin focus (click empty space or Esc to unpin)`;
     }
 
     graphRef.current = graph;
+
+    // Focus state: sticky click-pinned node takes priority over hover
+    let pinnedId = null;
     let hoveredId = null;
-    let hoveredNeighbors = null;
-    let hoveredTsId = null;
+    let activeId = null;
+    let activeNeighbors = null;
+    let strongNeighbors = null;
+    let activeTsIds = null; // primary tsId + any connected neighbor tsIds
+
+    const recomputeFocus = () => {
+      activeId = pinnedId || hoveredId;
+      if (!activeId || !graph.hasNode(activeId)) {
+        activeId = null;
+        activeNeighbors = null;
+        strongNeighbors = null;
+        activeTsIds = null;
+        if (hoverLabelRef.current) hoverLabelRef.current.textContent = defaultHint;
+        return;
+      }
+
+      const attrs = graph.getNodeAttributes(activeId);
+      activeNeighbors = new Set(graph.neighbors(activeId));
+      strongNeighbors = new Set();
+      activeTsIds = new Set();
+      if (attrs.tsId) activeTsIds.add(attrs.tsId);
+
+      // Rank neighbors by edge strength so we highlight strong ones brightly and weak ones half-visible
+      graph.forEachEdge(activeId, (edge, eAttrs, src, tgt) => {
+        const other = src === activeId ? tgt : src;
+        const conf = eAttrs.confidence ?? 0.8;
+        if (isFlowMode ? (eAttrs.weight || 1) >= 2 : conf >= 0.85) {
+          strongNeighbors.add(other);
+        }
+        const otherAttrs = graph.getNodeAttributes(other);
+        if (otherAttrs.tsId) activeTsIds.add(otherAttrs.tsId);
+      });
+
+      if (hoverLabelRef.current) {
+        const pinTag = pinnedId ? "[PINNED — click stage or Esc to clear] " : "";
+        hoverLabelRef.current.textContent =
+          `${pinTag}${attrs.tsName ? `[${attrs.tsName}] ` : ""}${attrs.label} · ${activeNeighbors.size} connections · ${attrs.source}`;
+      }
+    };
 
     const renderer = new Sigma(graph, container, {
       renderEdgeLabels: false,
@@ -436,23 +520,62 @@ export function NetworkGraph({ topics, matches, touchstones }) {
       zIndex: true,
       allowInvalidContainer: true,
       nodeReducer: (node, data) => {
-        if (!hoveredId) return data;
-        if (node === hoveredId || hoveredNeighbors?.has(node) || (hoveredTsId && data.tsId === hoveredTsId)) {
-          return { ...data, zIndex: 2, highlighted: node === hoveredId };
+        if (!activeId) return data;
+        if (node === activeId) {
+          return { ...data, zIndex: 3, highlighted: true, forceLabel: true };
+        }
+        const isNeighbor = activeNeighbors?.has(node);
+        const isStrong = strongNeighbors?.has(node);
+        const isSameTs = !isFlowMode && data.tsId && graph.getNodeAttributes(activeId).tsId === data.tsId;
+
+        if (isFlowMode) {
+          // In Setlist Flow, force-show titles of ALL connected touchstones (strong ones brightest)
+          if (isNeighbor) {
+            return {
+              ...data,
+              zIndex: isStrong ? 3 : 2,
+              forceLabel: true,
+              size: isStrong ? data.size * 1.15 : data.size,
+            };
+          }
+          return { ...data, color: mutedEdge, label: "", zIndex: 0 };
+        }
+
+        // Bit-level views: strong neighbors & same-touchstone bits bright; weak/distant neighbors half-visible
+        if (isStrong || isSameTs) {
+          return { ...data, zIndex: 2, forceLabel: isStrong };
+        }
+        if (isNeighbor) {
+          return { ...data, zIndex: 1, color: "rgba(148,163,184,0.52)", label: data.label };
         }
         return { ...data, color: mutedEdge, label: "", zIndex: 0 };
       },
       edgeReducer: (edge, data) => {
-        if (!hoveredId) return data;
-        if (graph.hasExtremity(edge, hoveredId)) {
-          return { ...data, size: (data.size || 1) * 1.6, zIndex: 2 };
+        if (!activeId) return data;
+        if (graph.hasExtremity(edge, activeId)) {
+          const conf = data.confidence ?? 0.8;
+          const isStrong = isFlowMode ? (data.weight || 1) >= 2 : conf >= 0.85;
+          if (isStrong) {
+            return {
+              ...data,
+              color: isFlowMode ? accentColor : tealColor,
+              size: Math.max(2.0, (data.size || 1) * 1.8),
+              zIndex: 3,
+            };
+          }
+          // Weak / distant connection: half-visible
+          return {
+            ...data,
+            color: "rgba(148, 163, 184, 0.42)",
+            size: Math.max(0.8, (data.size || 1) * 0.85),
+            zIndex: 1,
+          };
         }
         return { ...data, hidden: true };
       },
     });
     sigmaRef.current = renderer;
 
-    // Hull overlay: persistent in "islands", hover-only in "organic" & "galaxy", hidden in "flow"
     const drawHulls = () => {
       if (!hullCanvas) return;
       const { width, height } = renderer.getDimensions();
@@ -471,16 +594,19 @@ export function NetworkGraph({ topics, matches, touchstones }) {
       if (mode === "flow" || hullGroups.length === 0) return;
 
       const showAll = mode === "islands";
-      if (!showAll && !hoveredTsId) return;
+      if (!showAll && !activeTsIds) return;
 
       const camRatio = renderer.getCamera().ratio || 1;
       const pad = Math.max(10, Math.min(24, 15 / Math.sqrt(camRatio)));
       ctx.font = "700 11px 'DM Sans', sans-serif";
       ctx.textAlign = "center";
 
+      const primaryActiveTs = activeId && graph.hasNode(activeId) ? graph.getNodeAttributes(activeId).tsId : null;
+
       for (const grp of hullGroups) {
-        const isHoveredGrp = hoveredTsId && grp.id === hoveredTsId;
-        if (!showAll && !isHoveredGrp) continue;
+        const isPrimaryFocus = primaryActiveTs && grp.id === primaryActiveTs;
+        const isLinkedFocus = activeTsIds && activeTsIds.has(grp.id);
+        if (!showAll && !isPrimaryFocus) continue;
 
         const pts = [];
         let minY = Infinity, sumX = 0, visibleCount = 0;
@@ -497,19 +623,23 @@ export function NetworkGraph({ topics, matches, touchstones }) {
 
         drawRoundedHull(ctx, pts, pad);
         ctx.fillStyle = grp.color;
-        ctx.globalAlpha = hoveredId ? (isHoveredGrp ? 0.18 : 0.03) : (grp.confirmed ? 0.11 : 0.06);
+        ctx.globalAlpha = activeId
+          ? (isPrimaryFocus ? 0.22 : isLinkedFocus ? 0.14 : 0.03)
+          : (grp.confirmed ? 0.11 : 0.06);
         ctx.fill();
 
         ctx.strokeStyle = grp.color;
-        ctx.lineWidth = isHoveredGrp ? 2.2 : (grp.confirmed ? 1.4 : 1.0);
-        ctx.globalAlpha = hoveredId ? (isHoveredGrp ? 0.95 : 0.12) : (grp.confirmed ? 0.65 : 0.40);
+        ctx.lineWidth = isPrimaryFocus ? 2.4 : isLinkedFocus ? 1.8 : (grp.confirmed ? 1.3 : 1.0);
+        ctx.globalAlpha = activeId
+          ? (isPrimaryFocus ? 0.98 : isLinkedFocus ? 0.85 : 0.10)
+          : (grp.confirmed ? 0.65 : 0.38);
         if (!grp.confirmed) ctx.setLineDash([4, 4]);
         else ctx.setLineDash([]);
         ctx.stroke();
         ctx.setLineDash([]);
 
-        if (isHoveredGrp || (showAll && ((camRatio < 0.85 && grp.confirmed) || camRatio < 0.55))) {
-          ctx.globalAlpha = isHoveredGrp ? 1 : 0.88;
+        if (isPrimaryFocus || isLinkedFocus || (showAll && ((camRatio < 0.9 && grp.confirmed) || camRatio < 0.55))) {
+          ctx.globalAlpha = isPrimaryFocus ? 1 : isLinkedFocus ? 0.95 : 0.88;
           ctx.fillStyle = grp.color;
           ctx.fillText(grp.name.slice(0, 34), sumX / pts.length, minY - pad - 5);
         }
@@ -519,29 +649,49 @@ export function NetworkGraph({ topics, matches, touchstones }) {
 
     renderer.on("afterRender", drawHulls);
     drawHulls();
-
     if (hoverLabelRef.current) hoverLabelRef.current.textContent = defaultHint;
 
     renderer.on("enterNode", ({ node }) => {
       hoveredId = node;
-      hoveredNeighbors = new Set(graph.neighbors(node));
-      const attrs = graph.getNodeAttributes(node);
-      hoveredTsId = attrs.tsId || null;
-      if (hoverLabelRef.current) {
-        hoverLabelRef.current.textContent = `${attrs.tsName ? `[${attrs.tsName}] ` : ""}${attrs.label} · ${attrs.degree} · ${attrs.source}`;
+      if (!pinnedId) {
+        recomputeFocus();
+        renderer.refresh({ skipIndexation: true });
       }
-      renderer.refresh({ skipIndexation: true });
     });
 
     renderer.on("leaveNode", () => {
       hoveredId = null;
-      hoveredNeighbors = null;
-      hoveredTsId = null;
-      if (hoverLabelRef.current) hoverLabelRef.current.textContent = defaultHint;
+      if (!pinnedId) {
+        recomputeFocus();
+        renderer.refresh({ skipIndexation: true });
+      }
+    });
+
+    renderer.on("clickNode", ({ node }) => {
+      pinnedId = pinnedId === node ? null : node;
+      recomputeFocus();
       renderer.refresh({ skipIndexation: true });
     });
 
+    renderer.on("clickStage", () => {
+      if (pinnedId) {
+        pinnedId = null;
+        recomputeFocus();
+        renderer.refresh({ skipIndexation: true });
+      }
+    });
+
+    const onKeyDown = (e) => {
+      if (e.key === "Escape" && pinnedId) {
+        pinnedId = null;
+        recomputeFocus();
+        renderer.refresh({ skipIndexation: true });
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+
     return () => {
+      window.removeEventListener("keydown", onKeyDown);
       if (animRef.current) cancelAnimationFrame(animRef.current);
       sigmaRef.current = null;
       graphRef.current = null;
@@ -549,30 +699,21 @@ export function NetworkGraph({ topics, matches, touchstones }) {
     };
   }, [graphSig]);
 
-  // Smooth 450ms WebGL morph when switching between Organic Web / Touchstone Islands / Semantic Galaxy!
+  // Smooth 450ms WebGL morph when switching between Organic Web <-> Touchstone Islands
   useEffect(() => {
     if (viewMode === "flow") return;
     const graph = graphRef.current;
     const renderer = sigmaRef.current;
     if (!graph || !renderer) return;
 
-    const targetMap = viewMode === "islands"
-      ? layoutsRef.current.islands
-      : viewMode === "galaxy" && semanticCoords
-        ? null
-        : layoutsRef.current.organic;
-
-    if (viewMode === "galaxy" && !semanticCoords) return; // wait for PCA fetch
-    if (viewMode !== "galaxy" && !targetMap) return;
+    const targetMap = viewMode === "islands" ? layoutsRef.current.islands : layoutsRef.current.organic;
+    if (!targetMap) return;
 
     const starts = new Map();
     const ends = new Map();
     graph.forEachNode((id, attrs) => {
       starts.set(id, [attrs.x, attrs.y]);
-      const dest = viewMode === "galaxy"
-        ? (semanticCoords[id] || layoutsRef.current.organic?.get(id) || [attrs.x, attrs.y])
-        : (targetMap.get(id) || [attrs.x, attrs.y]);
-      ends.set(id, dest);
+      ends.set(id, targetMap.get(id) || [attrs.x, attrs.y]);
     });
 
     if (animRef.current) cancelAnimationFrame(animRef.current);
@@ -581,7 +722,7 @@ export function NetworkGraph({ topics, matches, touchstones }) {
 
     const step = (now) => {
       const p = Math.min(1, (now - t0) / duration);
-      const ease = 1 - Math.pow(1 - p, 3); // cubic ease-out
+      const ease = 1 - Math.pow(1 - p, 3);
       graph.forEachNode((id) => {
         const s = starts.get(id);
         const e = ends.get(id);
@@ -605,7 +746,7 @@ export function NetworkGraph({ topics, matches, touchstones }) {
         animRef.current = null;
       }
     };
-  }, [viewMode, semanticCoords]);
+  }, [viewMode]);
 
   // Table data
   const [tableSortCol, setTableSortCol] = useHashParam("gsc", "confidence");
@@ -782,7 +923,7 @@ export function NetworkGraph({ topics, matches, touchstones }) {
         </div>
       </div>
 
-      {/* Live hover status strip */}
+      {/* Live hover / pinned status strip */}
       <div ref={hoverLabelRef} style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 8, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
         Loading WebGL graph...
       </div>

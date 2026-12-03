@@ -564,6 +564,9 @@ export function NetworkGraph({ topics, matches, touchstones, onSelectBit }) {
         if (node === activeId) {
           return { ...base, zIndex: 3, highlighted: true, forceLabel: true, labelColor: textPrimary };
         }
+        if (pinnedId && node === hoveredId) {
+          return { ...base, zIndex: 4, highlighted: true, forceLabel: true, label: data.label, labelColor: textPrimary };
+        }
         const isNeighbor = activeNeighbors?.has(node);
         const isStrong = strongNeighbors?.has(node);
         const primaryTs = !isFlowMode ? graph.getNodeAttributes(activeId).tsId : null;
@@ -817,16 +820,22 @@ export function NetworkGraph({ topics, matches, touchstones, onSelectBit }) {
       hoveredId = node;
       if (!pinnedId) {
         recomputeFocus();
-        renderer.refresh({ skipIndexation: true });
+      } else if (hoverLabelRef.current && graph.hasNode(node)) {
+        const ha = graph.getNodeAttributes(node);
+        hoverLabelRef.current.textContent =
+          `[HOVER] ${ha.tsName ? `[${ha.tsName}] ` : ""}${ha.label} · ${ha.source}`;
       }
+      renderer.refresh({ skipIndexation: true });
     });
 
     renderer.on("leaveNode", () => {
       hoveredId = null;
       if (!pinnedId) {
         recomputeFocus();
-        renderer.refresh({ skipIndexation: true });
+      } else {
+        recomputeFocus();
       }
+      renderer.refresh({ skipIndexation: true });
     });
 
     const syncPinnedState = () => {
@@ -967,7 +976,7 @@ export function NetworkGraph({ topics, matches, touchstones, onSelectBit }) {
         };
       })
       .filter(Boolean)
-      .filter((r) => r.confidence >= minConfidence);
+      .filter((r) => (pinnedFilter?.isFlow ? true : r.confidence >= minConfidence));
 
     if (pinnedFilter) {
       if (pinnedFilter.isFlow && pinnedFilter.bitIds) {
@@ -1028,6 +1037,16 @@ export function NetworkGraph({ topics, matches, touchstones, onSelectBit }) {
     if (tableSortCol !== col) return "";
     return tableSortDir === "asc" ? " ▲" : " ▼";
   };
+
+  const pinnedTouchstoneBits = useMemo(() => {
+    if (!pinnedFilter?.isFlow || !pinnedFilter.bitIds) return [];
+    const list = [];
+    for (const bid of pinnedFilter.bitIds) {
+      const b = topicMap.get(bid);
+      if (b) list.push(b);
+    }
+    return list;
+  }, [pinnedFilter, topicMap]);
 
   const relCounts = useMemo(() => {
     const counts = {};
@@ -1209,6 +1228,38 @@ export function NetworkGraph({ topics, matches, touchstones, onSelectBit }) {
               ))}
             </div>
           </div>
+
+          {pinnedTouchstoneBits.length > 0 && (
+            <div style={{ marginBottom: 10, padding: "8px 10px", background: "var(--bg-surface)", border: "1px solid var(--border-subtle)", borderRadius: "var(--radius-md)" }}>
+              <div style={{ fontSize: 10.5, fontWeight: 700, color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>
+                Touchstone siblings ({pinnedTouchstoneBits.length} bits — click any to inspect/edit)
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                {pinnedTouchstoneBits.map((b) => (
+                  <button
+                    key={b.id}
+                    onClick={() => onSelectBit && onSelectBit(b)}
+                    style={{
+                      padding: "4px 9px",
+                      fontSize: 11,
+                      background: "var(--bg-elevated)",
+                      color: "var(--text-primary)",
+                      border: "1px solid var(--border-strong)",
+                      borderRadius: 6,
+                      cursor: onSelectBit ? "pointer" : "default",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 6,
+                    }}
+                    title={`${b.title} (${b.sourceFile || "unknown"}) — click to open details`}
+                  >
+                    <span style={{ fontWeight: 600 }}>{b.title}</span>
+                    {b.sourceFile && <span style={{ fontSize: 10, color: "var(--text-muted)" }}>{b.sourceFile}</span>}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div style={{ maxHeight: 420, overflowY: "auto", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)", background: "var(--bg-surface)" }}>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>

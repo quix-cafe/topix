@@ -29,7 +29,7 @@ export async function parseTranscriptV2({
   sourceFile,
   text,
   model,
-  granularity = "standard",
+  granularity = "fine",
   signal,
 }) {
   if (!(await isV2EngineAvailable())) return null;

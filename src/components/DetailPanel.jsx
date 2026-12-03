@@ -141,7 +141,8 @@ export function DetailPanel({
                 if (tr) onGoToMix(tr, selectedTopic.id);
               }}
               style={{ padding: "4px 8px", background: "#4ecdc418", color: "#4ecdc4", border: "1px solid #4ecdc444", borderRadius: 6, fontWeight: 600, fontSize: 11, cursor: "pointer" }}
-            >Mix</button>
+              title="Open this bit highlighted inside the full transcript Mix view"
+            >Open in Mix</button>
           )}
           {onBaptize && selectedTopic.fullText?.trim() && (
             <button
@@ -150,8 +151,9 @@ export function DetailPanel({
                 try { await onBaptize(selectedTopic.id); } finally { setBaptizing(false); }
               }}
               disabled={baptizing}
+              title="Ask the LLM to match this bit against existing confirmed touchstones"
               style={{ padding: "4px 8px", background: baptizing ? "#33333380" : "#da77f218", color: baptizing ? "#888" : "#da77f2", border: `1px solid ${baptizing ? "#33333380" : "#da77f244"}`, borderRadius: 6, fontWeight: 600, fontSize: 11, cursor: baptizing ? "not-allowed" : "pointer" }}
-            >{baptizing ? "Baptizing..." : "Baptize"}</button>
+            >{baptizing ? "Matching..." : "Match Touchstones"}</button>
           )}
           {onCommuneBit && selectedTopic.fullText?.trim() && getMatchesForTopic(selectedTopic.id).length > 0 && (
             <button
@@ -160,8 +162,9 @@ export function DetailPanel({
                 try { await onCommuneBit(selectedTopic.id); } finally { setCommuning(false); }
               }}
               disabled={communing}
+              title="Re-verify all pairwise matches for this bit with the LLM to confirm or remove weak links"
               style={{ padding: "4px 8px", background: communing ? "#33333380" : "#339af018", color: communing ? "#888" : "#339af0", border: `1px solid ${communing ? "#33333380" : "#339af044"}`, borderRadius: 6, fontWeight: 600, fontSize: 11, cursor: communing ? "not-allowed" : "pointer" }}
-            >{communing ? "Communing..." : `Commune (${getMatchesForTopic(selectedTopic.id).length})`}</button>
+            >{communing ? "Verifying..." : `Verify Matches (${getMatchesForTopic(selectedTopic.id).length})`}</button>
           )}
           {onDeleteBit && (
             <button

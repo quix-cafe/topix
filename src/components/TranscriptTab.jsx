@@ -772,18 +772,20 @@ export function TranscriptTab({
                 <button
                   onClick={onAbsorbUnmatched}
                   className="btn-sm"
+                  title="Automatically assign unmatched bits into existing touchstones when they have a strong match score"
                   style={{ padding: "6px 12px", color: "var(--info)", borderColor: "var(--info-border)", background: "var(--info-soft)", fontWeight: 600 }}
                 >
-                  Absorb {unmatchedCount} Unmatched
+                  Auto-Assign {unmatchedCount} Unmatched
                 </button>
               )}
               {onRemoveOrphans && !processing && (
                 <button
                   onClick={onRemoveOrphans}
                   className="btn-sm btn-red"
+                  title="Delete orphan bits whose source transcript no longer exists in the vault"
                   style={{ padding: "6px 12px", fontWeight: 600 }}
                 >
-                  Remove Orphans
+                  Delete Orphan Bits
                 </button>
               )}
             </div>

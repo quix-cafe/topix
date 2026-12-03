@@ -217,21 +217,21 @@ export function TouchstonePanel({
       {/* Hunt / Rectify / Commune — single row */}
       <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap", alignItems: "center" }}>
         {onHunt && (
-          <button onClick={onHunt} disabled={processing} title="Scan all bits across transcripts for matching jokes and group them into touchstones" style={{
+          <button onClick={onHunt} disabled={processing} title="Scan all bits across transcripts using hybrid retrieval + LLM to find matching jokes and group touchstones" style={{
             padding: "6px 14px", background: processing ? "#33333a" : "#4ecdc4", color: processing ? "#888" : "#000",
             border: "none", borderRadius: 6, fontWeight: 700, fontSize: 12, cursor: processing ? "default" : "pointer",
           }}>
             {processing && huntProgress && huntProgress.current < huntProgress.total
-              ? `Hunting... ${huntProgress.current}/${huntProgress.total}`
-              : "Hunt"}
+              ? `Finding Matches... ${huntProgress.current}/${huntProgress.total}`
+              : "Find Matches"}
           </button>
         )}
         {onRectifyOverlaps && possible.length > 0 && (
-          <button onClick={onRectifyOverlaps} disabled={processing} title="Resolve overlapping touchstones — merge groups that share bits, keeping the strongest matches" style={{
+          <button onClick={onRectifyOverlaps} disabled={processing} title="Resolve overlapping candidate touchstones — merge groups that share bits, keeping the strongest matches" style={{
             padding: "6px 12px", background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#ffa94d",
             border: "1px solid #ffa94d40", borderRadius: 6, fontWeight: 600, fontSize: 11, cursor: processing ? "default" : "pointer",
           }}>
-            Rectify
+            Merge Overlaps
           </button>
         )}
         {onRecalcScores && (
@@ -244,52 +244,52 @@ export function TouchstonePanel({
           </button>
         )}
         {onMassPrune && (confirmed.length + possible.length + rejected.length) > 0 && (
-          <button onClick={onMassPrune} disabled={processing} title="LLM-verify every instance in every touchstone — remove bits that don't actually match the group's joke" style={{
+          <button onClick={onMassPrune} disabled={processing} title="LLM-verify every bit in every touchstone and remove bits that don't actually match the joke" style={{
             padding: "6px 12px", background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#ff6b6b",
             border: "1px solid #ff6b6b40", borderRadius: 6, fontWeight: 600, fontSize: 11, cursor: processing ? "default" : "pointer",
           }}>
-            Prune All
+            Prune Bad Fits
           </button>
         )}
         {onMassTouchstoneCommunion && (confirmed.length + possible.length + rejected.length) > 0 && (
-          <button onClick={onMassTouchstoneCommunion} disabled={processing} title="LLM-score every instance against its touchstone's criteria — classify each as sainted, blessed, purgatory, or damned" style={{
+          <button onClick={onMassTouchstoneCommunion} disabled={processing} title="LLM-score every bit against its touchstone's premise — grade each as Sainted, Blessed, Purgatory, or Damned" style={{
             padding: "6px 12px", background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#c4b5fd",
             border: "1px solid #c4b5fd40", borderRadius: 6, fontWeight: 600, fontSize: 11, cursor: processing ? "default" : "pointer",
           }}>
-            {processing ? "Communing..." : `Commune (${confirmed.length + possible.length + rejected.length})`}
+            {processing ? "Scoring Fits..." : `Score All Fits (${confirmed.length + possible.length + rejected.length})`}
           </button>
         )}
         {onAutoRelateAll && (confirmed.length + possible.length) >= 2 && (
           <button onClick={() => {
             const changed = onAutoRelateAll();
             if (!changed) alert("No new flow relations found (need 3+ adjacent appearances across setlists).");
-          }} disabled={processing} title="Link touchstones that frequently appear adjacent in setlists — finds flow neighbors automatically" style={{
+          }} disabled={processing} title="Automatically link touchstones that frequently appear back-to-back in your setlists" style={{
             padding: "6px 12px", background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#e599f7",
             border: "1px solid #e599f740", borderRadius: 6, fontWeight: 600, fontSize: 11, cursor: processing ? "default" : "pointer",
           }}>
-            Auto-Relate
+            Link Set Neighbors
           </button>
         )}
         {onRejectCoreless && (confirmed.length + possible.length) > 0 && (
           <button onClick={() => {
             const count = onRejectCoreless();
             if (!count) alert("All touchstones have core or sainted bits.");
-          }} disabled={processing} title="Reject all touchstones that have no core or sainted bits — these lack a verified anchor and may be unreliable" style={{
+          }} disabled={processing} title="Reject touchstones that have no starred core or sainted anchor bits (unverified groups that may drift)" style={{
             padding: "6px 12px", background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#ff6b6b",
             border: "1px solid #ff6b6b40", borderRadius: 6, fontWeight: 600, fontSize: 11, cursor: processing ? "default" : "pointer",
           }}>
-            Reject Coreless
+            Reject Unanchored
           </button>
         )}
         {onAbsorbUnmatched && (
           <button onClick={() => {
             const count = onAbsorbUnmatched();
-            if (!count) alert("No unmatched bits to absorb — all strong matches already in touchstones.");
-          }} disabled={processing} title="Absorb orphan bits into touchstones they strongly match (85%+ single match, or 90%+ to 2+ members of same touchstone)" style={{
+            if (!count) alert("No unmatched bits to assign — all strong matches are already in touchstones.");
+          }} disabled={processing} title="Automatically assign unassigned bits into touchstones they strongly match (85%+ single match, or 90%+ to 2+ members)" style={{
             padding: "6px 12px", background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#63e6be",
             border: "1px solid #63e6be40", borderRadius: 6, fontWeight: 600, fontSize: 11, cursor: processing ? "default" : "pointer",
           }}>
-            Absorb
+            Auto-Assign Matches
           </button>
         )}
         {onGenerateAllTags && (confirmed.length + possible.length) > 0 && (

@@ -315,21 +315,23 @@ function TouchstoneDetail({ touchstone, bits, allTouchstones, onSelectBit, onBac
           {/* — LLM ops — */}
           {onPruneTouchstone && touchstone.bitIds.length > 2 && (
             <button onClick={() => onPruneTouchstone(touchstone.id)} disabled={processing}
+              title="Ask the LLM to audit all bits in this touchstone and remove any that don't actually match this joke"
               style={{ background: processing ? "none" : "#ff6b6b11", border: "1px solid #ff6b6b33", color: processing ? "#555" : "#ff6b6b", borderRadius: 4, padding: "4px 10px", fontSize: 11, cursor: processing ? "default" : "pointer", fontWeight: 600 }}>
-              Prune
+              Prune Bad Fits
             </button>
           )}
           {onCommuneTouchstone && (
             <button onClick={() => onCommuneTouchstone(touchstone.id)} disabled={processing}
+              title="LLM-grade every bit in this touchstone (Sainted / Blessed / Purgatory / Damned) against the core premise"
               style={{ background: processing ? "none" : "#c4b5fd11", border: "1px solid #c4b5fd33", color: processing ? "#555" : "#c4b5fd", borderRadius: 4, padding: "4px 10px", fontSize: 11, cursor: processing ? "default" : "pointer", fontWeight: 600 }}>
-              Commune
+              Score Bit Fits
             </button>
           )}
           {onSynthesizeTouchstone && (
             <button onClick={() => onSynthesizeTouchstone(touchstone.id)} disabled={processing || touchstone.manualIdealText}
-              title={touchstone.manualIdealText ? "Ideal text is manually edited — unlock it first" : ""}
+              title={touchstone.manualIdealText ? "Ideal text is manually edited — unlock it first" : "Synthesize all performances of this touchstone into one polished 'ideal' version of the joke"}
               style={{ background: processing || touchstone.manualIdealText ? "none" : "#74c0fc11", border: "1px solid #74c0fc33", color: processing || touchstone.manualIdealText ? "#555" : "#74c0fc", borderRadius: 4, padding: "4px 10px", fontSize: 11, cursor: processing || touchstone.manualIdealText ? "default" : "pointer", fontWeight: 600 }}>
-              {touchstone.manualIdealText ? "Synthesize (locked)" : touchstone.idealText ? "Re-synthesize" : "Synthesize"}
+              {touchstone.manualIdealText ? "Synthesize (locked)" : touchstone.idealText ? "Re-synthesize Ideal" : "Synthesize Ideal"}
             </button>
           )}
 

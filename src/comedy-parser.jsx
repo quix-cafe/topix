@@ -347,6 +347,7 @@ export default function ComedyParser() {
   const [playInitFile, setPlayInitFile] = useState(null);
   const [nowPlaying, setNowPlaying] = useState(null);
   const [audioIsPlaying, setAudioIsPlaying] = useState(false);
+  const [audioCurrentTime, setAudioCurrentTime] = useState(0);
   const [validationFilter, setValidationFilter] = useState("all");
   const [validationBatchFixing, setValidationBatchFixing] = useState(null);
   const [validationBatchProgress, setValidationBatchProgress] = useState(null);
@@ -799,6 +800,8 @@ export default function ComedyParser() {
             onConsumePlayInit={() => setPlayInitFile(null)}
             onNowPlaying={setNowPlaying}
             nowPlaying={nowPlaying}
+            audioIsPlaying={audioIsPlaying}
+            audioCurrentTime={audioCurrentTime}
             vaultReady={vaultReady}
           />
         )}
@@ -1186,26 +1189,32 @@ export default function ComedyParser() {
         topics={topics}
         onConfirm={tsHandlers.onConfirmTouchstone}
         onReject={tsHandlers.onRemoveTouchstone}
+        onRename={tsHandlers.onRenameTouchstone}
+        onRemoveBit={tsHandlers.onRemoveInstance}
+        onToggleCoreBit={tsHandlers.onToggleCoreBit}
         onRetrainCalibrator={handleRetrainCalibrator}
       />
       {nowPlaying && (activeTab === "play" || audioIsPlaying) && (
-        <div className="mini-player">
+        <div className={`mini-player ${activeTab === "play" ? "docked" : ""}`}>
           <div className="mini-player-header">
             <span className="mini-player-title">{nowPlaying.title}</span>
             <button
               onClick={() => { if (miniPlayerRef.current) miniPlayerRef.current.currentTime = Math.max(0, miniPlayerRef.current.currentTime - 10); }}
               className="skip-btn"
+              title="Rewind 10 seconds"
             >-10s</button>
             <button
               onClick={() => { if (miniPlayerRef.current) miniPlayerRef.current.currentTime = Math.min(miniPlayerRef.current.duration || 0, miniPlayerRef.current.currentTime + 10); }}
               className="skip-btn"
+              title="Forward 10 seconds"
             >+10s</button>
             {activeTab !== "play" && (
               <span onClick={() => setActiveTab("play")} className="mini-player-link">open</span>
             )}
             <span
-              onClick={() => { if (miniPlayerRef.current) miniPlayerRef.current.pause(); setNowPlaying(null); setAudioIsPlaying(false); }}
+              onClick={() => { if (miniPlayerRef.current) miniPlayerRef.current.pause(); setNowPlaying(null); setAudioIsPlaying(false); setAudioCurrentTime(0); }}
               className="mini-player-close"
+              title="Close audio player"
             >
               x
             </span>
@@ -1216,7 +1225,8 @@ export default function ComedyParser() {
             src={nowPlaying.url}
             onPlay={() => setAudioIsPlaying(true)}
             onPause={() => setAudioIsPlaying(false)}
-            onEnded={() => { setAudioIsPlaying(false); setNowPlaying(null); }}
+            onTimeUpdate={(e) => setAudioCurrentTime(e.currentTarget.currentTime || 0)}
+            onEnded={() => { setAudioIsPlaying(false); setAudioCurrentTime(0); setNowPlaying(null); }}
           />
         </div>
       )}

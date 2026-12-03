@@ -49,7 +49,7 @@ class V2ParseRequest(BaseModel):
     sourceFile: str
     text: str
     model: str | None = None
-    granularity: str = "standard"
+    granularity: str = "fine"
 
 
 @router.post("/parse")

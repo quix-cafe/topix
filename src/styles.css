@@ -881,6 +881,26 @@ body {
   max-width: calc(100vw - 40px);
   box-shadow: var(--shadow-lg);
 }
+.mini-player.docked {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  max-width: none;
+  border-radius: 0;
+  border-left: none;
+  border-right: none;
+  border-bottom: none;
+  padding: 8px 20px 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  height: 78px;
+  box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.28);
+}
+.mini-player.docked .mini-player-header {
+  margin-bottom: 4px;
+}
 .mini-player-header {
   display: flex;
   align-items: center;
@@ -1120,11 +1140,14 @@ body {
 
 .play-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 460px;
+  grid-template-columns: minmax(0, 1fr) 480px;
   gap: 0;
   margin: -16px -24px 0;
   height: calc(100vh - 104px);
   background: var(--bg-app);
+}
+.play-layout.has-docked-player {
+  height: calc(100vh - 182px);
 }
 
 .play-list-pane {

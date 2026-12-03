@@ -46,6 +46,8 @@ export function PlayTab({
   onConsumePlayInit,
   onNowPlaying,
   nowPlaying,
+  audioIsPlaying,
+  audioCurrentTime,
   vaultReady,
   onSyncJournals,
   onRetranscribeReset,
@@ -91,7 +93,63 @@ export function PlayTab({
   const [timelineNonce, setTimelineNonce] = useState(0);
   const [expandedBitId, setExpandedBitId] = useState(null);
   const [activeBitId, setActiveBitId] = useState(null);
+  const [autoScroll, setAutoScroll] = useState(true);
   const transcriptBoxRef = useRef(null);
+  const bitsBoxRef = useRef(null);
+  const lastScrolledLineRef = useRef(null);
+
+  // Track which line & bit are currently playing in the docked audio player
+  const isThisRecordingPlaying = Boolean(
+    nowPlaying && selectedHash && nowPlaying.hash === selectedHash
+  );
+
+  const playingLineIdx = useMemo(() => {
+    if (!isThisRecordingPlaying || !timelineData?.lines?.length) return null;
+    const t = audioCurrentTime || 0;
+    let best = null;
+    for (const l of timelineData.lines) {
+      if (t >= (l.startSec || 0) && t <= (l.endSec || l.startSec || 0) + 0.5) {
+        return l.idx;
+      }
+      if ((l.startSec || 0) <= t) best = l.idx;
+    }
+    return best;
+  }, [isThisRecordingPlaying, timelineData, audioCurrentTime]);
+
+  const playingBitId = useMemo(() => {
+    if (!isThisRecordingPlaying || !timelineData?.bits?.length) return null;
+    const t = audioCurrentTime || 0;
+    for (const b of timelineData.bits) {
+      if (t >= (b.startSec || 0) && t <= (b.endSec || b.startSec || 0) + 0.5) {
+        return b.id;
+      }
+    }
+    if (playingLineIdx != null) {
+      const l = timelineData.lines?.find((x) => x.idx === playingLineIdx);
+      if (l?.bitId) return l.bitId;
+    }
+    return null;
+  }, [isThisRecordingPlaying, timelineData, audioCurrentTime, playingLineIdx]);
+
+  // Auto-scroll transcript to currently playing line
+  useEffect(() => {
+    if (!autoScroll || !audioIsPlaying || playingLineIdx == null) return;
+    if (lastScrolledLineRef.current === playingLineIdx) return;
+    lastScrolledLineRef.current = playingLineIdx;
+    const el = transcriptBoxRef.current?.querySelector(`[data-line-idx="${playingLineIdx}"]`);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [autoScroll, audioIsPlaying, playingLineIdx]);
+
+  // Auto-scroll top bits box to currently playing bit
+  useEffect(() => {
+    if (!autoScroll || !audioIsPlaying || !playingBitId) return;
+    const el = bitsBoxRef.current?.querySelector(`[data-top-bit="${CSS.escape(playingBitId)}"]`);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }, [autoScroll, audioIsPlaying, playingBitId]);
 
   const seekAudioTo = useCallback((sec) => {
     const audio = document.querySelector(".mini-player audio");
@@ -729,7 +787,7 @@ export function PlayTab({
   }
 
   return (
-    <div className="play-layout">
+    <div className={`play-layout ${nowPlaying ? "has-docked-player" : ""}`}>
       {/* Left panel — file list */}
       <div className="play-list-pane">
         <div className="play-toolbar">
@@ -1075,6 +1133,19 @@ export function PlayTab({
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                     <button
+                      onClick={() => setAutoScroll((v) => !v)}
+                      className="btn-sm"
+                      style={{
+                        padding: "2px 7px",
+                        fontSize: 10,
+                        color: autoScroll ? "var(--teal)" : "var(--text-muted)",
+                        borderColor: autoScroll ? "var(--teal)" : "var(--border-subtle)",
+                      }}
+                      title="Automatically scroll transcript and highlight the active bit while audio plays"
+                    >
+                      {autoScroll ? "Auto-scroll ON" : "Auto-scroll OFF"}
+                    </button>
+                    <button
                       onClick={() => startTranscribe(selectedDetail.audio_filename)}
                       disabled={transcribeRunning}
                       className="btn-sm"
@@ -1143,18 +1214,20 @@ export function PlayTab({
                 )}
                 {/* Per-bit stage timing & laugh breakdown — chronological & expandable */}
                 {timelineData?.bits?.length > 0 && (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 4, maxHeight: 220, overflowY: "auto", paddingTop: 4, borderTop: "1px solid var(--border-subtle)" }}>
+                  <div ref={bitsBoxRef} style={{ display: "flex", flexDirection: "column", gap: 4, maxHeight: 220, overflowY: "auto", paddingTop: 4, borderTop: "1px solid var(--border-subtle)" }}>
                     {timelineData.bits.map((b, idx) => {
                       const fullBit = topics.find((t) => t.id === b.id);
                       const isExpanded = expandedBitId === b.id;
-                      const isActive = activeBitId === b.id;
+                      const isPlayingHere = playingBitId === b.id;
+                      const isActive = isPlayingHere || activeBitId === b.id;
                       return (
                         <div
                           key={b.id}
+                          data-top-bit={b.id}
                           style={{
                             borderRadius: 6,
-                            background: isActive ? "var(--bg-elevated)" : "var(--bg-surface)",
-                            border: `1px solid ${isActive ? "var(--accent)" : "var(--border-subtle)"}`,
+                            background: isPlayingHere ? "var(--teal-soft)" : isActive ? "var(--bg-elevated)" : "var(--bg-surface)",
+                            border: `1px solid ${isPlayingHere ? "var(--teal)" : isActive ? "var(--accent)" : "var(--border-subtle)"}`,
                             overflow: "hidden",
                           }}
                         >
@@ -1174,7 +1247,9 @@ export function PlayTab({
                               style={{ display: "flex", alignItems: "center", gap: 7, flex: 1, minWidth: 0, cursor: "pointer" }}
                               title={`Scroll transcript & jump audio to ${fmtTime(b.startSec)}`}
                             >
-                              <span className="mono" style={{ fontSize: 10, color: "var(--text-muted)", width: 16, textAlign: "right", flexShrink: 0 }}>{idx + 1}.</span>
+                              <span className="mono" style={{ fontSize: 10, color: isPlayingHere ? "var(--teal)" : "var(--text-muted)", width: 16, textAlign: "right", flexShrink: 0, fontWeight: isPlayingHere ? 700 : 400 }}>
+                                {isPlayingHere ? "▶" : `${idx + 1}.`}
+                              </span>
                               <span className="mono" style={{ fontSize: 10.5, color: "var(--teal)", flexShrink: 0 }}>{fmtTime(b.startSec)}</span>
                               <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: 600, color: "var(--text-primary)" }}>{b.title}</span>
                               <span className="mono" style={{ fontSize: 10, color: "var(--text-muted)", flexShrink: 0 }}>{Math.round(b.durationSec)}s</span>
@@ -1225,10 +1300,11 @@ export function PlayTab({
                     const showBitHeader = line.bitId && line.bitId !== prevBitId;
                     prevBitId = line.bitId;
                     const bitMeta = line.bitId ? bitById.get(line.bitId) : null;
-                    const isBitActive = line.bitId && line.bitId === activeBitId;
+                    const isLinePlaying = playingLineIdx === line.idx;
+                    const isBitActive = line.bitId && (line.bitId === playingBitId || line.bitId === activeBitId);
                     const laughPct = Math.min(100, Math.round((line.laughIntensity || 0) * 180));
                     return (
-                      <div key={line.idx} data-line-sec={line.startSec}>
+                      <div key={line.idx} data-line-idx={line.idx} data-line-sec={line.startSec}>
                         {showBitHeader && bitMeta && (
                           <div
                             data-bit-anchor={bitMeta.id}
@@ -1265,10 +1341,11 @@ export function PlayTab({
                             display: "flex",
                             alignItems: "baseline",
                             gap: 8,
-                            padding: "2px 6px",
+                            padding: "3px 6px",
                             borderRadius: 4,
                             cursor: "pointer",
-                            background: line.laughHit ? "var(--success-soft)" : isBitActive ? "var(--bg-elevated)" : "transparent",
+                            borderLeft: isLinePlaying ? "3px solid var(--teal)" : "3px solid transparent",
+                            background: isLinePlaying ? "var(--teal-soft)" : line.laughHit ? "var(--success-soft)" : isBitActive ? "var(--bg-elevated)" : "transparent",
                           }}
                           title={`Jump to ${fmtTime(line.startSec)}${line.laughHit ? ` · laugh intensity ${Math.round(line.laughIntensity * 100)}%` : ""}`}
                         >

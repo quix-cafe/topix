@@ -39,8 +39,8 @@ class Utterance:
 
 def split_into_utterances(
     text: str,
-    min_utterance_chars: int = 90,
-    max_utterance_chars: int = 240,
+    min_utterance_chars: int = 65,
+    max_utterance_chars: int = 190,
 ) -> list[Utterance]:
     """
     Deterministically split a transcript into clean ~90-240 char utterances with
@@ -116,7 +116,7 @@ def format_numbered_utterances(utterances: list[Utterance]) -> str:
 class IndexedBit(BaseModel):
     start_idx: int = Field(..., ge=0, description="First utterance index belonging to this bit (inclusive)")
     end_idx: int = Field(..., ge=0, description="Last utterance index belonging to this bit (inclusive)")
-    title: str = Field(..., description="Memorable 2-6 word name for this bit")
+    title: str = Field(..., description="Short 2-5 word name for ONE single joke/premise (never combine two jokes with '&' or 'and')")
     summary: str = Field(..., description="1-2 sentence premise/punchline summary based ONLY on the text")
     tags: list[str] = Field(default_factory=list, description="5-12 categorical + thematic lowercase hyphenated tags")
     keywords: list[str] = Field(default_factory=list, description="6-12 concrete words/entities explicitly in the bit")
@@ -128,35 +128,37 @@ class ParsedTranscriptResponse(BaseModel):
 
 GRANULARITY_GUIDANCE = {
     "fine": (
-        'A "bit" is a tight individual joke, riff, or distinct beat (typically 10–18 bits per 10-minute set, '
-        "usually 2–7 utterances per bit). Split whenever Kai moves to a new sub-premise, callback, or punchline arc."
+        'A "bit" is ONE single atomic joke, riff, crowd-work beat, or distinct premise (typically 12–24 bits per 10-minute set, '
+        "usually 1–6 utterances per bit). ALWAYS split into a new bit the moment Kai shifts to a new subject, premise, target, "
+        "callback, or quick crowd-work exchange — even if a joke is only 1–2 sentences long."
     ),
     "standard": (
-        'A "bit" is one comedic premise/joke: setup, punchline, and immediate follow-up tags on that SAME premise '
-        "(typically 6–14 bits per 10-minute set, usually 3–10 utterances per bit). Start a new bit whenever Kai pivots "
-        "to a new angle, sub-premise, riff, or crowd-work interaction — do NOT lump an entire set into 1–2 giant bits."
+        'A "bit" is ONE single comedic premise/joke: setup, punchline, and immediate follow-up tags on that EXACT SAME premise '
+        "(typically 10–18 bits per 10-minute set, usually 2–7 utterances per bit). Start a new bit whenever Kai pivots "
+        "to a new topic, angle, riff, or crowd-work interaction."
     ),
     "broad": (
         'A "bit" is a full comedic chunk or extended story covering one broad premise and all follow-up riffs/tags '
-        "(typically 3–7 chunks per 10-minute set). Only split when Kai leaves a topic completely."
+        "(typically 4–8 chunks per 10-minute set). Only split when Kai leaves a topic completely."
     ),
 }
 
 
-def build_parse_system_prompt(granularity: str = "standard") -> str:
-    rule_3 = GRANULARITY_GUIDANCE.get(granularity, GRANULARITY_GUIDANCE["standard"])
+def build_parse_system_prompt(granularity: str = "fine") -> str:
+    rule_3 = GRANULARITY_GUIDANCE.get(granularity, GRANULARITY_GUIDANCE["fine"])
     return f"""You are a stand-up comedy transcript analyst for comedian Kai (she/her).
 You receive a stand-up comedy transcript split into numbered utterances [0]..[N].
 
-TASK: Partition the ENTIRE transcript into discrete comedic bits by returning utterance index ranges [start_idx, end_idx] (inclusive) plus metadata.
+TASK: Partition the ENTIRE transcript into discrete, atomic comedic bits by returning utterance index ranges [start_idx, end_idx] (inclusive) plus metadata.
 
 CRITICAL RULES:
 1. Do NOT rewrite or output the transcript text — ONLY return utterance index ranges (start_idx, end_idx).
 2. Cover the ENTIRE transcript from [0] to [N] in order with NO overlaps and NO gaps (next start_idx == previous end_idx + 1).
 3. {rule_3}
-4. Summary must describe ONLY what is actually said — do not invent backstory or explain why it's funny.
-5. Tags: 5-12 lowercase hyphenated tags mixing style (observational, storytelling, crowd-work, self-deprecating, act-out, riff, dark-humor, absurd) and themes (dating, transness, disability, family, work, sex-work, gender, health, etc.).
-6. Keywords: 6-12 specific concrete nouns/phrases explicitly present in those utterances."""
+4. NEVER lump two separate jokes or topics into one bit. If you are tempted to write a title with "&" or "and" joining two subjects (e.g. "Dating & Rent", "Crowdwork & Dog"), STOP and split them into two separate bits! Each bit must have ONE clear premise.
+5. Summary must describe ONLY what is actually said — do not invent backstory or explain why it's funny.
+6. Tags: 5-12 lowercase hyphenated tags mixing style (observational, storytelling, crowd-work, self-deprecating, act-out, riff, dark-humor, absurd) and themes (dating, transness, disability, family, work, sex-work, gender, health, etc.).
+7. Keywords: 6-12 specific concrete nouns/phrases explicitly present in those utterances."""
 
 
 def normalize_bit_ranges(

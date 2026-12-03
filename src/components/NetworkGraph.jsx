@@ -220,12 +220,13 @@ export function NetworkGraph({ topics, matches, touchstones }) {
 
       const sim = d3
         .forceSimulation(flowNodes)
-        .force("link", d3.forceLink(flowLinks).id((d) => d.id).distance((l) => Math.max(45, 110 - l.weight * 12)).strength((l) => Math.min(0.8, 0.15 + l.weight * 0.12)))
-        .force("charge", d3.forceManyBody().strength(-160).distanceMax(340))
-        .force("center", d3.forceCenter(0, 0))
-        .force("collide", d3.forceCollide().radius((d) => d.size + 12))
+        .force("link", d3.forceLink(flowLinks).id((d) => d.id).distance((l) => Math.max(45, 100 - l.weight * 10)).strength((l) => Math.min(0.8, 0.18 + l.weight * 0.12)))
+        .force("charge", d3.forceManyBody().strength(-110).distanceMax(260))
+        .force("x", d3.forceX(0).strength(0.09))
+        .force("y", d3.forceY(0).strength(0.09))
+        .force("collide", d3.forceCollide().radius((d) => d.size + 10))
         .stop();
-      for (let i = 0; i < 80; i++) sim.tick();
+      for (let i = 0; i < 85; i++) sim.tick();
 
       for (const n of flowNodes) {
         graph.addNode(n.id, {
@@ -503,6 +504,16 @@ export function NetworkGraph({ topics, matches, touchstones }) {
         if (otherAttrs.tsId) activeTsIds.add(otherAttrs.tsId);
       });
 
+      // On Organic Web / Islands, if the focused bit belongs to a touchstone, also include
+      // weak external neighbors of its sibling touchstone bits so large boundaries make visual sense
+      if (!isFlowMode && attrs.tsId) {
+        graph.forEachNode((nid, nAttrs) => {
+          if (nAttrs.tsId === attrs.tsId) {
+            graph.forEachNeighbor(nid, (nb) => activeNeighbors.add(nb));
+          }
+        });
+      }
+
       if (hoverLabelRef.current) {
         const pinTag = pinnedId ? "[PINNED — click stage or Esc to clear] " : "";
         hoverLabelRef.current.textContent =
@@ -526,50 +537,75 @@ export function NetworkGraph({ topics, matches, touchstones }) {
         }
         const isNeighbor = activeNeighbors?.has(node);
         const isStrong = strongNeighbors?.has(node);
-        const isSameTs = !isFlowMode && data.tsId && graph.getNodeAttributes(activeId).tsId === data.tsId;
+        const primaryTs = !isFlowMode ? graph.getNodeAttributes(activeId).tsId : null;
+        const isSameTs = Boolean(primaryTs && data.tsId === primaryTs);
 
         if (isFlowMode) {
-          // In Setlist Flow, force-show titles of ALL connected touchstones (strong ones brightest)
           if (isNeighbor) {
             return {
               ...data,
               zIndex: isStrong ? 3 : 2,
               forceLabel: true,
               size: isStrong ? data.size * 1.15 : data.size,
+              color: isStrong ? data.color : "rgba(148,163,184,0.68)",
             };
           }
-          return { ...data, color: mutedEdge, label: "", zIndex: 0 };
+          return { ...data, color: "rgba(100,116,139,0.18)", label: "", zIndex: 0 };
         }
 
-        // Bit-level views: strong neighbors & same-touchstone bits bright; weak/distant neighbors half-visible
-        if (isStrong || isSameTs) {
-          return { ...data, zIndex: 2, forceLabel: isStrong };
+        // Bit-level views: ALL sibling bits in the focused touchstone light up brightly!
+        if (isSameTs) {
+          return { ...data, zIndex: 3, highlighted: true, forceLabel: isStrong || data.degree >= 3 };
+        }
+        if (isStrong) {
+          return { ...data, zIndex: 2, forceLabel: true };
         }
         if (isNeighbor) {
-          return { ...data, zIndex: 1, color: "rgba(148,163,184,0.52)", label: data.label };
+          return { ...data, zIndex: 1, color: "rgba(148,163,184,0.48)", label: data.label };
         }
-        return { ...data, color: mutedEdge, label: "", zIndex: 0 };
+        return { ...data, color: "rgba(100,116,139,0.16)", label: "", zIndex: 0 };
       },
       edgeReducer: (edge, data) => {
         if (!activeId) return data;
-        if (graph.hasExtremity(edge, activeId)) {
+        const [u, v] = graph.extremities(edge);
+        const touchesActive = u === activeId || v === activeId;
+
+        if (isFlowMode) {
+          if (touchesActive) {
+            const w = data.weight || 1;
+            if (w >= 3) {
+              return { ...data, color: accentColor, size: Math.min(4.8, 2.2 + w * 0.5), zIndex: 3 };
+            }
+            if (w === 2) {
+              return { ...data, color: tealColor, size: 2.0, zIndex: 2 };
+            }
+            return { ...data, color: "rgba(148,163,184,0.48)", size: 1.1, zIndex: 1 };
+          }
+          // Fade out all unrelated connections in Setlist Flow
+          return { ...data, color: "rgba(100,116,139,0.06)", size: 0.4, zIndex: 0 };
+        }
+
+        const primaryTs = graph.getNodeAttributes(activeId).tsId;
+        const uTs = graph.getNodeAttributes(u).tsId;
+        const vTs = graph.getNodeAttributes(v).tsId;
+        const bothInPrimaryTs = Boolean(primaryTs && uTs === primaryTs && vTs === primaryTs);
+        const touchesPrimaryTs = Boolean(primaryTs && (uTs === primaryTs || vTs === primaryTs));
+
+        if (touchesActive || bothInPrimaryTs) {
           const conf = data.confidence ?? 0.8;
-          const isStrong = isFlowMode ? (data.weight || 1) >= 2 : conf >= 0.85;
-          if (isStrong) {
+          if (conf >= 0.85 || bothInPrimaryTs) {
             return {
               ...data,
-              color: isFlowMode ? accentColor : tealColor,
-              size: Math.max(2.0, (data.size || 1) * 1.8),
+              color: bothInPrimaryTs ? data.color : tealColor,
+              size: Math.max(1.8, (data.size || 1) * 1.65),
               zIndex: 3,
             };
           }
-          // Weak / distant connection: half-visible
-          return {
-            ...data,
-            color: "rgba(148, 163, 184, 0.42)",
-            size: Math.max(0.8, (data.size || 1) * 0.85),
-            zIndex: 1,
-          };
+          return { ...data, color: "rgba(148,163,184,0.42)", size: 0.9, zIndex: 1 };
+        }
+        if (touchesPrimaryTs) {
+          // Weak external connections from sibling bits in the focused touchstone: half-visible
+          return { ...data, color: "rgba(148,163,184,0.28)", size: 0.75, zIndex: 1 };
         }
         return { ...data, hidden: true };
       },
@@ -602,7 +638,15 @@ export function NetworkGraph({ topics, matches, touchstones }) {
       ctx.textAlign = "center";
 
       const primaryActiveTs = activeId && graph.hasNode(activeId) ? graph.getNodeAttributes(activeId).tsId : null;
+      // Progressive zoom-based label threshold for Touchstone Islands (largest touchstones first when zoomed out)
+      const minMembersForLabel =
+        camRatio >= 1.15 ? 14 :
+        camRatio >= 0.85 ? 9 :
+        camRatio >= 0.58 ? 5 :
+        camRatio >= 0.38 ? 3 : 2;
+      const placedLabelBoxes = [];
 
+      // hullGroups is already sorted largest-confirmed-first so big touchstones get label priority
       for (const grp of hullGroups) {
         const isPrimaryFocus = primaryActiveTs && grp.id === primaryActiveTs;
         const isLinkedFocus = activeTsIds && activeTsIds.has(grp.id);
@@ -624,7 +668,7 @@ export function NetworkGraph({ topics, matches, touchstones }) {
         drawRoundedHull(ctx, pts, pad);
         ctx.fillStyle = grp.color;
         ctx.globalAlpha = activeId
-          ? (isPrimaryFocus ? 0.22 : isLinkedFocus ? 0.14 : 0.03)
+          ? (isPrimaryFocus ? 0.20 : isLinkedFocus ? 0.13 : 0.03)
           : (grp.confirmed ? 0.11 : 0.06);
         ctx.fill();
 
@@ -638,10 +682,26 @@ export function NetworkGraph({ topics, matches, touchstones }) {
         ctx.stroke();
         ctx.setLineDash([]);
 
-        if (isPrimaryFocus || isLinkedFocus || (showAll && ((camRatio < 0.9 && grp.confirmed) || camRatio < 0.55))) {
-          ctx.globalAlpha = isPrimaryFocus ? 1 : isLinkedFocus ? 0.95 : 0.88;
-          ctx.fillStyle = grp.color;
-          ctx.fillText(grp.name.slice(0, 34), sumX / pts.length, minY - pad - 5);
+        const wantsLabel =
+          isPrimaryFocus ||
+          isLinkedFocus ||
+          (showAll && grp.members.length >= minMembersForLabel);
+
+        if (wantsLabel) {
+          const label = grp.name.slice(0, 32);
+          const cx = sumX / pts.length;
+          const ly = minY - pad - 5;
+          const halfW = (ctx.measureText(label).width / 2) + 6;
+          const box = { x1: cx - halfW, x2: cx + halfW, y1: ly - 13, y2: ly + 3 };
+          const collides = !isPrimaryFocus && placedLabelBoxes.some(
+            (b) => !(box.x2 < b.x1 || box.x1 > b.x2 || box.y2 < b.y1 || box.y1 > b.y2)
+          );
+          if (!collides) {
+            placedLabelBoxes.push(box);
+            ctx.globalAlpha = isPrimaryFocus ? 1 : isLinkedFocus ? 0.95 : 0.90;
+            ctx.fillStyle = grp.color;
+            ctx.fillText(label, cx, ly);
+          }
         }
       }
       ctx.globalAlpha = 1;

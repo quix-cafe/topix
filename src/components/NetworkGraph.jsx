@@ -135,17 +135,21 @@ export function NetworkGraph({ topics, matches, touchstones }) {
     const unassignedColor = styles.getPropertyValue("--text-muted").trim() || "#64748b";
 
     // Map each bit -> primary touchstone (confirmed takes priority over possible)
+    // Arrange touchstone islands on a Fibonacci phyllotaxis spiral for even, non-overlapping spacing
     const bitToTs = new Map();
     const tsCenterMap = new Map();
     const sortedTs = [...activeTouchstones].sort((a, b) =>
-      (a.category === "confirmed" ? 0 : 1) - (b.category === "confirmed" ? 0 : 1)
+      (a.category === "confirmed" ? 0 : 1) - (b.category === "confirmed" ? 0 : 1) ||
+      (b.bitIds?.length || 0) - (a.bitIds?.length || 0)
     );
+    const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
+    const SPIRAL_SPACING = 88;
     sortedTs.forEach((ts, idx) => {
-      const ang = (idx / Math.max(1, sortedTs.length)) * Math.PI * 2;
-      const ring = 220 + (idx % 5) * 95;
+      const r = SPIRAL_SPACING * Math.sqrt(idx + 1);
+      const ang = idx * GOLDEN_ANGLE;
       tsCenterMap.set(ts.id, {
-        x: Math.cos(ang) * ring,
-        y: Math.sin(ang) * ring,
+        x: Math.cos(ang) * r,
+        y: Math.sin(ang) * r,
         color: hashColor(ts.id),
         ts,
       });
@@ -153,6 +157,7 @@ export function NetworkGraph({ topics, matches, touchstones }) {
         if (!bitToTs.has(bid)) bitToTs.set(bid, ts);
       }
     });
+    const outerHaloR = SPIRAL_SPACING * Math.sqrt(sortedTs.length + 4) + 110;
 
     // Precompute node degree in O(M)
     const degreeMap = new Map();
@@ -167,14 +172,25 @@ export function NetworkGraph({ topics, matches, touchstones }) {
       ? topics
       : topics.filter((t) => (degreeMap.get(t.id) || 0) > 0 || bitToTs.has(t.id));
 
+    const tsLocalCounter = new Map();
     const simNodes = filteredTopics.map((t, idx) => {
       const deg = degreeMap.get(t.id) || 0;
       const ts = bitToTs.get(t.id);
       const center = ts ? tsCenterMap.get(ts.id) : null;
-      const jitterAng = (idx * 2.39996) % (Math.PI * 2);
-      const jitterR = 14 + (idx % 4) * 9;
-      const x = center ? center.x + Math.cos(jitterAng) * jitterR : Math.cos(jitterAng) * (360 + (idx % 6) * 40);
-      const y = center ? center.y + Math.sin(jitterAng) * jitterR : Math.sin(jitterAng) * (360 + (idx % 6) * 40);
+      let x, y;
+      if (center) {
+        const localIdx = tsLocalCounter.get(ts.id) || 0;
+        tsLocalCounter.set(ts.id, localIdx + 1);
+        const localR = localIdx === 0 ? 0 : 10 + 7 * Math.sqrt(localIdx);
+        const localAng = localIdx * GOLDEN_ANGLE;
+        x = center.x + Math.cos(localAng) * localR;
+        y = center.y + Math.sin(localAng) * localR;
+      } else {
+        const ang = idx * GOLDEN_ANGLE;
+        const r = outerHaloR + (idx % 5) * 28;
+        x = Math.cos(ang) * r;
+        y = Math.sin(ang) * r;
+      }
       return {
         id: t.id,
         title: t.title || "Untitled",
@@ -182,7 +198,7 @@ export function NetworkGraph({ topics, matches, touchstones }) {
         tsId: ts?.id || null,
         tsName: ts?.name || null,
         degree: deg,
-        size: Math.min(16, 4 + Math.sqrt(deg) * 2.2),
+        size: Math.min(14, 3.5 + Math.sqrt(deg) * 1.9),
         color: colorMode === "touchstone"
           ? (center ? center.color : unassignedColor)
           : colorBySource(t.sourceFile || ""),
@@ -191,33 +207,43 @@ export function NetworkGraph({ topics, matches, touchstones }) {
       };
     });
 
-    const nodeIds = new Set(simNodes.map((n) => n.id));
+    const nodeById = new Map(simNodes.map((n) => [n.id, n]));
     const seenEdgeKeys = new Set();
     const simLinks = [];
     for (const m of matches) {
-      if (!nodeIds.has(m.sourceId) || !nodeIds.has(m.targetId) || m.sourceId === m.targetId) continue;
+      const srcN = nodeById.get(m.sourceId);
+      const tgtN = nodeById.get(m.targetId);
+      if (!srcN || !tgtN || m.sourceId === m.targetId) continue;
       if ((m.confidence || 0) < minConfidence) continue;
       const ek = m.sourceId < m.targetId ? `${m.sourceId}:${m.targetId}` : `${m.targetId}:${m.sourceId}`;
       if (seenEdgeKeys.has(ek)) continue;
       seenEdgeKeys.add(ek);
+      const sameTs = Boolean(srcN.tsId && srcN.tsId === tgtN.tsId);
       simLinks.push({
         source: m.sourceId,
         target: m.targetId,
+        sameTs,
         confidence: m.confidence || 0,
         color: confidenceColor(m.confidence || 0, minConfidence),
       });
     }
 
-    // Fast bounded pre-layout with gentle touchstone cohesion force so boundaries stay crisp
+    // Tight intra-touchstone cohesion; light cross-touchstone links so islands never tangle
     const sim = d3
       .forceSimulation(simNodes)
-      .force("link", d3.forceLink(simLinks).id((d) => d.id).distance(55).strength(0.55))
-      .force("charge", d3.forceManyBody().strength(-40).distanceMax(180).theta(0.9))
-      .force("tsX", d3.forceX((d) => (d.tsId && tsCenterMap.get(d.tsId) ? tsCenterMap.get(d.tsId).x : 0)).strength((d) => (d.tsId ? 0.25 : 0.02)))
-      .force("tsY", d3.forceY((d) => (d.tsId && tsCenterMap.get(d.tsId) ? tsCenterMap.get(d.tsId).y : 0)).strength((d) => (d.tsId ? 0.25 : 0.02)))
+      .force(
+        "link",
+        d3.forceLink(simLinks)
+          .id((d) => d.id)
+          .distance((l) => (l.sameTs ? 24 : 140))
+          .strength((l) => (l.sameTs ? 0.75 : 0.03))
+      )
+      .force("charge", d3.forceManyBody().strength(-18).distanceMax(90).theta(0.9))
+      .force("tsX", d3.forceX((d) => (d.tsId && tsCenterMap.get(d.tsId) ? tsCenterMap.get(d.tsId).x : d.x)).strength((d) => (d.tsId ? 0.85 : 0.05)))
+      .force("tsY", d3.forceY((d) => (d.tsId && tsCenterMap.get(d.tsId) ? tsCenterMap.get(d.tsId).y : d.y)).strength((d) => (d.tsId ? 0.85 : 0.05)))
       .stop();
 
-    const ticks = simNodes.length > 700 ? 35 : 50;
+    const ticks = simNodes.length > 700 ? 30 : 45;
     for (let i = 0; i < ticks; i++) sim.tick();
 
     // Build Graphology graph for WebGL Sigma renderer
@@ -239,16 +265,23 @@ export function NetworkGraph({ topics, matches, touchstones }) {
       const tId = typeof l.target === "object" ? l.target.id : l.target;
       if (graph.hasNode(sId) && graph.hasNode(tId) && !graph.hasEdge(sId, tId)) {
         graph.addEdge(sId, tId, {
-          size: Math.max(0.6, l.confidence * 1.8),
-          color: l.color,
+          size: l.sameTs ? Math.max(0.7, l.confidence * 1.6) : 0.45,
+          color: l.sameTs ? l.color : mutedEdge,
         });
       }
     }
 
-    // Prepare visible touchstone groups for hull overlay
+    // Build hulls strictly from bits whose PRIMARY touchstone is this group (prevents cross-map hull stretching)
+    const primaryMembersByTs = new Map();
+    for (const n of simNodes) {
+      if (!n.tsId) continue;
+      if (!primaryMembersByTs.has(n.tsId)) primaryMembersByTs.set(n.tsId, []);
+      primaryMembersByTs.get(n.tsId).push(n.id);
+    }
+
     const hullGroups = [];
     for (const ts of sortedTs) {
-      const members = (ts.bitIds || []).filter((id) => graph.hasNode(id));
+      const members = primaryMembersByTs.get(ts.id) || [];
       if (members.length < 2) continue;
       hullGroups.push({
         id: ts.id,

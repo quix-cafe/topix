@@ -892,7 +892,7 @@ export default function ComedyParser() {
               <>
                 <div className="graph-header">
                   <div className="graph-instructions">
-                    <p>Drag nodes to rearrange. Scroll to zoom. Colors = source files. Lines = matched bits.</p>
+                    <p>Scroll to zoom, drag to pan, hover to inspect, click any node to pin focus and filter matches below.</p>
                     {embeddingStatus.cached > 0 && (
                       <span className="graph-embed-count">{embeddingStatus.cached} embeddings</span>
                     )}

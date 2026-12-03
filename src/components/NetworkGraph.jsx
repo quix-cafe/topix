@@ -163,7 +163,8 @@ export function NetworkGraph({ topics, matches, touchstones, onSelectBit }) {
     const mutedEdge = borderStrong;
     const unassignedColor = styles.getPropertyValue("--text-muted").trim() || "#64748b";
     const accentColor = styles.getPropertyValue("--accent").trim() || "#ff6b6b";
-    const tealColor = styles.getPropertyValue("--teal").trim() || "#4ecdc4";
+    const tealColor = styles.getPropertyValue("--info").trim() || "#38bdf8";
+    const backdropShadow = isLightSkin ? "#00000028" : "#000000aa";
 
     const graph = new Graph({ multi: false, type: "undirected" });
     let hullGroups = [];
@@ -242,6 +243,9 @@ export function NetworkGraph({ topics, matches, touchstones, onSelectBit }) {
         graph.addNode(n.id, {
           label: n.label,
           labelColor: labelMidGray,
+          backdropColor: bgElevated,
+          backdropBorderColor: borderStrong,
+          backdropShadowColor: backdropShadow,
           x: n.x,
           y: n.y,
           size: n.size,
@@ -444,6 +448,9 @@ export function NetworkGraph({ topics, matches, touchstones, onSelectBit }) {
         graph.addNode(n.id, {
           label: n.title,
           labelColor: labelMidGray,
+          backdropColor: bgElevated,
+          backdropBorderColor: borderStrong,
+          backdropShadowColor: backdropShadow,
           x: pos[0],
           y: pos[1],
           size: n.size,
@@ -518,11 +525,15 @@ export function NetworkGraph({ topics, matches, touchstones, onSelectBit }) {
       });
 
       // On Organic Web / Islands, if the focused bit belongs to a touchstone, also include
-      // weak external neighbors of its sibling touchstone bits so large boundaries make visual sense
+      // weak external neighbors of its sibling touchstone bits (and their touchstones)
       if (!isFlowMode && attrs.tsId) {
         graph.forEachNode((nid, nAttrs) => {
           if (nAttrs.tsId === attrs.tsId) {
-            graph.forEachNeighbor(nid, (nb) => activeNeighbors.add(nb));
+            graph.forEachNeighbor(nid, (nb) => {
+              activeNeighbors.add(nb);
+              const nbTs = graph.getNodeAttributes(nb)?.tsId;
+              if (nbTs) activeTsIds.add(nbTs);
+            });
           }
         });
       }
@@ -543,9 +554,15 @@ export function NetworkGraph({ topics, matches, touchstones, onSelectBit }) {
       zIndex: true,
       allowInvalidContainer: true,
       nodeReducer: (node, data) => {
-        if (!activeId) return { ...data, labelColor: labelMidGray };
+        const base = {
+          ...data,
+          backdropColor: bgElevated,
+          backdropBorderColor: borderStrong,
+          backdropShadowColor: backdropShadow,
+        };
+        if (!activeId) return { ...base, labelColor: labelMidGray };
         if (node === activeId) {
-          return { ...data, zIndex: 3, highlighted: true, forceLabel: true, labelColor: textPrimary };
+          return { ...base, zIndex: 3, highlighted: true, forceLabel: true, labelColor: textPrimary };
         }
         const isNeighbor = activeNeighbors?.has(node);
         const isStrong = strongNeighbors?.has(node);
@@ -555,7 +572,7 @@ export function NetworkGraph({ topics, matches, touchstones, onSelectBit }) {
         if (isFlowMode) {
           if (isNeighbor) {
             return {
-              ...data,
+              ...base,
               zIndex: isStrong ? 3 : 2,
               forceLabel: true,
               size: isStrong ? data.size * 1.15 : data.size,
@@ -563,20 +580,20 @@ export function NetworkGraph({ topics, matches, touchstones, onSelectBit }) {
               labelColor: isStrong ? textPrimary : labelMidGray,
             };
           }
-          return { ...data, color: dimNodeColor, label: "", zIndex: 0 };
+          return { ...base, color: dimNodeColor, label: "", zIndex: 0 };
         }
 
         // Bit-level views: ALL sibling bits in the focused touchstone light up brightly!
         if (isSameTs) {
-          return { ...data, zIndex: 3, highlighted: true, forceLabel: isStrong || data.degree >= 3, labelColor: textPrimary };
+          return { ...base, zIndex: 3, highlighted: true, forceLabel: isStrong || data.degree >= 3, labelColor: textPrimary };
         }
         if (isStrong) {
-          return { ...data, zIndex: 2, forceLabel: true, labelColor: textPrimary };
+          return { ...base, zIndex: 2, forceLabel: true, labelColor: textPrimary };
         }
         if (isNeighbor) {
-          return { ...data, zIndex: 1, color: weakEdgeColor, label: data.label, labelColor: labelMidGray };
+          return { ...base, zIndex: 1, color: weakEdgeColor, label: data.label, labelColor: labelMidGray };
         }
-        return { ...data, color: dimNodeColor, label: "", zIndex: 0 };
+        return { ...base, color: dimNodeColor, label: "", zIndex: 0 };
       },
       edgeReducer: (edge, data) => {
         if (!activeId) return data;
@@ -969,7 +986,7 @@ export function NetworkGraph({ topics, matches, touchstones, onSelectBit }) {
   const thStyle = (col) => ({
     padding: "10px 8px",
     textAlign: col === "source" || col === "target" ? "left" : "center",
-    color: tableSortCol === col ? "var(--teal)" : "var(--text-muted)",
+    color: tableSortCol === col ? "var(--info)" : "var(--text-muted)",
     fontWeight: 600,
     textTransform: "uppercase",
     letterSpacing: "0.5px",
@@ -1033,9 +1050,9 @@ export function NetworkGraph({ topics, matches, touchstones, onSelectBit }) {
                 padding: "5px 12px",
                 fontSize: 11.5,
                 fontWeight: 700,
-                background: viewMode === m.id ? "var(--teal)" : "var(--bg-elevated)",
-                color: viewMode === m.id ? "#000" : "var(--text-secondary)",
-                borderColor: viewMode === m.id ? "var(--teal)" : "var(--border-subtle)",
+                background: viewMode === m.id ? "var(--info-soft)" : "var(--bg-elevated)",
+                color: viewMode === m.id ? "var(--info)" : "var(--text-secondary)",
+                border: viewMode === m.id ? "1px solid var(--info)" : "1px solid var(--border-subtle)",
               }}
             >
               {m.label}
@@ -1066,8 +1083,8 @@ export function NetworkGraph({ topics, matches, touchstones, onSelectBit }) {
             onClick={downloadPng}
             className="btn-sm"
             style={{
-              background: "var(--teal-soft)", color: "var(--teal)",
-              border: "1px solid var(--teal)", fontWeight: 600,
+              background: "var(--info-soft)", color: "var(--info)",
+              border: "1px solid var(--info-border)", fontWeight: 600,
             }}
           >
             Download PNG
@@ -1116,11 +1133,11 @@ export function NetworkGraph({ topics, matches, touchstones, onSelectBit }) {
                 Matches ({tableRows.length}{filterRel !== "all" || pinnedFilter ? ` of ${matches.length}` : ""})
               </span>
               {pinnedFilter && (
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "2px 8px", borderRadius: 6, background: "var(--teal-soft)", border: "1px solid var(--teal)", fontSize: 11, color: "var(--teal)", fontWeight: 600 }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "2px 8px", borderRadius: 6, background: "var(--info-soft)", border: "1px solid var(--info-border)", fontSize: 11, color: "var(--info)", fontWeight: 600 }}>
                   <span>Focused: {pinnedFilter.label}</span>
                   <button
                     onClick={() => clearPinRef.current?.()}
-                    style={{ background: "none", border: "none", color: "var(--teal)", cursor: "pointer", padding: 0, fontWeight: 700, fontSize: 11 }}
+                    style={{ background: "none", border: "none", color: "var(--info)", cursor: "pointer", padding: 0, fontWeight: 700, fontSize: 11 }}
                     title="Clear node filter"
                   >
                     ✕
@@ -1133,9 +1150,9 @@ export function NetworkGraph({ topics, matches, touchstones, onSelectBit }) {
                 onClick={() => setFilterRel("all")}
                 style={{
                   padding: "4px 10px",
-                  background: filterRel === "all" ? "var(--teal)" : "var(--bg-elevated)",
-                  color: filterRel === "all" ? "#000" : "var(--text-secondary)",
-                  border: "1px solid var(--border-subtle)",
+                  background: filterRel === "all" ? "var(--info-soft)" : "var(--bg-elevated)",
+                  color: filterRel === "all" ? "var(--info)" : "var(--text-secondary)",
+                  border: filterRel === "all" ? "1px solid var(--info)" : "1px solid var(--border-subtle)",
                   borderRadius: 6,
                   fontSize: 11,
                   fontWeight: 600,

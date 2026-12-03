@@ -907,3 +907,55 @@ async def v2_audio_timeline(req: TimelineRequest) -> dict:
             duration_sec=req.durationSec,
             bits=req.bits,
         )
+
+
+# ─── 7. 2D Semantic Embedding Coordinates (PCA for Graph Semantic Galaxy) ───
+
+_PCA_CACHE: dict[str, object] = {"count": -1, "coords": {}}
+
+
+@router.get("/embeddings/coords")
+async def v2_embedding_coords() -> dict:
+    """Return 2D PCA coordinates of all embedded bits for the Semantic Galaxy graph view."""
+    import struct
+    import numpy as np
+
+    with get_conn() as conn:
+        rows = conn.execute("SELECT bit_id, embedding FROM bits_vec").fetchall()
+
+    n = len(rows)
+    if n < 3:
+        return {"count": n, "coords": {}}
+    if _PCA_CACHE["count"] == n and _PCA_CACHE["coords"]:
+        return {"count": n, "coords": _PCA_CACHE["coords"]}
+
+    ids: list[str] = []
+    vecs: list[np.ndarray] = []
+    for r in rows:
+        blob = r["embedding"]
+        if not blob:
+            continue
+        dim = len(blob) // 4
+        v = np.array(struct.unpack(f"<{dim}f", blob), dtype=np.float32)
+        norm = float(np.linalg.norm(v))
+        if norm > 1e-8:
+            v = v / norm
+        ids.append(r["bit_id"])
+        vecs.append(v)
+
+    if len(vecs) < 3:
+        return {"count": len(vecs), "coords": {}}
+
+    X = np.stack(vecs, axis=0)
+    X_centered = X - X.mean(axis=0, keepdims=True)
+    # Fast randomized/truncated SVD via covariance or full thin SVD (1952 x 1024 takes ~35ms)
+    U, S, _ = np.linalg.svd(X_centered, full_matrices=False)
+    xy = U[:, :2] * S[:2]
+    # Normalize robustly into [-520, 520]
+    scale = float(np.percentile(np.abs(xy), 98)) or 1.0
+    xy = np.clip(xy / scale, -1.35, 1.35) * 480.0
+
+    coords = {bid: [round(float(xy[i, 0]), 2), round(float(xy[i, 1]), 2)] for i, bid in enumerate(ids)}
+    _PCA_CACHE["count"] = n
+    _PCA_CACHE["coords"] = coords
+    return {"count": len(coords), "coords": coords}

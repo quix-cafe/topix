@@ -6,23 +6,36 @@ import Sigma from "sigma";
 
 // Confidence-based color stops — fixed palette from 50% to 100%
 const COLOR_STOPS = [
-  { pct: 0.50, r: 120, g: 40,  b: 140 },  // 50% — deep purple
-  { pct: 0.55, r: 140, g: 50,  b: 170 },  // 55% — purple
-  { pct: 0.60, r: 155, g: 55,  b: 195 },  // 60% — bright purple
-  { pct: 0.65, r: 160, g: 65,  b: 215 },  // 65% — purple-violet
-  { pct: 0.70, r: 160, g: 60,  b: 210 },  // 70% — purple
-  { pct: 0.75, r: 140, g: 80,  b: 230 },  // 75% — blue-purple
-  { pct: 0.80, r: 100, g: 110, b: 240 },  // 80% — indigo
-  { pct: 0.85, r: 70,  g: 140, b: 220 },  // 85% — blue
-  { pct: 0.90, r: 50,  g: 180, b: 180 },  // 90% — teal
-  { pct: 0.95, r: 50,  g: 200, b: 140 },  // 95% — teal-green
-  { pct: 1.00, r: 80,  g: 210, b: 100 },  // 100% — green
+  { pct: 0.50, r: 120, g: 40,  b: 140 },
+  { pct: 0.55, r: 140, g: 50,  b: 170 },
+  { pct: 0.60, r: 155, g: 55,  b: 195 },
+  { pct: 0.65, r: 160, g: 65,  b: 215 },
+  { pct: 0.70, r: 160, g: 60,  b: 210 },
+  { pct: 0.75, r: 140, g: 80,  b: 230 },
+  { pct: 0.80, r: 100, g: 110, b: 240 },
+  { pct: 0.85, r: 70,  g: 140, b: 220 },
+  { pct: 0.90, r: 50,  g: 180, b: 180 },
+  { pct: 0.95, r: 50,  g: 200, b: 140 },
+  { pct: 1.00, r: 80,  g: 210, b: 100 },
 ];
+
+const TS_HULL_PALETTE = [
+  "#ff6b6b", "#4ecdc4", "#51cf66", "#ffa94d", "#74c0fc", "#da77f2",
+  "#ffd43b", "#f783ac", "#63e6be", "#a9e34b", "#ff8787", "#91a7ff",
+  "#e599f7", "#38d9a9", "#ffc078", "#66d9e8",
+];
+
+const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
+
+function hashColor(str) {
+  let h = 0;
+  for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) | 0;
+  return TS_HULL_PALETTE[Math.abs(h) % TS_HULL_PALETTE.length];
+}
 
 function confidenceColor(confidence, minPct) {
   const range = 1.0 - minPct;
   const t = range > 0 ? Math.max(0, Math.min(1, (confidence - minPct) / range)) : 1;
-  // Map t to the absolute color scale
   const absPct = minPct + t * range;
   let lo = COLOR_STOPS[0], hi = COLOR_STOPS[COLOR_STOPS.length - 1];
   for (let i = 0; i < COLOR_STOPS.length - 1; i++) {
@@ -39,19 +52,7 @@ function confidenceColor(confidence, minPct) {
   return `rgb(${r},${g},${b})`;
 }
 
-const TS_HULL_PALETTE = [
-  "#ff6b6b", "#4ecdc4", "#51cf66", "#ffa94d", "#74c0fc", "#da77f2",
-  "#ffd43b", "#f783ac", "#63e6be", "#a9e34b", "#ff8787", "#91a7ff",
-  "#e599f7", "#38d9a9", "#ffc078", "#66d9e8",
-];
-
-function hashColor(str) {
-  let h = 0;
-  for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) | 0;
-  return TS_HULL_PALETTE[Math.abs(h) % TS_HULL_PALETTE.length];
-}
-
-function drawRoundedHull(ctx, pts, pad = 16) {
+function drawRoundedHull(ctx, pts, pad = 15) {
   if (pts.length === 0) return;
   if (pts.length === 1) {
     ctx.beginPath();
@@ -61,8 +62,6 @@ function drawRoundedHull(ctx, pts, pad = 16) {
   if (pts.length === 2) {
     const [a, b] = pts;
     const dx = b[0] - a[0], dy = b[1] - a[1];
-    const len = Math.hypot(dx, dy) || 1;
-    const nx = (-dy / len) * pad, ny = (dx / len) * pad;
     const ang = Math.atan2(dy, dx);
     ctx.beginPath();
     ctx.arc(a[0], a[1], pad, ang + Math.PI / 2, ang + (3 * Math.PI) / 2);
@@ -72,17 +71,17 @@ function drawRoundedHull(ctx, pts, pad = 16) {
   }
   const hull = d3.polygonHull(pts);
   if (!hull || hull.length < 3) {
-    // Collinear fallback
     const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
-    const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
-    const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
-    const rx = (Math.max(...xs) - Math.min(...xs)) / 2 + pad;
-    const ry = (Math.max(...ys) - Math.min(...ys)) / 2 + pad;
     ctx.beginPath();
-    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.ellipse(
+      (Math.min(...xs) + Math.max(...xs)) / 2,
+      (Math.min(...ys) + Math.max(...ys)) / 2,
+      (Math.max(...xs) - Math.min(...xs)) / 2 + pad,
+      (Math.max(...ys) - Math.min(...ys)) / 2 + pad,
+      0, 0, Math.PI * 2
+    );
     return;
   }
-  // Expand hull vertices outward from centroid by `pad` px and draw smooth quadratic loop
   const [cx, cy] = d3.polygonCentroid(hull);
   const expanded = hull.map(([x, y]) => {
     const dx = x - cx, dy = y - cy;
@@ -103,16 +102,31 @@ function drawRoundedHull(ctx, pts, pad = 16) {
   ctx.closePath();
 }
 
+const VIEW_MODES = [
+  { id: "organic", label: "Organic Web", title: "Pure gravity web of linked bits — hover any bit to reveal its touchstone boundary" },
+  { id: "islands", label: "Touchstone Islands", title: "Non-overlapping Fibonacci spiral of touchstones with persistent boundaries" },
+  { id: "galaxy", label: "Semantic Galaxy", title: "2D PCA map of qwen3-embedding vectors — similar themes form natural continents" },
+  { id: "flow", label: "Setlist Flow", title: "Touchstone-level graph showing how jokes actually transition back-to-back across your sets" },
+];
+
 export function NetworkGraph({ topics, matches, touchstones }) {
   const containerRef = useRef(null);
   const hullCanvasRef = useRef(null);
   const sigmaRef = useRef(null);
+  const graphRef = useRef(null);
+  const layoutsRef = useRef({});
+  const animRef = useRef(null);
   const hoverLabelRef = useRef(null);
+
+  const [viewMode, setViewMode] = useHashParam("gv", "organic");
   const [minConfidence, setMinConfidence] = useState(0.75);
   const [showIsolated, setShowIsolated] = useState(false);
-  const [showHulls, setShowHulls] = useState(true);
   const [colorMode, setColorMode] = useState("touchstone"); // "touchstone" | "source"
   const [tableLimit, setTableLimit] = useState(200);
+  const [semanticCoords, setSemanticCoords] = useState(null);
+
+  const viewModeRef = useRef(viewMode);
+  viewModeRef.current = viewMode;
 
   const activeTouchstones = useMemo(() => {
     if (!touchstones) return [];
@@ -122,183 +136,300 @@ export function NetworkGraph({ topics, matches, touchstones }) {
     return list.filter((ts) => (ts.bitIds?.length || 0) >= 2);
   }, [touchstones]);
 
-  const graphSig = `${topics.length}:${matches.length}:${activeTouchstones.length}:${minConfidence}:${showIsolated}:${colorMode}:${showHulls}`;
+  // Fetch 2D PCA embedding coords lazily when Semantic Galaxy is opened (cached thereafter)
+  useEffect(() => {
+    if (viewMode !== "galaxy" || semanticCoords) return;
+    let cancelled = false;
+    fetch("/api/v2/embeddings/coords")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.coords) setSemanticCoords(data.coords);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [viewMode, semanticCoords]);
 
+  const isFlowMode = viewMode === "flow";
+  const graphSig = `${isFlowMode ? "flow" : "bits"}:${topics.length}:${matches.length}:${activeTouchstones.length}:${minConfidence}:${showIsolated}:${colorMode}`;
+
+  // Build graph + precompute layouts whenever structural inputs or bit-vs-flow topology changes
   useEffect(() => {
     const container = containerRef.current;
     const hullCanvas = hullCanvasRef.current;
     if (!container || topics.length === 0) return;
 
+    if (animRef.current) {
+      cancelAnimationFrame(animRef.current);
+      animRef.current = null;
+    }
+
     const styles = getComputedStyle(document.documentElement);
     const textColor = styles.getPropertyValue("--text-primary").trim() || "#e2e8f0";
     const mutedEdge = styles.getPropertyValue("--border-strong").trim() || "#2e324a";
     const unassignedColor = styles.getPropertyValue("--text-muted").trim() || "#64748b";
+    const accentColor = styles.getPropertyValue("--accent").trim() || "#ff6b6b";
 
-    // Map each bit -> primary touchstone (confirmed takes priority over possible)
-    // Arrange touchstone islands on a Fibonacci phyllotaxis spiral for even, non-overlapping spacing
-    const bitToTs = new Map();
-    const tsCenterMap = new Map();
-    const sortedTs = [...activeTouchstones].sort((a, b) =>
-      (a.category === "confirmed" ? 0 : 1) - (b.category === "confirmed" ? 0 : 1) ||
-      (b.bitIds?.length || 0) - (a.bitIds?.length || 0)
-    );
-    const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
-    const SPIRAL_SPACING = 88;
-    sortedTs.forEach((ts, idx) => {
-      const r = SPIRAL_SPACING * Math.sqrt(idx + 1);
-      const ang = idx * GOLDEN_ANGLE;
-      tsCenterMap.set(ts.id, {
-        x: Math.cos(ang) * r,
-        y: Math.sin(ang) * r,
-        color: hashColor(ts.id),
-        ts,
-      });
-      for (const bid of ts.bitIds || []) {
-        if (!bitToTs.has(bid)) bitToTs.set(bid, ts);
-      }
-    });
-    const outerHaloR = SPIRAL_SPACING * Math.sqrt(sortedTs.length + 4) + 110;
-
-    // Precompute node degree in O(M)
-    const degreeMap = new Map();
-    for (const m of matches) {
-      if ((m.confidence || 0) < minConfidence) continue;
-      degreeMap.set(m.sourceId, (degreeMap.get(m.sourceId) || 0) + 1);
-      degreeMap.set(m.targetId, (degreeMap.get(m.targetId) || 0) + 1);
-    }
-
-    const colorBySource = d3.scaleOrdinal(d3.schemeSet2);
-    const filteredTopics = showIsolated
-      ? topics
-      : topics.filter((t) => (degreeMap.get(t.id) || 0) > 0 || bitToTs.has(t.id));
-
-    const tsLocalCounter = new Map();
-    const simNodes = filteredTopics.map((t, idx) => {
-      const deg = degreeMap.get(t.id) || 0;
-      const ts = bitToTs.get(t.id);
-      const center = ts ? tsCenterMap.get(ts.id) : null;
-      let x, y;
-      if (center) {
-        const localIdx = tsLocalCounter.get(ts.id) || 0;
-        tsLocalCounter.set(ts.id, localIdx + 1);
-        const localR = localIdx === 0 ? 0 : 10 + 7 * Math.sqrt(localIdx);
-        const localAng = localIdx * GOLDEN_ANGLE;
-        x = center.x + Math.cos(localAng) * localR;
-        y = center.y + Math.sin(localAng) * localR;
-      } else {
-        const ang = idx * GOLDEN_ANGLE;
-        const r = outerHaloR + (idx % 5) * 28;
-        x = Math.cos(ang) * r;
-        y = Math.sin(ang) * r;
-      }
-      return {
-        id: t.id,
-        title: t.title || "Untitled",
-        source: t.sourceFile || "",
-        tsId: ts?.id || null,
-        tsName: ts?.name || null,
-        degree: deg,
-        size: Math.min(14, 3.5 + Math.sqrt(deg) * 1.9),
-        color: colorMode === "touchstone"
-          ? (center ? center.color : unassignedColor)
-          : colorBySource(t.sourceFile || ""),
-        x,
-        y,
-      };
-    });
-
-    const nodeById = new Map(simNodes.map((n) => [n.id, n]));
-    const seenEdgeKeys = new Set();
-    const simLinks = [];
-    for (const m of matches) {
-      const srcN = nodeById.get(m.sourceId);
-      const tgtN = nodeById.get(m.targetId);
-      if (!srcN || !tgtN || m.sourceId === m.targetId) continue;
-      if ((m.confidence || 0) < minConfidence) continue;
-      const ek = m.sourceId < m.targetId ? `${m.sourceId}:${m.targetId}` : `${m.targetId}:${m.sourceId}`;
-      if (seenEdgeKeys.has(ek)) continue;
-      seenEdgeKeys.add(ek);
-      const sameTs = Boolean(srcN.tsId && srcN.tsId === tgtN.tsId);
-      simLinks.push({
-        source: m.sourceId,
-        target: m.targetId,
-        sameTs,
-        confidence: m.confidence || 0,
-        color: confidenceColor(m.confidence || 0, minConfidence),
-      });
-    }
-
-    // Tight intra-touchstone cohesion; light cross-touchstone links so islands never tangle
-    const sim = d3
-      .forceSimulation(simNodes)
-      .force(
-        "link",
-        d3.forceLink(simLinks)
-          .id((d) => d.id)
-          .distance((l) => (l.sameTs ? 24 : 140))
-          .strength((l) => (l.sameTs ? 0.75 : 0.03))
-      )
-      .force("charge", d3.forceManyBody().strength(-18).distanceMax(90).theta(0.9))
-      .force("tsX", d3.forceX((d) => (d.tsId && tsCenterMap.get(d.tsId) ? tsCenterMap.get(d.tsId).x : d.x)).strength((d) => (d.tsId ? 0.85 : 0.05)))
-      .force("tsY", d3.forceY((d) => (d.tsId && tsCenterMap.get(d.tsId) ? tsCenterMap.get(d.tsId).y : d.y)).strength((d) => (d.tsId ? 0.85 : 0.05)))
-      .stop();
-
-    const ticks = simNodes.length > 700 ? 30 : 45;
-    for (let i = 0; i < ticks; i++) sim.tick();
-
-    // Build Graphology graph for WebGL Sigma renderer
     const graph = new Graph({ multi: false, type: "undirected" });
-    for (const n of simNodes) {
-      graph.addNode(n.id, {
-        label: n.title,
-        x: Number.isFinite(n.x) ? n.x : 0,
-        y: Number.isFinite(n.y) ? n.y : 0,
-        size: n.size,
-        color: n.color,
-        source: n.source,
-        degree: n.degree,
-        tsName: n.tsName,
+    let hullGroups = [];
+    let defaultHint = "";
+
+    if (isFlowMode) {
+      // ── SETLIST FLOW VIEW (Touchstone-level transition graph) ──
+      const bitToTs = new Map();
+      const tsById = new Map();
+      for (const ts of activeTouchstones) {
+        tsById.set(ts.id, ts);
+        for (const bid of ts.bitIds || []) {
+          if (!bitToTs.has(bid) || ts.category === "confirmed") bitToTs.set(bid, ts.id);
+        }
+      }
+
+      // Compute stage transitions across transcripts
+      const transWeights = new Map();
+      const bySource = new Map();
+      for (const b of topics) {
+        if (!b.sourceFile) continue;
+        if (!bySource.has(b.sourceFile)) bySource.set(b.sourceFile, []);
+        bySource.get(b.sourceFile).push(b);
+      }
+      for (const list of bySource.values()) {
+        list.sort((a, b) => (a.textPosition?.startChar ?? 0) - (b.textPosition?.startChar ?? 0));
+        const seq = list.map((b) => bitToTs.get(b.id)).filter(Boolean);
+        for (let i = 0; i < seq.length - 1; i++) {
+          if (seq[i] === seq[i + 1]) continue;
+          const k = seq[i] < seq[i + 1] ? `${seq[i]}::${seq[i + 1]}` : `${seq[i + 1]}::${seq[i]}`;
+          transWeights.set(k, (transWeights.get(k) || 0) + 1);
+        }
+      }
+      // Also include manual relatedIds
+      for (const ts of activeTouchstones) {
+        for (const relId of ts.relatedIds || []) {
+          if (!tsById.has(relId) || relId === ts.id) continue;
+          const k = ts.id < relId ? `${ts.id}::${relId}` : `${relId}::${ts.id}`;
+          transWeights.set(k, (transWeights.get(k) || 0) + 2);
+        }
+      }
+
+      const flowNodes = activeTouchstones.map((ts, idx) => {
+        const r = 65 * Math.sqrt(idx + 1);
+        const ang = idx * GOLDEN_ANGLE;
+        return {
+          id: ts.id,
+          label: ts.name || "Untitled Touchstone",
+          category: ts.category,
+          freq: ts.bitIds?.length || 2,
+          size: Math.min(20, 5 + Math.sqrt(ts.bitIds?.length || 2) * 2.6),
+          color: hashColor(ts.id),
+          x: Math.cos(ang) * r,
+          y: Math.sin(ang) * r,
+        };
       });
-    }
-    for (const l of simLinks) {
-      const sId = typeof l.source === "object" ? l.source.id : l.source;
-      const tId = typeof l.target === "object" ? l.target.id : l.target;
-      if (graph.hasNode(sId) && graph.hasNode(tId) && !graph.hasEdge(sId, tId)) {
-        graph.addEdge(sId, tId, {
-          size: l.sameTs ? Math.max(0.7, l.confidence * 1.6) : 0.45,
-          color: l.sameTs ? l.color : mutedEdge,
+
+      const flowLinks = [];
+      for (const [k, w] of transWeights.entries()) {
+        if (w < 1) continue;
+        const [a, b] = k.split("::");
+        if (tsById.has(a) && tsById.has(b)) {
+          flowLinks.push({ source: a, target: b, weight: w });
+        }
+      }
+
+      const sim = d3
+        .forceSimulation(flowNodes)
+        .force("link", d3.forceLink(flowLinks).id((d) => d.id).distance((l) => Math.max(45, 110 - l.weight * 12)).strength((l) => Math.min(0.8, 0.15 + l.weight * 0.12)))
+        .force("charge", d3.forceManyBody().strength(-160).distanceMax(340))
+        .force("center", d3.forceCenter(0, 0))
+        .force("collide", d3.forceCollide().radius((d) => d.size + 10))
+        .stop();
+      for (let i = 0; i < 80; i++) sim.tick();
+
+      for (const n of flowNodes) {
+        graph.addNode(n.id, {
+          label: n.label,
+          x: n.x,
+          y: n.y,
+          size: n.size,
+          color: n.color,
+          degree: n.freq,
+          source: `${n.freq} performances (${n.category})`,
         });
       }
-    }
-
-    // Build hulls strictly from bits whose PRIMARY touchstone is this group (prevents cross-map hull stretching)
-    const primaryMembersByTs = new Map();
-    for (const n of simNodes) {
-      if (!n.tsId) continue;
-      if (!primaryMembersByTs.has(n.tsId)) primaryMembersByTs.set(n.tsId, []);
-      primaryMembersByTs.get(n.tsId).push(n.id);
-    }
-
-    const hullGroups = [];
-    for (const ts of sortedTs) {
-      const members = primaryMembersByTs.get(ts.id) || [];
-      if (members.length < 2) continue;
-      hullGroups.push({
-        id: ts.id,
-        name: ts.name || "Touchstone",
-        confirmed: ts.category === "confirmed",
-        color: hashColor(ts.id),
-        members,
+      for (const l of flowLinks) {
+        const sId = typeof l.source === "object" ? l.source.id : l.source;
+        const tId = typeof l.target === "object" ? l.target.id : l.target;
+        if (graph.hasNode(sId) && graph.hasNode(tId) && !graph.hasEdge(sId, tId)) {
+          graph.addEdge(sId, tId, {
+            size: Math.min(5, 0.7 + l.weight * 0.7),
+            color: l.weight >= 3 ? accentColor : mutedEdge,
+          });
+        }
+      }
+      layoutsRef.current = {};
+      defaultHint = `${flowNodes.length} touchstones · ${flowLinks.length} stage transitions (WebGL Setlist Flow) — hover a joke to see its set neighbors`;
+    } else {
+      // ── BIT-LEVEL VIEWS: Organic Web / Touchstone Islands / Semantic Galaxy ──
+      const bitToTs = new Map();
+      const sortedTs = [...activeTouchstones].sort((a, b) =>
+        (a.category === "confirmed" ? 0 : 1) - (b.category === "confirmed" ? 0 : 1) ||
+        (b.bitIds?.length || 0) - (a.bitIds?.length || 0)
+      );
+      const tsCenterMap = new Map();
+      const SPIRAL_SPACING = 88;
+      sortedTs.forEach((ts, idx) => {
+        const r = SPIRAL_SPACING * Math.sqrt(idx + 1);
+        const ang = idx * GOLDEN_ANGLE;
+        tsCenterMap.set(ts.id, { x: Math.cos(ang) * r, y: Math.sin(ang) * r, color: hashColor(ts.id) });
+        for (const bid of ts.bitIds || []) {
+          if (!bitToTs.has(bid)) bitToTs.set(bid, ts);
+        }
       });
+      const outerHaloR = SPIRAL_SPACING * Math.sqrt(sortedTs.length + 4) + 110;
+
+      const degreeMap = new Map();
+      for (const m of matches) {
+        if ((m.confidence || 0) < minConfidence) continue;
+        degreeMap.set(m.sourceId, (degreeMap.get(m.sourceId) || 0) + 1);
+        degreeMap.set(m.targetId, (degreeMap.get(m.targetId) || 0) + 1);
+      }
+
+      const colorBySource = d3.scaleOrdinal(d3.schemeSet2);
+      const filteredTopics = showIsolated
+        ? topics
+        : topics.filter((t) => (degreeMap.get(t.id) || 0) > 0 || bitToTs.has(t.id));
+
+      const baseNodes = filteredTopics.map((t, idx) => {
+        const deg = degreeMap.get(t.id) || 0;
+        const ts = bitToTs.get(t.id);
+        const center = ts ? tsCenterMap.get(ts.id) : null;
+        return {
+          id: t.id,
+          title: t.title || "Untitled",
+          source: t.sourceFile || "",
+          tsId: ts?.id || null,
+          tsName: ts?.name || null,
+          degree: deg,
+          size: Math.min(14, 3.8 + Math.sqrt(deg) * 2.0),
+          color: colorMode === "touchstone"
+            ? (center ? center.color : unassignedColor)
+            : colorBySource(t.sourceFile || ""),
+          idx,
+        };
+      });
+
+      const nodeIds = new Set(baseNodes.map((n) => n.id));
+      const seenEdgeKeys = new Set();
+      const edgeList = [];
+      for (const m of matches) {
+        if (!nodeIds.has(m.sourceId) || !nodeIds.has(m.targetId) || m.sourceId === m.targetId) continue;
+        if ((m.confidence || 0) < minConfidence) continue;
+        const ek = m.sourceId < m.targetId ? `${m.sourceId}:${m.targetId}` : `${m.targetId}:${m.sourceId}`;
+        if (seenEdgeKeys.has(ek)) continue;
+        seenEdgeKeys.add(ek);
+        edgeList.push({
+          source: m.sourceId,
+          target: m.targetId,
+          confidence: m.confidence || 0,
+          color: confidenceColor(m.confidence || 0, minConfidence),
+        });
+      }
+
+      // 1) Pure Organic Gravity Layout (strictly driven by real match links)
+      const orgNodes = baseNodes.map((n) => {
+        const ang = n.idx * GOLDEN_ANGLE;
+        const r = 18 * Math.sqrt(n.idx + 1);
+        return { id: n.id, x: Math.cos(ang) * r, y: Math.sin(ang) * r };
+      });
+      const orgLinks = edgeList.map((e) => ({ source: e.source, target: e.target, confidence: e.confidence }));
+      const orgSim = d3
+        .forceSimulation(orgNodes)
+        .force("link", d3.forceLink(orgLinks).id((d) => d.id).distance(50).strength((l) => 0.35 + l.confidence * 0.45))
+        .force("charge", d3.forceManyBody().strength(-42).distanceMax(220).theta(0.9))
+        .force("center", d3.forceCenter(0, 0))
+        .stop();
+      for (let i = 0; i < (orgNodes.length > 700 ? 45 : 65); i++) orgSim.tick();
+      const organicPos = new Map(orgNodes.map((n) => [n.id, [n.x, n.y]]));
+
+      // 2) Touchstone Islands Layout (Fibonacci spiral + tight intra-island positions)
+      const tsLocalCounter = new Map();
+      const islandsPos = new Map();
+      for (const n of baseNodes) {
+        const center = n.tsId ? tsCenterMap.get(n.tsId) : null;
+        if (center) {
+          const localIdx = tsLocalCounter.get(n.tsId) || 0;
+          tsLocalCounter.set(n.tsId, localIdx + 1);
+          const localR = localIdx === 0 ? 0 : 11 + 7.5 * Math.sqrt(localIdx);
+          const localAng = localIdx * GOLDEN_ANGLE;
+          islandsPos.set(n.id, [center.x + Math.cos(localAng) * localR, center.y + Math.sin(localAng) * localR]);
+        } else {
+          const ang = n.idx * GOLDEN_ANGLE;
+          const r = outerHaloR + (n.idx % 5) * 28;
+          islandsPos.set(n.id, [Math.cos(ang) * r, Math.sin(ang) * r]);
+        }
+      }
+
+      layoutsRef.current = { organic: organicPos, islands: islandsPos };
+
+      const initialPos = viewModeRef.current === "islands"
+        ? islandsPos
+        : viewModeRef.current === "galaxy" && semanticCoords
+          ? null
+          : organicPos;
+
+      for (const n of baseNodes) {
+        const pos = initialPos
+          ? initialPos.get(n.id)
+          : (semanticCoords?.[n.id] || organicPos.get(n.id));
+        graph.addNode(n.id, {
+          label: n.title,
+          x: pos?.[0] ?? 0,
+          y: pos?.[1] ?? 0,
+          size: n.size,
+          color: n.color,
+          source: n.source,
+          degree: n.degree,
+          tsId: n.tsId,
+          tsName: n.tsName,
+        });
+      }
+      for (const e of edgeList) {
+        if (graph.hasNode(e.source) && graph.hasNode(e.target) && !graph.hasEdge(e.source, e.target)) {
+          graph.addEdge(e.source, e.target, {
+            size: Math.max(0.6, e.confidence * 1.6),
+            color: e.color,
+          });
+        }
+      }
+
+      // Primary-ownership hull groups
+      const primaryByTs = new Map();
+      for (const n of baseNodes) {
+        if (!n.tsId) continue;
+        if (!primaryByTs.has(n.tsId)) primaryByTs.set(n.tsId, []);
+        primaryByTs.get(n.tsId).push(n.id);
+      }
+      for (const ts of sortedTs) {
+        const members = primaryByTs.get(ts.id) || [];
+        if (members.length < 2) continue;
+        hullGroups.push({
+          id: ts.id,
+          name: ts.name || "Touchstone",
+          confirmed: ts.category === "confirmed",
+          color: hashColor(ts.id),
+          members,
+        });
+      }
+      defaultHint = `${baseNodes.length} bits · ${edgeList.length} edges (WebGL) — hover any bit to inspect its touchstone & neighbors`;
     }
 
+    graphRef.current = graph;
     let hoveredId = null;
     let hoveredNeighbors = null;
+    let hoveredTsId = null;
 
     const renderer = new Sigma(graph, container, {
       renderEdgeLabels: false,
-      labelRenderedSizeThreshold: 9,
-      labelDensity: 0.07,
+      labelRenderedSizeThreshold: isFlowMode ? 5 : 9,
+      labelDensity: isFlowMode ? 0.14 : 0.07,
       labelGridCellSize: 70,
       labelColor: { color: textColor },
       defaultEdgeColor: mutedEdge,
@@ -306,7 +437,7 @@ export function NetworkGraph({ topics, matches, touchstones }) {
       allowInvalidContainer: true,
       nodeReducer: (node, data) => {
         if (!hoveredId) return data;
-        if (node === hoveredId || hoveredNeighbors?.has(node)) {
+        if (node === hoveredId || hoveredNeighbors?.has(node) || (hoveredTsId && data.tsId === hoveredTsId)) {
           return { ...data, zIndex: 2, highlighted: node === hoveredId };
         }
         return { ...data, color: mutedEdge, label: "", zIndex: 0 };
@@ -321,7 +452,7 @@ export function NetworkGraph({ topics, matches, touchstones }) {
     });
     sigmaRef.current = renderer;
 
-    // Lightweight touchstone convex-hull overlay synced to Sigma's camera
+    // Hull overlay: persistent in "islands", hover-only in "organic" & "galaxy", hidden in "flow"
     const drawHulls = () => {
       if (!hullCanvas) return;
       const { width, height } = renderer.getDimensions();
@@ -335,7 +466,12 @@ export function NetworkGraph({ topics, matches, touchstones }) {
       const ctx = hullCanvas.getContext("2d");
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, width, height);
-      if (!showHulls || hullGroups.length === 0) return;
+
+      const mode = viewModeRef.current;
+      if (mode === "flow" || hullGroups.length === 0) return;
+
+      const showAll = mode === "islands";
+      if (!showAll && !hoveredTsId) return;
 
       const camRatio = renderer.getCamera().ratio || 1;
       const pad = Math.max(10, Math.min(24, 15 / Math.sqrt(camRatio)));
@@ -343,10 +479,13 @@ export function NetworkGraph({ topics, matches, touchstones }) {
       ctx.textAlign = "center";
 
       for (const grp of hullGroups) {
+        const isHoveredGrp = hoveredTsId && grp.id === hoveredTsId;
+        if (!showAll && !isHoveredGrp) continue;
+
         const pts = [];
-        let minY = Infinity, sumX = 0;
-        let visibleCount = 0;
+        let minY = Infinity, sumX = 0, visibleCount = 0;
         for (const bid of grp.members) {
+          if (!graph.hasNode(bid)) continue;
           const attrs = graph.getNodeAttributes(bid);
           const vp = renderer.graphToViewport({ x: attrs.x, y: attrs.y });
           pts.push([vp.x, vp.y]);
@@ -356,10 +495,9 @@ export function NetworkGraph({ topics, matches, touchstones }) {
         }
         if (visibleCount === 0) continue;
 
-        const isHoveredGrp = hoveredId && grp.members.includes(hoveredId);
         drawRoundedHull(ctx, pts, pad);
         ctx.fillStyle = grp.color;
-        ctx.globalAlpha = hoveredId ? (isHoveredGrp ? 0.20 : 0.03) : (grp.confirmed ? 0.11 : 0.06);
+        ctx.globalAlpha = hoveredId ? (isHoveredGrp ? 0.18 : 0.03) : (grp.confirmed ? 0.11 : 0.06);
         ctx.fill();
 
         ctx.strokeStyle = grp.color;
@@ -370,13 +508,10 @@ export function NetworkGraph({ topics, matches, touchstones }) {
         ctx.stroke();
         ctx.setLineDash([]);
 
-        // Show touchstone name above hull when zoomed in or hovered
-        if (isHoveredGrp || (camRatio < 0.85 && grp.confirmed) || (camRatio < 0.55)) {
-          const cx = sumX / pts.length;
-          const labelY = minY - pad - 5;
+        if (isHoveredGrp || (showAll && ((camRatio < 0.85 && grp.confirmed) || camRatio < 0.55))) {
           ctx.globalAlpha = isHoveredGrp ? 1 : 0.88;
           ctx.fillStyle = grp.color;
-          ctx.fillText(grp.name.slice(0, 32), cx, labelY);
+          ctx.fillText(grp.name.slice(0, 34), sumX / pts.length, minY - pad - 5);
         }
       }
       ctx.globalAlpha = 1;
@@ -385,15 +520,15 @@ export function NetworkGraph({ topics, matches, touchstones }) {
     renderer.on("afterRender", drawHulls);
     drawHulls();
 
-    const defaultHint = `${simNodes.length} bits · ${simLinks.length} edges · ${hullGroups.length} touchstone boundaries (WebGL)`;
     if (hoverLabelRef.current) hoverLabelRef.current.textContent = defaultHint;
 
     renderer.on("enterNode", ({ node }) => {
       hoveredId = node;
       hoveredNeighbors = new Set(graph.neighbors(node));
       const attrs = graph.getNodeAttributes(node);
+      hoveredTsId = attrs.tsId || null;
       if (hoverLabelRef.current) {
-        hoverLabelRef.current.textContent = `${attrs.tsName ? `[${attrs.tsName}] ` : ""}${attrs.label} · ${attrs.degree} connections · ${attrs.source}`;
+        hoverLabelRef.current.textContent = `${attrs.tsName ? `[${attrs.tsName}] ` : ""}${attrs.label} · ${attrs.degree} · ${attrs.source}`;
       }
       renderer.refresh({ skipIndexation: true });
     });
@@ -401,15 +536,76 @@ export function NetworkGraph({ topics, matches, touchstones }) {
     renderer.on("leaveNode", () => {
       hoveredId = null;
       hoveredNeighbors = null;
+      hoveredTsId = null;
       if (hoverLabelRef.current) hoverLabelRef.current.textContent = defaultHint;
       renderer.refresh({ skipIndexation: true });
     });
 
     return () => {
+      if (animRef.current) cancelAnimationFrame(animRef.current);
       sigmaRef.current = null;
+      graphRef.current = null;
       renderer.kill();
     };
   }, [graphSig]);
+
+  // Smooth 450ms WebGL morph when switching between Organic Web / Touchstone Islands / Semantic Galaxy!
+  useEffect(() => {
+    if (viewMode === "flow") return;
+    const graph = graphRef.current;
+    const renderer = sigmaRef.current;
+    if (!graph || !renderer) return;
+
+    const targetMap = viewMode === "islands"
+      ? layoutsRef.current.islands
+      : viewMode === "galaxy" && semanticCoords
+        ? null
+        : layoutsRef.current.organic;
+
+    if (viewMode === "galaxy" && !semanticCoords) return; // wait for PCA fetch
+    if (viewMode !== "galaxy" && !targetMap) return;
+
+    const starts = new Map();
+    const ends = new Map();
+    graph.forEachNode((id, attrs) => {
+      starts.set(id, [attrs.x, attrs.y]);
+      const dest = viewMode === "galaxy"
+        ? (semanticCoords[id] || layoutsRef.current.organic?.get(id) || [attrs.x, attrs.y])
+        : (targetMap.get(id) || [attrs.x, attrs.y]);
+      ends.set(id, dest);
+    });
+
+    if (animRef.current) cancelAnimationFrame(animRef.current);
+    const t0 = performance.now();
+    const duration = 450;
+
+    const step = (now) => {
+      const p = Math.min(1, (now - t0) / duration);
+      const ease = 1 - Math.pow(1 - p, 3); // cubic ease-out
+      graph.forEachNode((id) => {
+        const s = starts.get(id);
+        const e = ends.get(id);
+        if (!s || !e) return;
+        graph.setNodeAttribute(id, "x", s[0] + (e[0] - s[0]) * ease);
+        graph.setNodeAttribute(id, "y", s[1] + (e[1] - s[1]) * ease);
+      });
+      renderer.refresh({ skipIndexation: true });
+      if (p < 1) {
+        animRef.current = requestAnimationFrame(step);
+      } else {
+        animRef.current = null;
+        renderer.refresh();
+      }
+    };
+    animRef.current = requestAnimationFrame(step);
+
+    return () => {
+      if (animRef.current) {
+        cancelAnimationFrame(animRef.current);
+        animRef.current = null;
+      }
+    };
+  }, [viewMode, semanticCoords]);
 
   // Table data
   const [tableSortCol, setTableSortCol] = useHashParam("gsc", "confidence");
@@ -474,13 +670,13 @@ export function NetworkGraph({ topics, matches, touchstones }) {
     same_bit: "#ff6b6b",
     evolved: "#ffa94d",
     callback: "#74c0fc",
-    related: "#555",
+    related: "#888",
   };
 
   const thStyle = (col) => ({
     padding: "10px 8px",
     textAlign: col === "source" || col === "target" ? "left" : "center",
-    color: tableSortCol === col ? "#4ecdc4" : "#888",
+    color: tableSortCol === col ? "var(--teal)" : "var(--text-muted)",
     fontWeight: 600,
     textTransform: "uppercase",
     letterSpacing: "0.5px",
@@ -516,48 +712,63 @@ export function NetworkGraph({ topics, matches, touchstones }) {
     const bg = getComputedStyle(document.documentElement).getPropertyValue("--bg-surface").trim() || "#0d0d1a";
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, width, height);
-    const canvases = renderer.getCanvases();
-    if (hullCanvasRef.current && showHulls) {
+    if (hullCanvasRef.current && viewMode === "islands") {
       ctx.drawImage(hullCanvasRef.current, 0, 0, width, height);
     }
+    const canvases = renderer.getCanvases();
     for (const key of ["edges", "nodes", "labels", "hovers"]) {
       if (canvases[key]) ctx.drawImage(canvases[key], 0, 0, width, height);
     }
     const a = document.createElement("a");
-    a.download = "topix-graph.png";
+    a.download = `topix-graph-${viewMode}.png`;
     a.href = out.toDataURL("image/png");
     a.click();
   };
 
   return (
     <div>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, gap: 12 }}>
-        <div ref={hoverLabelRef} style={{ fontSize: 12, color: "var(--text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          Pre-settled Canvas graph — scroll to zoom, drag to pan, hover nodes to isolate
+      {/* View switcher + controls */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, gap: 10, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          {VIEW_MODES.map((m) => (
+            <button
+              key={m.id}
+              onClick={() => setViewMode(m.id)}
+              title={m.title}
+              className="btn-sm"
+              style={{
+                padding: "5px 12px",
+                fontSize: 11.5,
+                fontWeight: 700,
+                background: viewMode === m.id ? "var(--teal)" : "var(--bg-elevated)",
+                color: viewMode === m.id ? "#000" : "var(--text-secondary)",
+                borderColor: viewMode === m.id ? "var(--teal)" : "var(--border-subtle)",
+              }}
+            >
+              {m.label}
+            </button>
+          ))}
         </div>
+
         <div style={{ display: "flex", gap: 8, flexShrink: 0, flexWrap: "wrap" }}>
-          <button
-            onClick={() => setShowHulls((v) => !v)}
-            className="btn-sm"
-            style={{ color: showHulls ? "var(--accent)" : undefined, borderColor: showHulls ? "var(--accent)" : undefined }}
-            title="Toggle translucent convex-hull boundaries and names around each touchstone's bits"
-          >
-            {showHulls ? "Boundaries ON" : "Boundaries OFF"}
-          </button>
-          <button
-            onClick={() => setColorMode((m) => (m === "touchstone" ? "source" : "touchstone"))}
-            className="btn-sm"
-            title="Switch node coloring between Touchstone membership and Source Transcript"
-          >
-            Color: {colorMode === "touchstone" ? "Touchstones" : "Transcripts"}
-          </button>
-          <button
-            onClick={() => setShowIsolated((v) => !v)}
-            className="btn-sm"
-            title="Show or hide bits that have 0 matches above the confidence threshold"
-          >
-            {showIsolated ? "Hide Isolated" : "Show Isolated"}
-          </button>
+          {!isFlowMode && (
+            <>
+              <button
+                onClick={() => setColorMode((m) => (m === "touchstone" ? "source" : "touchstone"))}
+                className="btn-sm"
+                title="Switch node coloring between Touchstone membership and Source Transcript"
+              >
+                Color: {colorMode === "touchstone" ? "Touchstones" : "Transcripts"}
+              </button>
+              <button
+                onClick={() => setShowIsolated((v) => !v)}
+                className="btn-sm"
+                title="Show or hide bits that have 0 matches above the confidence threshold"
+              >
+                {showIsolated ? "Hide Isolated" : "Show Isolated"}
+              </button>
+            </>
+          )}
           <button
             onClick={downloadPng}
             className="btn-sm"
@@ -570,6 +781,12 @@ export function NetworkGraph({ topics, matches, touchstones }) {
           </button>
         </div>
       </div>
+
+      {/* Live hover status strip */}
+      <div ref={hoverLabelRef} style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 8, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+        Loading WebGL graph...
+      </div>
+
       <div style={{ position: "relative", width: "100%", height: "560px", background: "var(--bg-surface)", border: "1px solid var(--border-subtle)", borderRadius: "var(--radius-lg)", overflow: "hidden" }}>
         <div ref={containerRef} style={{ position: "absolute", inset: 0 }} />
         <canvas
@@ -579,21 +796,23 @@ export function NetworkGraph({ topics, matches, touchstones }) {
       </div>
 
       {/* Confidence slider */}
-      <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 10, padding: "8px 14px", background: "var(--bg-surface)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)" }}>
-        <span style={{ fontSize: 11, color: "var(--text-secondary)", fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.5, whiteSpace: "nowrap" }}>Min confidence</span>
-        <input
-          type="range"
-          min={50}
-          max={95}
-          step={5}
-          value={Math.round(minConfidence * 100)}
-          onChange={(e) => setMinConfidence(Number(e.target.value) / 100)}
-          style={{ flex: 1, accentColor: confidenceColor(minConfidence, 0.50) }}
-        />
-        <span style={{ fontSize: 12, fontWeight: 700, color: confidenceColor(minConfidence, 0.50), minWidth: 36, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
-          {Math.round(minConfidence * 100)}%
-        </span>
-      </div>
+      {!isFlowMode && (
+        <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 10, padding: "8px 14px", background: "var(--bg-surface)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)" }}>
+          <span style={{ fontSize: 11, color: "var(--text-secondary)", fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.5, whiteSpace: "nowrap" }}>Min confidence</span>
+          <input
+            type="range"
+            min={50}
+            max={95}
+            step={5}
+            value={Math.round(minConfidence * 100)}
+            onChange={(e) => setMinConfidence(Number(e.target.value) / 100)}
+            style={{ flex: 1, accentColor: confidenceColor(minConfidence, 0.50) }}
+          />
+          <span style={{ fontSize: 12, fontWeight: 700, color: confidenceColor(minConfidence, 0.50), minWidth: 36, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+            {Math.round(minConfidence * 100)}%
+          </span>
+        </div>
+      )}
 
       {/* Match table */}
       {matches.length > 0 && (
@@ -662,11 +881,7 @@ export function NetworkGraph({ topics, matches, touchstones }) {
                       <div style={{ fontSize: 10, color: "var(--text-muted)" }}>{row.targetFile}</div>
                     </td>
                     <td style={{ padding: "8px 10px", textAlign: "center" }}>
-                      <span style={{
-                        color: relColors[row.relationship] || "var(--text-secondary)",
-                        fontWeight: 600,
-                        fontSize: 11,
-                      }}>
+                      <span style={{ color: relColors[row.relationship] || "var(--text-secondary)", fontWeight: 600, fontSize: 11 }}>
                         {row.relationship.replace("_", " ")}
                       </span>
                     </td>
@@ -689,8 +904,8 @@ export function NetworkGraph({ topics, matches, touchstones }) {
                 )}
                 {tableRows.length === 0 && (
                   <tr>
-                    <td colSpan={5} style={{ padding: 20, textAlign: "center", color: "#555" }}>
-                      No matches{filterRel !== "all" ? ` of type "${filterRel}"` : ""}
+                    <td colSpan={5} style={{ padding: 24, textAlign: "center", color: "var(--text-muted)" }}>
+                      No matches above {Math.round(minConfidence * 100)}% confidence
                     </td>
                   </tr>
                 )}

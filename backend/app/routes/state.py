@@ -15,7 +15,8 @@ import time
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict
 
-from app.db.connection import get_conn, rebuild_bit_fts
+from app.db.connection import get_conn
+from app.services.vault_model import import_vault
 from app.services.errors import NotFound
 
 log = logging.getLogger(__name__)
@@ -107,119 +108,9 @@ def v2_state_restore(history_id: int) -> dict:
             "INSERT OR REPLACE INTO metadata(key, value_json) VALUES ('ui_vault_snapshot', ?)",
             (json.dumps(restored),),
         )
-        _mirror_relational(conn, restored, now_ms)
+        import_vault(conn, restored, now_ms)
         conn.commit()
     return {"ok": True, "restored": history_id, "syncedAt": now_ms}
-
-
-def _delete_missing(conn, table: str, id_col: str, keep_ids: set[str]) -> list[str]:
-    existing = [r[0] for r in conn.execute(f"SELECT {id_col} FROM {table}")]
-    return [i for i in existing if i not in keep_ids]
-
-
-def _mirror_relational(conn, payload: dict, now_ms: int) -> dict:
-    """Make the relational tables the server engine reads (bits + FTS/vec, touchstones +
-    memberships, matches) mirror exactly the collections present in `payload`."""
-    counts = {"bitsUpserted": 0, "bitsDeleted": 0, "touchstonesSynced": 0, "touchstonesDeleted": 0, "matchesSynced": 0}
-
-    if payload.get("topics") is not None:
-        keep = set()
-        for b in payload["topics"]:
-            bid = b.get("id")
-            if not bid:
-                continue
-            keep.add(bid)
-            pos = b.get("textPosition") or {}
-            conn.execute(
-                """
-                INSERT INTO bits(id, transcript_id, source_file, title, summary, full_text,
-                                 start_char, end_char, tags_json, keywords_json, timestamp)
-                VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(id) DO UPDATE SET
-                    source_file = excluded.source_file, title = excluded.title,
-                    summary = excluded.summary, full_text = excluded.full_text,
-                    start_char = excluded.start_char, end_char = excluded.end_char,
-                    tags_json = excluded.tags_json, keywords_json = excluded.keywords_json,
-                    timestamp = excluded.timestamp
-                """,
-                (
-                    bid, b.get("sourceFile") or "", b.get("title") or "", b.get("summary") or "",
-                    b.get("fullText") or "", int(pos.get("startChar") or 0), int(pos.get("endChar") or 0),
-                    json.dumps(b.get("tags") or []), json.dumps(b.get("keywords") or []),
-                    int(b.get("timestamp") or now_ms),
-                ),
-            )
-            rebuild_bit_fts(conn, bid)
-            counts["bitsUpserted"] += 1
-        for bid in _delete_missing(conn, "bits", "id", keep):
-            conn.execute("DELETE FROM bits_fts WHERE bit_id = ?", (bid,))
-            conn.execute("DELETE FROM bits_vec WHERE bit_id = ?", (bid,))
-            conn.execute("DELETE FROM bits WHERE id = ?", (bid,))  # cascades meta/matches/memberships
-            counts["bitsDeleted"] += 1
-
-    if payload.get("touchstones") is not None:
-        keep = set()
-        for category in ("confirmed", "possible", "rejected"):
-            for ts in payload["touchstones"].get(category) or []:
-                tid = ts.get("id")
-                if not tid:
-                    continue
-                keep.add(tid)
-                conn.execute(
-                    """
-                    INSERT INTO touchstones(id, name, keyword, summary, category, ideal_text, timestamp)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(id) DO UPDATE SET
-                        name = excluded.name, keyword = excluded.keyword, summary = excluded.summary,
-                        category = excluded.category, ideal_text = excluded.ideal_text,
-                        timestamp = excluded.timestamp
-                    """,
-                    (tid, ts.get("name") or "", ts.get("keyword"), ts.get("summary") or "", category,
-                     ts.get("idealText"), int(ts.get("timestamp") or now_ms)),
-                )
-                # Membership mirrors the client exactly (not just additions)
-                conn.execute("DELETE FROM touchstone_bits WHERE touchstone_id = ?", (tid,))
-                for bid in ts.get("bitIds") or []:
-                    conn.execute(
-                        "INSERT OR IGNORE INTO touchstone_bits(touchstone_id, bit_id) "
-                        "SELECT ?, ? WHERE EXISTS (SELECT 1 FROM bits WHERE id = ?)",
-                        (tid, bid, bid),
-                    )
-                for rbid in ts.get("removedBitIds") or []:
-                    conn.execute(
-                        "INSERT OR IGNORE INTO touchstone_removed_bits(touchstone_id, bit_id, created_at) "
-                        "SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM bits WHERE id = ?)",
-                        (tid, rbid, now_ms, rbid),
-                    )
-                counts["touchstonesSynced"] += 1
-        for tid in _delete_missing(conn, "touchstones", "id", keep):
-            conn.execute("DELETE FROM touchstones_vec WHERE touchstone_id = ?", (tid,))
-            conn.execute("DELETE FROM touchstones WHERE id = ?", (tid,))
-            counts["touchstonesDeleted"] += 1
-
-    if payload.get("matches") is not None:
-        conn.execute("DELETE FROM matches")
-        for m in payload["matches"]:
-            src, tgt = m.get("sourceId"), m.get("targetId")
-            if not src or not tgt:
-                continue
-            pct = m.get("matchPercentage")
-            conf = m.get("confidence")
-            cur = conn.execute(
-                """
-                INSERT OR IGNORE INTO matches(id, source_id, target_id, pair_key, confidence, match_percentage,
-                                              relationship, reason, timestamp)
-                SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
-                WHERE EXISTS (SELECT 1 FROM bits WHERE id = ?) AND EXISTS (SELECT 1 FROM bits WHERE id = ?)
-                """,
-                (
-                    m.get("id") or f"{src}:{tgt}", src, tgt, ":".join(sorted((src, tgt))),
-                    float(conf if conf is not None else (pct or 0) / 100), int(pct if pct is not None else round((conf or 0) * 100)),
-                    m.get("relationship") or "none", m.get("reason") or "", int(m.get("timestamp") or now_ms), src, tgt,
-                ),
-            )
-            counts["matchesSynced"] += cur.rowcount
-    return counts
 
 
 @router.post("/state/sync")
@@ -243,7 +134,7 @@ def v2_state_sync(req: VaultSyncPayload) -> dict:
             (json.dumps(merged),),
         )
 
-        counts = _mirror_relational(conn, snapshot, now_ms)
+        counts = import_vault(conn, snapshot, now_ms)
 
         conn.commit()
 

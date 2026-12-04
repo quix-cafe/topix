@@ -1,0 +1,113 @@
+# Backend ownership of the vault — target architecture & migration plan
+
+Status: **in progress** — P0 done (Dec 2026). Supersedes the "browser computes, server mirrors" model
+introduced in `99e5cc2`.
+
+## Where we are
+
+| Concern | Today |
+| --- | --- |
+| Source of truth | `metadata.ui_vault_snapshot` — one JSON blob (≈9.5 MB) the browser re-sends whole on every save (`POST /state/sync`) |
+| Relational tables | A *derived mirror* of the blob (`bits`, `touchstones`, `touchstone_bits`, `matches`), kept exact for the server engine (search, hybrid retrieval, Leiden, calibrator) |
+| Mutations | ~110 browser handlers in `src/features/*/use*.js` edit the reducer, then `saveVaultState(...)` the whole collection |
+| LLM work | Parsing is server-side. Hunt judging, communion, auto-naming, tag merge, match revalidation and bit ops run in the browser (LLM calls proxied through the backend, serialized by a browser-side queue) |
+| Offline/cache | IndexedDB copy of the vault + per-collection "unsynced keys" |
+| Safety net | `vault_snapshot_history` (blob versions on shrink / hourly) |
+
+Problems this leaves: whole-vault writes (6–9 MB per save, last-writer-wins between tabs),
+business rules split across two languages, browser-held LLM jobs that die with the tab,
+two GPU queues (browser + server `_gpu_lock`), and referential integrity only by convention
+(94 dangling matches / 299 memberships had accumulated).
+
+## Target
+
+```
+React views ── hooks ── vaultStore (normalized cache of server state)
+                           │  ▲
+            commands (REST)│  │ patches + change feed (SSE)
+                           ▼  │
+FastAPI ── services (domain rules) ── SQLite (relational, FKs) ── jobs (LLM work, one GPU queue)
+```
+
+1. **SQLite relational tables are the only source of truth.** The snapshot blob is retired.
+   Foreign keys make dangling references impossible.
+2. **Every mutation is a server command.** CRUD on resources plus domain commands
+   (`bits/{id}/split`, `touchstones/merge`, `touchstones/{id}/confirm`, …). The browser never
+   writes collections.
+3. **Commands return a patch envelope** — `{revision, upserted: {bits: [...], ...}, deleted: {matches: [ids], ...}}`
+   — so the client cache updates without refetching.
+4. **Change feed.** Each write transaction bumps `vault_revision` and records
+   `(revision, entity, id, op)` in a `changes` table. `GET /api/v2/vault?since=<rev>`
+   returns deltas; `GET /api/v2/events` (SSE) pushes revision bumps and job progress, so
+   multiple tabs/browsers stay consistent.
+5. **All LLM work is a server job** (`jobs` table + existing `JobManager` SSE): parse, hunt,
+   communion, naming, tag merge, revalidation, synthesis. Jobs write their results to the DB
+   (emitting changes); the browser only starts and watches them. Survives tab closes;
+   one GPU queue (`_gpu_lock`) for everything.
+6. **Read model.** `GET /api/v2/vault` returns the client shape the UI already uses
+   (`topics`, `touchstones.{confirmed,possible,rejected}` with `instances`, …), computed from
+   tables. Derived touchstone fields (`frequency`, `sourceCount`, `crossTranscript`,
+   `firstAppearance`, `commonWords`) are computed here, not stored.
+7. **Frontend:** domain data moves out of the reducer into a normalized `vaultStore`
+   (hydrate from `/vault`, apply patches/deltas). The reducer keeps UI state only
+   (selection, filters, progress). IndexedDB becomes an optional read cache; writes are
+   online-only (the backend is local — when it's down the UI shows a banner instead of
+   accumulating divergent local edits).
+8. **Backups:** SQLite online-backup API snapshots of the DB file (before migrations, hourly,
+   keep N) replace blob history.
+
+## Field mapping (client → tables)
+
+Measured against the live vault (Dec 4). Unlisted fields already have columns.
+
+| Entity | Client fields without a column | Plan |
+| --- | --- | --- |
+| bits | `noteSource`, `noteDate`, `noteGeneration`, `noteCategory` (5 bits promoted from notes) | `extra_json` |
+| matches | `_priorMatchPercentage`, `_priorRelationship`, `_textOverlap` (revalidation audit) | `extra_json` |
+| notes | `importedAt`, `syncHash`, `matchedTouchstoneId`, `matchScore`, `noteCategory`, `hearted` | columns for `matched_touchstone_id`, `hearted`, `sync_hash`; rest `extra_json` |
+| sets | `timestamp` | use `updated_at` |
+| touchstones | `bitIds`, `instances`, `coreBitIds` | rows in `touchstone_bits` (`relationship`, `confidence`, `match_percentage`, `instance_number`, `is_core`, `communion_*`, per-instance extras → `extra_json`) |
+| | `removedBitIds` | `touchstone_removed_bits` |
+| | `relatedTouchstoneIds` | `related_ids_json` |
+| | `frequency`, `sourceCount`, `crossTranscript`, `firstAppearance`, `commonWords` | `extra_json` for now; computed in the read model once touchstone logic moves server-side (P3) |
+| | `highEndVerifyResults`, `lastNamedBitCount`, `manual`, `bitTags` | `extra_json` |
+| vault side data | `noteListMeta`, `removedJournals`, `_unlinkedPairs` | `metadata` rows `vault:<key>` (small JSON); promote to tables when they get commands (P2) |
+| | `universalCorrections` | full objects in `metadata` `vault:universalCorrections` (order + flags); from/to mirrored to `universal_corrections` for transcription |
+
+Rule for the import: **lossless** — anything not mapped to a column lands in the row's
+`extra_json` and comes back out of the read model, so `read_model(import(snapshot)) == snapshot`
+(modulo derived fields and dangling references) is a testable invariant.
+
+## Migration (strangler — every step ships with the app working)
+
+**P0 — Lossless relational model. ✅ Done.** `app/services/vault_model.py`:
+`import_vault()` (client shape → tables, exact per collection, FK-safe) and `read_vault()`
+(tables → client shape). Touchstone memberships keep, per bit, which of
+`bitIds`/`instances`/`coreBitIds` it appears in and its position, so all three lists rebuild
+exactly (the live data has 5 touchstones where they disagree). `tests/test_vault_model.py`
+proves `read_vault(import_vault(live)) == live` (2.5 s import / 0.16 s read for ~10k rows).
+`/state/sync` and snapshot restore write through `import_vault`; the blob is still stored
+as the fallback until P1.
+
+**P1 — Serve from tables.** `/state/load` returns `read_vault()`; blob + `vault_snapshot_history`
+retired in favour of DB-file backups. Add `vault_revision` + `changes` + `GET /vault?since=`.
+
+**P2 — Commands, one collection at a time** (simplest first): sets → notes (+ list meta,
+removed journals) → corrections → transcripts (rename/delete/registry sync) → bits
+(edit/split/join/boundary/delete) → touchstones (confirm/reject/rename/merge/membership/
+relate/ideal text). As each collection moves, its `saveVaultState` paths are deleted and
+`/state/sync` stops accepting it. Frontend `vaultStore` + patch application land with the
+first collection.
+
+**P3 — LLM work as jobs:** hunt (server `matcher.judge_bit_candidates` exists) → communion
+→ naming → tag merge → revalidation → synthesis; parsing becomes a job that writes bits.
+Browser generation queue removed.
+
+**P4 — Cleanup:** delete `src/engine/*` (logic now in `backend/app/services`), IndexedDB
+vault writes, unsynced-key tracking, `/state/*`; reducer holds UI state only.
+
+## Testing
+
+`backend/tests/` grows a pytest suite: round-trip invariant on a fixture snapshot, every
+command (happy path + FK/validation failures + patch envelope), jobs with a fake LLM client,
+and the change feed. The browser smoke scripts (headless, sync-blocked) keep covering the UI.

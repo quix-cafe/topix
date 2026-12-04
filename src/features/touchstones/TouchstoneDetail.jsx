@@ -2,6 +2,7 @@ import { TouchstonePicker } from "./TouchstonePicker";
 import { TouchstoneIdealText } from "./TouchstoneIdealText";
 import { KeywordBadge, StyledFilename, RELATIONSHIP_OPTIONS, COMMUNION_STATUS_CONFIG, pctColor } from "./touchstoneShared";
 import { useTouchstoneDetail } from "./useTouchstoneDetail";
+import { GEMINI_VARIANTS } from "../../llm/geminiModels";
 
 
 export 
@@ -342,11 +343,7 @@ function TouchstoneDetail({ touchstone, bits, allTouchstones, onSelectBit, onBac
                   Send "{sendPromptType}" to:
                 </div>
                 {[
-                  { id: "gemini", label: "Gemini", color: "#4285f4", variants: [
-                    { id: "gemini-pro", label: "Pro", suffix: " Pro" },
-                    { id: "gemini-thinking", label: "Thinking", suffix: " Thinking" },
-                    { id: "gemini-flash", label: "Flash", suffix: " Flash" },
-                  ]},
+                  { id: "gemini", label: "Gemini", color: "#4285f4", variants: GEMINI_VARIANTS.map((v) => ({ id: `gemini-${v.id}`, label: v.label })) },
                   { id: "claude", label: "Claude Sonnet", color: "#c4946a" },
                   { id: "ollama-high", label: "Ollama (high-end)", color: "#51cf66" },
                 ].map((provider) => provider.variants ? (

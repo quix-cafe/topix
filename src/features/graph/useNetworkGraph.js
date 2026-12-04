@@ -18,6 +18,7 @@ export function useNetworkGraph({ topics, matches, touchstones, onSelectBit }) {
   const animRef = useRef(null);
   const hoverLabelRef = useRef(null);
   const clearPinRef = useRef(null);
+  const posterRef = useRef(null); // { drawHullsOn } for the current renderer
 
   const [rawViewMode, setViewMode] = useHashParam("gv", "organic");
   const viewMode = VIEW_MODES.some((m) => m.id === rawViewMode) ? rawViewMode : "organic";
@@ -220,17 +221,19 @@ export function useNetworkGraph({ topics, matches, touchstones, onSelectBit }) {
     });
     sigmaRef.current = renderer;
 
-    const drawHulls = () => {
-      if (!hullCanvas) return;
-      const { width, height } = renderer.getDimensions();
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // Draw touchstone hulls + island titles for any renderer/canvas pair (the live view,
+    // or the offscreen poster renderer at print resolution).
+    const drawHullsOn = (r, canvas, pixelRatio) => {
+      if (!canvas) return;
+      const { width, height } = r.getDimensions();
+      const dpr = pixelRatio ?? Math.min(window.devicePixelRatio || 1, 2);
       const targetW = Math.round(width * dpr);
       const targetH = Math.round(height * dpr);
-      if (hullCanvas.width !== targetW || hullCanvas.height !== targetH) {
-        hullCanvas.width = targetW;
-        hullCanvas.height = targetH;
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
       }
-      const ctx = hullCanvas.getContext("2d");
+      const ctx = canvas.getContext("2d");
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, width, height);
 
@@ -240,7 +243,7 @@ export function useNetworkGraph({ topics, matches, touchstones, onSelectBit }) {
       const showAll = mode === "islands";
       if (!showAll && !activeTsIds) return;
 
-      const camRatio = renderer.getCamera().ratio || 1;
+      const camRatio = r.getCamera().ratio || 1;
       const pad = Math.max(10, Math.min(24, 15 / Math.sqrt(camRatio)));
       ctx.font = "700 11px 'DM Sans', sans-serif";
       ctx.textAlign = "center";
@@ -265,7 +268,7 @@ export function useNetworkGraph({ topics, matches, touchstones, onSelectBit }) {
         for (const bid of grp.members) {
           if (!graph.hasNode(bid)) continue;
           const attrs = graph.getNodeAttributes(bid);
-          const vp = renderer.graphToViewport({ x: attrs.x, y: attrs.y });
+          const vp = r.graphToViewport({ x: attrs.x, y: attrs.y });
           pts.push([vp.x, vp.y]);
           if (vp.x >= -60 && vp.x <= width + 60 && vp.y >= -60 && vp.y <= height + 60) visibleCount++;
         }
@@ -385,6 +388,8 @@ export function useNetworkGraph({ topics, matches, touchstones, onSelectBit }) {
       }
       ctx.globalAlpha = 1;
     };
+    const drawHulls = () => drawHullsOn(renderer, hullCanvas);
+    posterRef.current = { drawHullsOn };
 
     renderer.on("afterRender", drawHulls);
     drawHulls();
@@ -462,6 +467,7 @@ export function useNetworkGraph({ topics, matches, touchstones, onSelectBit }) {
     return () => {
       window.removeEventListener("keydown", onKeyDown);
       clearPinRef.current = null;
+      posterRef.current = null;
       if (animRef.current) cancelAnimationFrame(animRef.current);
       sigmaRef.current = null;
       graphRef.current = null;
@@ -612,17 +618,28 @@ export function useNetworkGraph({ topics, matches, touchstones, onSelectBit }) {
     return counts;
   }, [matches, minConfidence]);
 
-  const downloadPng = () => {
-    exportGraphPng({
-      renderer: sigmaRef.current,
-      container: containerRef.current,
-      hullCanvas: hullCanvasRef.current,
-      filename: `topix-graph-${viewMode}.png`,
-    });
+  const [exporting, setExporting] = useState(false);
+  const downloadPng = async () => {
+    if (exporting || !sigmaRef.current) return;
+    setExporting(true);
+    try {
+      await exportGraphPng({
+        renderer: sigmaRef.current,
+        graph: graphRef.current,
+        drawHullsOn: posterRef.current?.drawHullsOn,
+        filename: `topix-graph-${viewMode}.png`,
+      });
+    } catch (err) {
+      console.error("[Graph] PNG export failed:", err);
+      window.alert(`PNG export failed: ${err.message}`);
+    } finally {
+      setExporting(false);
+    }
   };
 
   return {
     clearPinRef,
+    exporting,
     colorMode,
     containerRef,
     downloadPng,

@@ -5,6 +5,7 @@ import { parseFilenameClient, ratingColor, RATING_FONT } from "../../shared/file
 import { SYSTEM_PARSE_V3 } from "../../llm/prompts";
 import { extractCompleteJsonObjects } from "../../llm/jsonParser";
 import { useTranscriptTab } from "./useTranscriptTab";
+import { GEMINI_VARIANTS, parseGeminiVariant } from "../../llm/geminiModels";
 
 
 
@@ -127,9 +128,7 @@ function PageTimeline({ timeline, onViewBitDetail, onSelectBit, topics }) {
  * Options: Ollama (default), Gemini/Claude via server.py, paste raw JSON, copy prompt.
  */
 const PASTE_MODEL_OPTIONS = [
-  { value: "gemini-thinking", label: "Gemini Thinking" },
-  { value: "gemini-pro", label: "Gemini Pro" },
-  { value: "gemini-flash", label: "Gemini Flash" },
+  ...GEMINI_VARIANTS.map((v) => ({ value: `gemini-${v.id}`, label: v.menuLabel })),
   { value: "claude", label: "Claude" },
   { value: "chatgpt", label: "ChatGPT" },
   { value: "other", label: "Other..." },
@@ -173,7 +172,7 @@ function ReParseMenu({ transcript, processing, reParseTranscript, onImportParsed
     setError(null);
     const { system, user } = buildParsePrompt();
     try {
-      const data = { result: await callLlm({ provider, system, user, geminiModel }) };
+      const data = { result: await callLlm({ provider, system, user, ...(geminiModel ? parseGeminiVariant(geminiModel) : {}) }) };
 
       // Try direct JSON.parse first, fall back to extracting objects from markdown-wrapped response
       let parsed;
@@ -233,7 +232,7 @@ function ReParseMenu({ transcript, processing, reParseTranscript, onImportParsed
           </button>
           <div style={{ borderTop: "1px solid #252538", margin: "2px 0" }} />
           <div style={{ fontSize: 10, color: "#4285f4", padding: "4px 10px", fontWeight: 600 }}>Gemini</div>
-          {[{ id: "pro", label: "Pro" }, { id: "thinking", label: "Thinking" }, { id: "flash", label: "Flash" }].map((v) => (
+          {GEMINI_VARIANTS.map((v) => (
             <button key={v.id} onClick={() => handleExternalReparse("gemini", v.id)} style={menuItemStyle("#4285f4")}
               onMouseEnter={(e) => e.target.style.background = "#4285f411"} onMouseLeave={(e) => e.target.style.background = "none"}>
               <span style={{ paddingLeft: 8 }}>{v.label}</span>

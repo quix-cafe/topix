@@ -3,6 +3,7 @@ import { useState, useMemo } from "react";
 import { validateAllBits } from "../../engine/textContinuityValidator";
 import { SYSTEM_PARSE_V3 } from "../../llm/prompts";
 import { extractCompleteJsonObjects } from "../../llm/jsonParser";
+import { DEFAULT_GEMINI_VARIANT, parseGeminiVariant } from "../../llm/geminiModels";
 
 export function useValidationTab({
   topics,
@@ -34,7 +35,7 @@ export function useValidationTab({
   const [newCorrFrom, setNewCorrFrom] = useState("");
   const [newCorrTo, setNewCorrTo] = useState("");
   const [newCorrPattern, setNewCorrPattern] = useState(false);
-  const [gapGeminiModel, setGapGeminiModel] = useState("thinking");
+  const [gapGeminiModel, setGapGeminiModel] = useState(DEFAULT_GEMINI_VARIANT);
   const setFilter = onFilterChange;
 
   // Build transcript map
@@ -480,7 +481,7 @@ export function useValidationTab({
             provider,
             system: SYSTEM_PARSE_V3,
             user: `Parse this comedy transcript excerpt:\n\n${gapText}`,
-            geminiModel,
+            ...(geminiModel ? parseGeminiVariant(geminiModel) : {}),
           }),
         };
         let parsed;

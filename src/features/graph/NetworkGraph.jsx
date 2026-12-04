@@ -34,6 +34,7 @@ export function NetworkGraph({ topics, matches, touchstones, onSelectBit }) {
     colorMode,
     containerRef,
     downloadPng,
+    exporting,
     filterRel,
     handleTableSort,
     hoverLabelRef,
@@ -95,8 +96,13 @@ export function NetworkGraph({ topics, matches, touchstones, onSelectBit }) {
               </button>
             </>
           )}
-          <button onClick={downloadPng} className="btn-sm graph-btn-info">
-            Download PNG
+          <button
+            onClick={downloadPng}
+            disabled={exporting}
+            className="btn-sm graph-btn-info"
+            title="Render the whole graph (not just the visible area) at poster resolution"
+          >
+            {exporting ? "Rendering poster…" : "Download PNG"}
           </button>
         </div>
       </div>

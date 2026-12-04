@@ -1,4 +1,5 @@
 import { useValidationTab } from "./useValidationTab";
+import { GEMINI_VARIANTS, geminiVariantLabel } from "../../llm/geminiModels";
 
 
 /**
@@ -184,9 +185,9 @@ export function ValidationTab({
                 className="dark-input"
                 style={{ color: "var(--info)", fontSize: 11, padding: "5px 8px", fontWeight: 600 }}
               >
-                <option value="thinking">Gemini Thinking</option>
-                <option value="pro">Gemini Pro</option>
-                <option value="flash">Gemini Flash</option>
+                {GEMINI_VARIANTS.map((v) => (
+                  <option key={v.id} value={v.id}>{v.menuLabel}</option>
+                ))}
                 <option value="claude">Claude Sonnet</option>
               </select>
               <button
@@ -204,7 +205,7 @@ export function ValidationTab({
                   borderRadius: 6, fontSize: 12, fontWeight: 700, cursor: "pointer",
                 }}
               >
-                Send to {gapGeminiModel === "claude" ? "Claude" : `Gemini ${gapGeminiModel.charAt(0).toUpperCase() + gapGeminiModel.slice(1)}`} ({filteredIssues.length})
+                Send to {gapGeminiModel === "claude" ? "Claude" : geminiVariantLabel(gapGeminiModel)} ({filteredIssues.length})
               </button>
             </>
           )}

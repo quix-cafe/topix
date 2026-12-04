@@ -1,6 +1,7 @@
 import { callLlm } from "../../api/llm";
 import { useState } from "react";
 import { SYSTEM_SYNTHESIZE_TOUCHSTONE, SYSTEM_TOUCHSTONE_COMMUNE, SYSTEM_TOUCHSTONE_VERIFY } from "../../llm/prompts";
+import { parseGeminiVariant } from "../../llm/geminiModels";
 
 function tryParseJSON(text) {
   const cleaned = text.replace(/```json\s?|```/g, "").trim();
@@ -250,9 +251,9 @@ export function useTouchstoneLLM({ touchstone, bits, instances, userReasons, rej
     setLlmResponse(null);
     const geminiMatch = providerId.match(/^gemini-(.+)$/);
     const provider = geminiMatch ? "gemini" : providerId;
-    const gemini_model = geminiMatch ? geminiMatch[1] : undefined;
+    const { geminiModel, thinkingLevel } = geminiMatch ? parseGeminiVariant(geminiMatch[1]) : {};
     try {
-      const result = await callLlm({ provider, system: prompt.system, user: prompt.user, geminiModel: gemini_model });
+      const result = await callLlm({ provider, system: prompt.system, user: prompt.user, geminiModel, thinkingLevel });
       applyParsedResponse(result, type, provider);
     } catch (e) {
       setLlmResponse({ provider, type, text: `Error: ${e.message}` });

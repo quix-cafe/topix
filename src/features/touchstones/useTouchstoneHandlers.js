@@ -611,7 +611,7 @@ export function useTouchstoneHandlers(ctx) {
   }, []);
 
   // One-time modernize: rename every auto-generated (non-manual) touchstone title via
-  // gemini-flash using ideal text + why-matched reasons. Writes name with
+  // the selected model using ideal text + why-matched reasons. Writes name with
   // manualName:false / autoNamed:true so the "edited" badge stays off.
   const onModernizeTitles = useCallback(async () => {
     const s = stateRef.current;
@@ -720,7 +720,7 @@ export function useTouchstoneHandlers(ctx) {
         done++;
       }
 
-      // Cooldown between touchstones — keeps gemini-flash from racing itself.
+      // Cooldown between touchstones — keeps the model from racing itself.
       if (i < targets.length - 1) await sleep(INTER_CALL_DELAY_MS);
     }
 

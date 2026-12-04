@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -28,12 +29,16 @@ from app.routes import (
     touchstones,
     workspace,
 )
+from app.services import vault_events
 from app.services.errors import ServiceError
+from app.services.vault_migration import migrate_blob_to_tables
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    vault_events.bind_loop(asyncio.get_running_loop())
     conn = init_db()
+    migrate_blob_to_tables(conn)  # one-time: legacy snapshot blob → relational tables
     # Restore any user-saved runtime settings from SQLite metadata
     row = conn.execute("SELECT value_json FROM metadata WHERE key = 'runtime_settings'").fetchone()
     if row:

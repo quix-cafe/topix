@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="TOPIX_", env_file=".env", extra="ignore")
 
     db_path: Path = REPO_ROOT / "topix_v2.db"
+    backup_dir: Path = REPO_ROOT / "backups"  # online-backup copies of db_path
+    backup_keep: int = 12  # a full DB copy each (tens of MB); the repo lives in ownCloud — TOPIX_BACKUP_DIR to move
 
     # Local filesystem sources (override with TOPIX_<NAME> env vars or backend/.env)
     audio_dir: Path = Path("/home/kai/ownCloud/Comedy/Audio")

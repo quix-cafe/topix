@@ -17,7 +17,9 @@ from pathlib import Path
 
 from app.config import settings
 from app.db.connection import init_db
-from app.services.vault_model import import_vault, read_vault
+import copy
+
+from app.services.vault_model import changes_since, import_vault, read_vault
 
 EMPTY = ([], {}, "", None)
 
@@ -75,6 +77,39 @@ def diff(a, b, path="$", out=None, limit=25):
     return out
 
 
+def check_change_feed(conn, snap: dict, rev1: int) -> None:
+    now = int(time.time() * 1000)
+    # 1. identical re-import (timestamps re-stamped, as every client save does) → no changes
+    again = copy.deepcopy(snap)
+    for b in again["topics"]:
+        b["timestamp"] = now
+    t0 = time.time()
+    c2 = import_vault(conn, again, now)
+    assert c2["changed"] == 0 and c2["revision"] == rev1, c2
+    print(f"re-import unchanged vault: {time.time() - t0:.1f}s, changed={c2['changed']}")
+
+    # 2. targeted edits → exactly those entities in the feed
+    edit = copy.deepcopy(again)
+    bit = edit["topics"][0]
+    bit["title"] = "Renamed by test"
+    gone_match = edit["matches"].pop()["id"]
+    ts = next(t for t in edit["touchstones"]["confirmed"] if len(t.get("bitIds") or []) >= 3)
+    dropped = ts["bitIds"].pop()
+    ts["instances"] = [i for i in ts["instances"] if i["bitId"] != dropped]
+    c3 = import_vault(conn, edit, now)
+    conn.commit()
+    feed = changes_since(conn, rev1)
+    got = {k: sorted(x["id"] for x in v) if isinstance(v, list) else v for k, v in feed["upserted"].items()}
+    assert feed["revision"] == rev1 + 1, feed["revision"]
+    assert got == {"topics": [bit["id"]], "touchstones": [ts["id"]]}, got
+    assert feed["deleted"] == {"matches": [gone_match]}, feed["deleted"]
+    assert feed["upserted"]["topics"][0]["title"] == "Renamed by test"
+    assert dropped not in feed["upserted"]["touchstones"][0]["bitIds"]
+    assert changes_since(conn, feed["revision"]) == {"revision": feed["revision"], "upserted": {}, "deleted": {}}
+    assert changes_since(conn, -5).get("reset") is True
+    print(f"change feed: rev {rev1}→{feed['revision']} upserted={got} deleted={feed['deleted']} ({c3['changed']} changes)")
+
+
 def by_id(items):
     return sorted(items or [], key=lambda x: str(x.get("id")))
 
@@ -91,6 +126,7 @@ def main() -> None:
         t1 = time.time()
         back = read_vault(conn)
         t2 = time.time()
+        check_change_feed(conn, snap, counts["revision"])
         conn.close()
     print(f"import {t1 - t0:.1f}s ({counts}), read {t2 - t1:.2f}s")
 

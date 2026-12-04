@@ -11,13 +11,16 @@ up to (a) references to entities that don't exist (dropped — foreign keys forb
 what `tests/test_vault_model.py` checks against the live vault.
 
 Collections are independent: `import_vault` only touches the collections present in the
-payload, and makes each one match it exactly (upserts + deletions).
+payload, and makes each one match it exactly (upserts + deletions). Rows whose content is
+unchanged are not rewritten; every real upsert/delete is recorded in `vault_changes` under a
+new `vault revision`, which feeds `changes_since()` (GET /api/v2/vault/changes).
 """
 
 from __future__ import annotations
 
 import json
 import sqlite3
+from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -151,14 +154,44 @@ def _row_to_item(spec_fields: dict, r: sqlite3.Row) -> dict:
     return item
 
 
-def _upsert(conn: sqlite3.Connection, table: str, row: dict) -> None:
+class ChangeLog:
+    """Entity ids upserted/deleted by one import, keyed by client collection name."""
+
+    def __init__(self) -> None:
+        self.upserted: dict[str, set[str]] = defaultdict(set)
+        self.deleted: dict[str, set[str]] = defaultdict(set)
+
+    def up(self, entity: str, eid: str) -> None:
+        self.upserted[entity].add(eid)
+
+    def rm(self, entity: str, eid: str) -> None:
+        self.deleted[entity].add(eid)
+        self.upserted[entity].discard(eid)
+
+    def __len__(self) -> int:
+        return sum(map(len, self.upserted.values())) + sum(map(len, self.deleted.values()))
+
+
+IGNORED_FOR_CHANGE = {"timestamp"}  # re-stamped on every client save; not a content change
+
+
+def _upsert(conn: sqlite3.Connection, table: str, row: dict) -> bool:
+    """Insert or update `row`; returns False (and writes nothing) if the content is unchanged."""
     row = {**{k: v for k, v in row.items() if k != "_extra"}, "extra_json": json.dumps(row.get("_extra") or {})}
     cols = list(row)
+    existing = conn.execute(f"SELECT {', '.join(cols)} FROM {table} WHERE id = ?", (row["id"],)).fetchone()
+    if existing is not None and all(existing[c] == row[c] for c in cols if c not in IGNORED_FOR_CHANGE):
+        stamps = [c for c in cols if c in IGNORED_FOR_CHANGE and existing[c] != row[c]]
+        if stamps:  # keep timestamps current without reporting a content change
+            conn.execute(f"UPDATE {table} SET {', '.join(f'{c} = ?' for c in stamps)} WHERE id = ?",
+                         [row[c] for c in stamps] + [row["id"]])
+        return False
     conn.execute(
         f"INSERT INTO {table}({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))}) "
         f"ON CONFLICT(id) DO UPDATE SET {', '.join(f'{c} = excluded.{c}' for c in cols if c != 'id')}",
         [row[c] for c in cols],
     )
+    return True
 
 
 def _not_null_defaults(conn: sqlite3.Connection, table: str) -> dict[str, Any]:
@@ -173,41 +206,72 @@ def _not_null_defaults(conn: sqlite3.Connection, table: str) -> dict[str, Any]:
 # ─── import ────────────────────────────────────────────────────────────────────
 
 def import_vault(conn: sqlite3.Connection, vault: dict, now_ms: int) -> dict:
-    """Write every collection present in `vault` to the tables (exact: upserts + deletes)."""
-    counts: dict[str, int] = {}
+    """Write every collection present in `vault` to the tables (exact: upserts + deletes).
+    Returns per-collection counts plus `revision`/`changed` for the change feed."""
+    log = ChangeLog()
+    counts: dict[str, Any] = {}
     if vault.get("transcripts") is not None:
-        counts["transcripts"] = _import_simple(conn, SPECS["transcripts"], vault["transcripts"], now_ms)
+        counts["transcripts"] = _import_simple(conn, "transcripts", vault["transcripts"], now_ms, log)
     if vault.get("topics") is not None:
-        counts["bits"] = _import_bits(conn, vault["topics"], now_ms)
+        counts["bits"] = _import_bits(conn, vault["topics"], now_ms, log)
     if vault.get("touchstones") is not None:
-        counts["touchstones"] = _import_touchstones(conn, vault["touchstones"], now_ms)
+        counts["touchstones"] = _import_touchstones(conn, vault["touchstones"], now_ms, log)
     if vault.get("matches") is not None:
-        counts["matches"] = _import_matches(conn, vault["matches"], now_ms)
+        counts["matches"] = _import_matches(conn, vault["matches"], now_ms, log)
     if vault.get("notes") is not None:
-        counts["notes"] = _import_simple(conn, SPECS["notes"], vault["notes"], now_ms)
+        counts["notes"] = _import_simple(conn, "notes", vault["notes"], now_ms, log)
     if vault.get("sets") is not None:
-        counts["sets"] = _import_simple(conn, SPECS["sets"], vault["sets"], now_ms)
+        counts["sets"] = _import_simple(conn, "sets", vault["sets"], now_ms, log)
     if vault.get("universalCorrections") is not None:
         # Full objects (order + flags like `pattern`) as JSON; from/to pairs mirrored into the
         # table the transcription pipeline reads.
-        conn.execute(
-            "INSERT OR REPLACE INTO metadata(key, value_json) VALUES ('vault:universalCorrections', ?)",
-            (json.dumps(vault["universalCorrections"]),),
-        )
-        conn.execute("DELETE FROM universal_corrections")
-        for c in vault["universalCorrections"]:
-            conn.execute(
-                "INSERT OR IGNORE INTO universal_corrections(from_text, to_text) VALUES (?, ?)",
-                (c.get("from") or "", c.get("to") or ""),
-            )
+        if _put_meta(conn, "vault:universalCorrections", vault["universalCorrections"]):
+            log.up("universalCorrections", "*")
+            conn.execute("DELETE FROM universal_corrections")
+            for c in vault["universalCorrections"]:
+                conn.execute(
+                    "INSERT OR IGNORE INTO universal_corrections(from_text, to_text) VALUES (?, ?)",
+                    (c.get("from") or "", c.get("to") or ""),
+                )
         counts["universalCorrections"] = len(vault["universalCorrections"])
     for key in SIDE_KEYS:
-        if vault.get(key) is not None:
-            conn.execute(
-                "INSERT OR REPLACE INTO metadata(key, value_json) VALUES (?, ?)",
-                (f"vault:{key}", json.dumps(vault[key])),
-            )
+        if vault.get(key) is not None and _put_meta(conn, f"vault:{key}", vault[key]):
+            log.up(key, "*")
+    counts["changed"] = len(log)
+    counts["revision"] = _record_changes(conn, log, now_ms)
     return counts
+
+
+def _put_meta(conn, key: str, value: Any) -> bool:
+    text = json.dumps(value)
+    row = conn.execute("SELECT value_json FROM metadata WHERE key = ?", (key,)).fetchone()
+    if row and row[0] == text:
+        return False
+    conn.execute("INSERT OR REPLACE INTO metadata(key, value_json) VALUES (?, ?)", (key, text))
+    return True
+
+
+CHANGES_KEEP_REVISIONS = 1000
+
+
+def current_revision(conn) -> int:
+    row = conn.execute("SELECT value_json FROM metadata WHERE key = 'vault:revision'").fetchone()
+    return int(json.loads(row[0])) if row else 0
+
+
+def _record_changes(conn, log: ChangeLog, now_ms: int) -> int:
+    rev = current_revision(conn)
+    if not len(log):
+        return rev
+    rev += 1
+    rows = [(rev, e, i, "upsert", now_ms) for e, ids in log.upserted.items() for i in ids]
+    rows += [(rev, e, i, "delete", now_ms) for e, ids in log.deleted.items() for i in ids]
+    conn.executemany(
+        "INSERT OR REPLACE INTO vault_changes(revision, entity, entity_id, op, created_at) VALUES (?, ?, ?, ?, ?)", rows
+    )
+    conn.execute("DELETE FROM vault_changes WHERE revision <= ?", (rev - CHANGES_KEEP_REVISIONS,))
+    conn.execute("INSERT OR REPLACE INTO metadata(key, value_json) VALUES ('vault:revision', ?)", (json.dumps(rev),))
+    return rev
 
 
 def _fill_required(conn, table: str, row: dict, now_ms: int) -> dict:
@@ -217,7 +281,8 @@ def _fill_required(conn, table: str, row: dict, now_ms: int) -> dict:
     return row
 
 
-def _import_simple(conn, spec: Spec, items: list[dict], now_ms: int) -> int:
+def _import_simple(conn, entity: str, items: list[dict], now_ms: int, log: ChangeLog) -> int:
+    spec = SPECS[entity]
     keep = set()
     for item in items:
         if not item.get("id"):
@@ -226,14 +291,16 @@ def _import_simple(conn, spec: Spec, items: list[dict], now_ms: int) -> int:
         row = _item_to_row(spec.fields, item, spec.special_keys)
         if spec.to_row:
             spec.to_row(item, row)
-        _upsert(conn, spec.table, _fill_required(conn, spec.table, row, now_ms))
+        if _upsert(conn, spec.table, _fill_required(conn, spec.table, row, now_ms)):
+            log.up(entity, item["id"])
     stale = [r[0] for r in conn.execute(f"SELECT id FROM {spec.table}") if r[0] not in keep]
     for sid in stale:
         conn.execute(f"DELETE FROM {spec.table} WHERE id = ?", (sid,))
+        log.rm(entity, sid)
     return len(keep)
 
 
-def _import_bits(conn, items: list[dict], now_ms: int) -> int:
+def _import_bits(conn, items: list[dict], now_ms: int, log: ChangeLog) -> int:
     transcript_ids = {r[0] for r in conn.execute("SELECT id FROM transcripts")}
     spec = SPECS["topics"]
     keep = set()
@@ -247,31 +314,41 @@ def _import_bits(conn, items: list[dict], now_ms: int) -> int:
         if tid and tid not in transcript_ids:  # FK: keep the reference losslessly in extra
             row["transcript_id"] = None
             row["_extra"]["_transcriptIdUnresolved"] = tid
-        _upsert(conn, "bits", _fill_required(conn, "bits", row, now_ms))
-        rebuild_bit_fts(conn, item["id"])
+        if _upsert(conn, "bits", _fill_required(conn, "bits", row, now_ms)):
+            rebuild_bit_fts(conn, item["id"])
+            log.up("topics", item["id"])
     for bid in [r[0] for r in conn.execute("SELECT id FROM bits") if r[0] not in keep]:
+        # Cascading deletes take matches/memberships with the bit: report those too
+        for (mid,) in conn.execute("SELECT id FROM matches WHERE source_id = ? OR target_id = ?", (bid, bid)).fetchall():
+            log.rm("matches", mid)
+        for (tid,) in conn.execute("SELECT touchstone_id FROM touchstone_bits WHERE bit_id = ?", (bid,)).fetchall():
+            log.up("touchstones", tid)
         conn.execute("DELETE FROM bits_fts WHERE bit_id = ?", (bid,))
         conn.execute("DELETE FROM bits_vec WHERE bit_id = ?", (bid,))
         conn.execute("DELETE FROM bits WHERE id = ?", (bid,))  # cascades meta/matches/memberships
+        log.rm("topics", bid)
     return len(keep)
 
 
-def _import_matches(conn, items: list[dict], now_ms: int) -> int:
+def _import_matches(conn, items: list[dict], now_ms: int, log: ChangeLog) -> int:
     bit_ids = {r[0] for r in conn.execute("SELECT id FROM bits")}
     spec = SPECS["matches"]
-    conn.execute("DELETE FROM matches")
-    n = 0
+    keep = set()
     for item in items:
         if not item.get("id") or item.get("sourceId") not in bit_ids or item.get("targetId") not in bit_ids:
             continue  # FK: references to deleted bits are dropped
+        keep.add(item["id"])
         row = _item_to_row(spec.fields, item, spec.special_keys)
         spec.to_row(item, row)
-        _upsert(conn, "matches", _fill_required(conn, "matches", row, now_ms))
-        n += 1
-    return n
+        if _upsert(conn, "matches", _fill_required(conn, "matches", row, now_ms)):
+            log.up("matches", item["id"])
+    for mid in [r[0] for r in conn.execute("SELECT id FROM matches") if r[0] not in keep]:
+        conn.execute("DELETE FROM matches WHERE id = ?", (mid,))
+        log.rm("matches", mid)
+    return len(keep)
 
 
-def _import_touchstones(conn, grouped: dict, now_ms: int) -> int:
+def _import_touchstones(conn, grouped: dict, now_ms: int, log: ChangeLog) -> int:
     bit_ids = {r[0] for r in conn.execute("SELECT id FROM bits")}
     keep = set()
     for category in CATEGORIES:
@@ -289,20 +366,27 @@ def _import_touchstones(conn, grouped: dict, now_ms: int) -> int:
             for key in ("bitIds", "instances", "coreBitIds", "removedBitIds"):
                 if key not in ts:
                     row["_extra"].setdefault("_absent", []).append(key)
-            _upsert(conn, "touchstones", _fill_required(conn, "touchstones", row, now_ms))
-            _import_membership(conn, tid, ts, bit_ids, now_ms)
+            changed = _upsert(conn, "touchstones", _fill_required(conn, "touchstones", row, now_ms))
+            if _import_membership(conn, tid, ts, bit_ids, now_ms) or changed:
+                log.up("touchstones", tid)
     for tid in [r[0] for r in conn.execute("SELECT id FROM touchstones") if r[0] not in keep]:
         conn.execute("DELETE FROM touchstones_vec WHERE touchstone_id = ?", (tid,))
         conn.execute("DELETE FROM touchstones WHERE id = ?", (tid,))
+        log.rm("touchstones", tid)
     unlinked = grouped.get("_unlinkedPairs")
-    if unlinked is not None:
-        conn.execute("INSERT OR REPLACE INTO metadata(key, value_json) VALUES ('vault:_unlinkedPairs', ?)", (json.dumps(unlinked),))
+    if unlinked is not None and _put_meta(conn, "vault:_unlinkedPairs", unlinked):
+        log.up("unlinkedPairs", "*")
     return len(keep)
 
 
-def _import_membership(conn, tid: str, ts: dict, bit_ids: set[str], now_ms: int) -> None:
+MEMBER_COLS = ("bit_id", "is_core", "instance_number", "confidence", "match_percentage", "relationship",
+               "communion_status", "communion_score", "communion_reasoning", "extra_json")
+
+
+def _import_membership(conn, tid: str, ts: dict, bit_ids: set[str], now_ms: int) -> bool:
     """One touchstone_bits row per bit in bitIds ∪ instances ∪ coreBitIds, recording which
-    list(s) it appears in and its position there, so all three lists rebuild exactly."""
+    list(s) it appears in and its position there, so all three lists rebuild exactly.
+    Returns True if membership or removed-bit lists changed."""
     rows: dict[str, dict] = {}
 
     def row_for(bid: str) -> dict:
@@ -324,27 +408,36 @@ def _import_membership(conn, tid: str, ts: dict, bit_ids: set[str], now_ms: int)
     for i, bid in enumerate(ts.get("coreBitIds") or []):
         row_for(bid)["extra"]["_coreOrder"] = i
 
-    conn.execute("DELETE FROM touchstone_bits WHERE touchstone_id = ?", (tid,))
+    new_rows = []
     for bid, r in rows.items():
         if bid not in bit_ids:
             continue  # FK: membership of deleted bits is dropped
         cols = {**INSTANCE_DEFAULTS, **{k: v for k, v in r["cols"].items() if v is not None}}
-        conn.execute(
-            """INSERT INTO touchstone_bits(touchstone_id, bit_id, is_core, instance_number, confidence,
-                   match_percentage, relationship, communion_status, communion_score, communion_reasoning, extra_json)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (tid, bid, 1 if "_coreOrder" in r["extra"] else 0, cols["instance_number"], cols["confidence"],
-             cols["match_percentage"], cols["relationship"], cols.get("communion_status"),
-             cols.get("communion_score"), cols.get("communion_reasoning"), json.dumps(r["extra"])),
+        new_rows.append((bid, 1 if "_coreOrder" in r["extra"] else 0, cols["instance_number"], cols["confidence"],
+                         cols["match_percentage"], cols["relationship"], cols.get("communion_status"),
+                         cols.get("communion_score"), cols.get("communion_reasoning"), json.dumps(r["extra"])))
+    new_rows.sort()
+    old_rows = sorted(tuple(r) for r in conn.execute(
+        f"SELECT {', '.join(MEMBER_COLS)} FROM touchstone_bits WHERE touchstone_id = ?", (tid,)))
+    new_removed = [b for b in dict.fromkeys(ts.get("removedBitIds") or []) if b in bit_ids]
+    old_removed = [r[0] for r in conn.execute(
+        "SELECT bit_id FROM touchstone_removed_bits WHERE touchstone_id = ? ORDER BY created_at", (tid,))]
+    changed = False
+    if new_rows != old_rows:
+        conn.execute("DELETE FROM touchstone_bits WHERE touchstone_id = ?", (tid,))
+        conn.executemany(
+            f"INSERT INTO touchstone_bits(touchstone_id, {', '.join(MEMBER_COLS)}) VALUES (?, {', '.join('?' * len(MEMBER_COLS))})",
+            [(tid, *r) for r in new_rows],
         )
-
-    conn.execute("DELETE FROM touchstone_removed_bits WHERE touchstone_id = ?", (tid,))
-    for i, rbid in enumerate(ts.get("removedBitIds") or []):
-        if rbid in bit_ids:
-            conn.execute(
-                "INSERT OR IGNORE INTO touchstone_removed_bits(touchstone_id, bit_id, created_at) VALUES (?, ?, ?)",
-                (tid, rbid, now_ms + i),  # created_at preserves list order
-            )
+        changed = True
+    if new_removed != old_removed:
+        conn.execute("DELETE FROM touchstone_removed_bits WHERE touchstone_id = ?", (tid,))
+        conn.executemany(
+            "INSERT INTO touchstone_removed_bits(touchstone_id, bit_id, created_at) VALUES (?, ?, ?)",
+            [(tid, b, now_ms + i) for i, b in enumerate(new_removed)],  # created_at preserves list order
+        )
+        changed = True
+    return changed
 
 
 # ─── read model ────────────────────────────────────────────────────────────────
@@ -420,3 +513,59 @@ def _read_touchstones(conn) -> dict:
     if row:
         grouped["_unlinkedPairs"] = json.loads(row["value_json"])
     return grouped
+
+
+# ─── change feed ───────────────────────────────────────────────────────────────
+
+def _read_simple(conn, entity: str, ids: list[str]) -> list[dict]:
+    spec = SPECS[entity]
+    rows = conn.execute(f"SELECT * FROM {spec.table} WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(ids),))
+    out = []
+    for r in rows:
+        item = _row_to_item(spec.fields, r)
+        if entity == "topics":
+            unresolved = item.pop("_transcriptIdUnresolved", None)
+            if unresolved:
+                item["transcriptId"] = unresolved
+            _bit_pos_from_row(r, item)
+        out.append(item)
+    return out
+
+
+def _read_side(conn, key: str) -> Any:
+    meta_key = "vault:_unlinkedPairs" if key == "unlinkedPairs" else f"vault:{key}"
+    row = conn.execute("SELECT value_json FROM metadata WHERE key = ?", (meta_key,)).fetchone()
+    return json.loads(row["value_json"]) if row else None
+
+
+def changes_since(conn: sqlite3.Connection, since: int) -> dict:
+    """Entities changed after revision `since`, in client shape:
+    {revision, upserted: {topics: [...], touchstones: [...with category], noteListMeta: value, ...},
+     deleted: {matches: [ids], ...}} — or {revision, reset: true} if `since` predates the log."""
+    rev = current_revision(conn)
+    if since >= rev:
+        return {"revision": rev, "upserted": {}, "deleted": {}}
+    oldest = conn.execute("SELECT MIN(revision) FROM vault_changes").fetchone()[0]
+    if oldest is None or since < oldest - 1:
+        return {"revision": rev, "reset": True}
+    last_op: dict[tuple[str, str], str] = {}
+    for r in conn.execute(
+        "SELECT entity, entity_id, op FROM vault_changes WHERE revision > ? ORDER BY revision", (since,)
+    ):
+        last_op[(r["entity"], r["entity_id"])] = r["op"]
+    up: dict[str, list[str]] = defaultdict(list)
+    deleted: dict[str, list[str]] = defaultdict(list)
+    for (entity, eid), op in last_op.items():
+        (up if op == "upsert" else deleted)[entity].append(eid)
+
+    upserted: dict[str, Any] = {}
+    for entity, ids in up.items():
+        if entity in ("transcripts", "topics", "matches", "notes", "sets"):
+            upserted[entity] = _read_simple(conn, entity, ids)
+        elif entity == "touchstones":
+            wanted = set(ids)
+            grouped = _read_touchstones(conn)
+            upserted[entity] = [t for cat in CATEGORIES for t in grouped.get(cat, []) if t["id"] in wanted]
+        else:  # whole-value side data: universalCorrections, noteListMeta, removedJournals, unlinkedPairs
+            upserted[entity] = _read_side(conn, entity)
+    return {"revision": rev, "upserted": upserted, "deleted": dict(deleted)}

@@ -222,3 +222,14 @@ CREATE TABLE IF NOT EXISTS vault_snapshot_history (
     reason TEXT NOT NULL,
     value_json TEXT NOT NULL
 );
+
+-- Change feed: every vault write transaction that changes content bumps metadata
+-- 'vault:revision' and records the touched entities (client collection names) here.
+CREATE TABLE IF NOT EXISTS vault_changes (
+    revision INTEGER NOT NULL,
+    entity TEXT NOT NULL,
+    entity_id TEXT NOT NULL,
+    op TEXT NOT NULL,  -- upsert | delete
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (revision, entity, entity_id)
+);

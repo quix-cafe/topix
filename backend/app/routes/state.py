@@ -1,35 +1,35 @@
-"""Whole-vault IndexedDB ⇄ SQLite mirror (/state/sync, /state/load).
+"""Vault state API. The relational tables are the source of truth (see
+docs/architecture/backend-ownership.md); these endpoints bridge the client's whole-collection
+saves onto them until per-collection commands replace /state/sync (P2).
 
-Handlers are plain `def` (run in the threadpool): they do multi-second blocking SQLite work
-that would otherwise stall the event loop and every other request (e.g. /health).
-
-Transitional: replaced by granular REST in Phase 3.
+Handlers are plain `def` (run in the threadpool): their blocking SQLite work would otherwise
+stall the event loop and every other request (e.g. /health). Only the SSE stream is async.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import time
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict
 
 from app.db.connection import get_conn
-from app.services.vault_model import import_vault
-from app.services.errors import NotFound
-
-log = logging.getLogger(__name__)
+from app.services import backups, vault_events
+from app.services.vault_migration import is_authoritative, mark_authoritative
+from app.services.vault_model import changes_since, current_revision, import_vault, read_vault
 
 router = APIRouter(tags=["state"])
+log = logging.getLogger(__name__)
 
-
-# ─── 4. Authoritative SQLite State Sync & Hydration ───────────────────────────
+SHRINK_RATIO = 0.8  # back up first when a sync drops a collection below 80% of its size
 
 
 class VaultSyncPayload(BaseModel):
-    # Any other client-owned key (noteListMeta, removedJournals, …) is kept verbatim in
-    # the snapshot so the server copy is lossless.
+    # Other client-owned keys (noteListMeta, removedJournals, …) are accepted as-is.
     model_config = ConfigDict(extra="allow")
 
     transcripts: list[dict] | None = None
@@ -41,226 +41,103 @@ class VaultSyncPayload(BaseModel):
     universalCorrections: list[dict] | None = None
 
 
-HISTORY_KEEP = 30
-HISTORY_MIN_INTERVAL_MS = 60 * 60 * 1000
-SHRINK_RATIO = 0.8  # archive when a collection drops below 80% of its previous size
+COUNT_SQL = {
+    "transcripts": "SELECT COUNT(*) FROM transcripts",
+    "topics": "SELECT COUNT(*) FROM bits",
+    "matches": "SELECT COUNT(*) FROM matches",
+    "notes": "SELECT COUNT(*) FROM notes",
+    "sets": "SELECT COUNT(*) FROM sets",
+    "touchstones": "SELECT COUNT(*) FROM touchstones",
+}
 
 
-def _size(v) -> int:
-    if isinstance(v, list):
-        return len(v)
-    if isinstance(v, dict):  # touchstones: {confirmed, possible, rejected}
-        return sum(len(x) for x in v.values() if isinstance(x, list))
-    return 0
+def _incoming_size(key: str, value) -> int:
+    if key == "touchstones":
+        return sum(len(value.get(c) or []) for c in ("confirmed", "possible", "rejected"))
+    return len(value)
 
 
-def _archive_if_needed(conn, previous: dict, incoming: dict, now_ms: int, previous_json: str) -> None:
-    """Keep the pre-sync snapshot when this sync shrinks a collection sharply (the
-    signature of an accidental empty/partial save), or hourly as a routine checkpoint."""
-    shrunk = [
-        f"{k} {_size(previous[k])}→{_size(v)}"
-        for k, v in incoming.items()
-        if k in previous and _size(previous[k]) > 0 and _size(v) < _size(previous[k]) * SHRINK_RATIO
-    ]
-    last = conn.execute("SELECT MAX(saved_at) FROM vault_snapshot_history").fetchone()[0] or 0
-    if not shrunk and now_ms - last < HISTORY_MIN_INTERVAL_MS:
-        return
-    reason = ("shrink: " + ", ".join(shrunk)) if shrunk else "hourly"
-    if shrunk:
-        log.warning("state/sync shrinks %s — previous snapshot archived", ", ".join(shrunk))
-    conn.execute(
-        "INSERT INTO vault_snapshot_history(saved_at, reason, value_json) VALUES (?, ?, ?)",
-        (now_ms, reason, previous_json),
-    )
-    conn.execute(
-        "DELETE FROM vault_snapshot_history WHERE id NOT IN "
-        "(SELECT id FROM vault_snapshot_history ORDER BY id DESC LIMIT ?)",
-        (HISTORY_KEEP,),
-    )
-
-
-@router.get("/state/history")
-def v2_state_history() -> dict:
-    """Archived snapshots (newest first), for recovery."""
-    with get_conn() as conn:
-        rows = conn.execute(
-            "SELECT id, saved_at, reason, LENGTH(value_json) AS bytes FROM vault_snapshot_history ORDER BY id DESC"
-        ).fetchall()
-    return {"history": [dict(r) for r in rows]}
-
-
-@router.post("/state/history/{history_id}/restore")
-def v2_state_restore(history_id: int) -> dict:
-    """Make an archived snapshot current again (the current one is archived first)."""
-    now_ms = int(time.time() * 1000)
-    with get_conn() as conn:
-        row = conn.execute("SELECT value_json FROM vault_snapshot_history WHERE id = ?", (history_id,)).fetchone()
-        if not row:
-            raise NotFound(f"No archived snapshot {history_id}")
-        current = conn.execute("SELECT value_json FROM metadata WHERE key = 'ui_vault_snapshot'").fetchone()
-        if current:
-            conn.execute(
-                "INSERT INTO vault_snapshot_history(saved_at, reason, value_json) VALUES (?, ?, ?)",
-                (now_ms, f"before restore of #{history_id}", current["value_json"]),
-            )
-        restored = {**json.loads(row["value_json"]), "_syncedAt": now_ms}
-        conn.execute(
-            "INSERT OR REPLACE INTO metadata(key, value_json) VALUES ('ui_vault_snapshot', ?)",
-            (json.dumps(restored),),
-        )
-        import_vault(conn, restored, now_ms)
-        conn.commit()
-    return {"ok": True, "restored": history_id, "syncedAt": now_ms}
+def _shrinks(conn, payload: dict) -> list[str]:
+    out = []
+    for key, sql in COUNT_SQL.items():
+        if payload.get(key) is None:
+            continue
+        before, after = conn.execute(sql).fetchone()[0], _incoming_size(key, payload[key])
+        if before > 0 and after < before * SHRINK_RATIO:
+            out.append(f"{key} {before}→{after}")
+    return out
 
 
 @router.post("/state/sync")
 def v2_state_sync(req: VaultSyncPayload) -> dict:
-    """Persist UI vault state into SQLite and keep `bits` + `bits_fts` + touchstone exclusions fresh."""
+    """Write the client's collections to the tables (exact per collection; unchanged rows are
+    skipped). Takes a DB backup first if a collection shrinks sharply, else at most hourly."""
     now_ms = int(time.time() * 1000)
-    snapshot = req.model_dump(exclude_none=True)
-
+    payload = req.model_dump(exclude_none=True)
     with get_conn() as conn:
-        # Merge into persisted UI snapshot so partial updates never wipe other keys
-        existing_row = conn.execute(
-            "SELECT value_json FROM metadata WHERE key = 'ui_vault_snapshot'"
-        ).fetchone()
-        merged = json.loads(existing_row["value_json"]) if existing_row else {}
-        if existing_row:
-            _archive_if_needed(conn, merged, snapshot, now_ms, existing_row["value_json"])
-        merged.update(snapshot)
-        merged["_syncedAt"] = now_ms
-        conn.execute(
-            "INSERT OR REPLACE INTO metadata(key, value_json) VALUES ('ui_vault_snapshot', ?)",
-            (json.dumps(merged),),
-        )
-
-        counts = import_vault(conn, snapshot, now_ms)
-
-        conn.commit()
-
+        shrunk = _shrinks(conn, payload)
+    if shrunk:
+        name = backups.make_backup("before-shrink")
+        log.warning("state/sync shrinks %s — backed up to %s", ", ".join(shrunk), name)
+    else:
+        backups.backup_if_due()
+    with get_conn() as conn:
+        counts = import_vault(conn, payload, now_ms)
+        mark_authoritative(conn)
+    if counts["changed"]:
+        vault_events.publish({"revision": counts["revision"]})
     return {"ok": True, "syncedAt": now_ms, **counts}
 
 
 @router.get("/state/load")
 def v2_state_load() -> dict:
-    """Hydrate UI vault state from SQLite.
-
-    Returns the client-synced snapshot when one exists (`hasSnapshot: true`, with the
-    server time of the last sync in `_syncedAt`); otherwise a best-effort reconstruction
-    from the relational tables (`hasSnapshot: false` — lossy: touchstones lack
-    `instances`), which clients must not treat as authoritative.
-    """
+    """The whole vault in client shape, built from the tables. `hasSnapshot` is false until a
+    client has pushed its vault (the tables may then hold an older import — not authoritative)."""
     with get_conn() as conn:
-        row = conn.execute(
-            "SELECT value_json FROM metadata WHERE key = 'ui_vault_snapshot'"
-        ).fetchone()
-        if row:
-            return {**json.loads(row["value_json"]), "hasSnapshot": True}
+        return {**read_vault(conn), "hasSnapshot": is_authoritative(conn), "revision": current_revision(conn)}
 
-        # Reconstruct cleanly from relational tables if no UI snapshot exists yet
-        transcripts = [
-            {
-                "id": r["id"],
-                "name": r["name"],
-                "text": r["text"],
-                "timestamp": r["timestamp"],
-            }
-            for r in conn.execute("SELECT id, name, text, timestamp FROM transcripts ORDER BY timestamp DESC").fetchall()
-        ]
-        topics = [
-            {
-                "id": r["id"],
-                "transcriptId": r["transcript_id"],
-                "sourceFile": r["source_file"],
-                "title": r["title"],
-                "summary": r["summary"],
-                "fullText": r["full_text"],
-                "textPosition": {"startChar": r["start_char"], "endChar": r["end_char"]},
-                "tags": json.loads(r["tags_json"] or "[]"),
-                "keywords": json.loads(r["keywords_json"] or "[]"),
-                "timestamp": r["timestamp"],
-            }
-            for r in conn.execute("SELECT * FROM bits ORDER BY timestamp DESC").fetchall()
-        ]
-        matches = [
-            {
-                "id": r["id"],
-                "sourceId": r["source_id"],
-                "targetId": r["target_id"],
-                "confidence": r["confidence"],
-                "matchPercentage": r["match_percentage"],
-                "relationship": r["relationship"],
-                "reason": r["reason"],
-                "timestamp": r["timestamp"],
-            }
-            for r in conn.execute("SELECT * FROM matches").fetchall()
-        ]
-        notes = [
-            {
-                "id": r["id"],
-                "title": r["title"],
-                "text": r["text"],
-                "source": r["source"],
-                "generation": r["generation"],
-                "date": r["date"],
-                "tags": json.loads(r["tags_json"] or "[]"),
-                "sourceFile": r["source_file"],
-                "timestamp": r["timestamp"],
-            }
-            for r in conn.execute("SELECT * FROM notes ORDER BY timestamp DESC").fetchall()
-        ]
-        sets = [
-            {
-                "id": r["id"],
-                "name": r["name"],
-                "items": json.loads(r["items_json"] or "[]"),
-                "createdAt": r["created_at"],
-                "updatedAt": r["updated_at"],
-            }
-            for r in conn.execute("SELECT * FROM sets ORDER BY updated_at DESC").fetchall()
-        ]
-        corrections = [
-            {"from": r["from_text"], "to": r["to_text"]}
-            for r in conn.execute("SELECT from_text, to_text FROM universal_corrections").fetchall()
-        ]
-        ts_grouped: dict[str, list[dict]] = {"confirmed": [], "possible": [], "rejected": []}
-        for r in conn.execute("SELECT * FROM touchstones").fetchall():
-            bit_ids = [
-                b["bit_id"]
-                for b in conn.execute(
-                    "SELECT bit_id FROM touchstone_bits WHERE touchstone_id = ?", (r["id"],)
-                ).fetchall()
-            ]
-            removed_ids = [
-                b["bit_id"]
-                for b in conn.execute(
-                    "SELECT bit_id FROM touchstone_removed_bits WHERE touchstone_id = ?", (r["id"],)
-                ).fetchall()
-            ]
-            cat = r["category"] if r["category"] in ts_grouped else "possible"
-            ts_grouped[cat].append(
-                {
-                    "id": r["id"],
-                    "name": r["name"],
-                    "keyword": r["keyword"],
-                    "summary": r["summary"],
-                    "category": cat,
-                    "idealText": r["ideal_text"],
-                    "bitIds": bit_ids,
-                    "removedBitIds": removed_ids,
-                    "frequency": len(bit_ids),
-                    "tags": json.loads(r["tags_json"] or "[]"),
-                    "timestamp": r["timestamp"],
-                }
-            )
 
-    return {
-        "transcripts": transcripts,
-        "topics": topics,
-        "matches": matches,
-        "touchstones": ts_grouped,
-        "notes": notes,
-        "sets": sets,
-        "universalCorrections": corrections,
-        "hasSnapshot": False,
-    }
+@router.get("/vault/changes")
+def v2_vault_changes(since: int = 0) -> dict:
+    """Entities changed after revision `since` (see vault_model.changes_since)."""
+    with get_conn() as conn:
+        return changes_since(conn, since)
+
+
+@router.get("/vault/events")
+async def v2_vault_events(request: Request):
+    """SSE stream of `{"revision": n}` (or `{"reset": true}` after a restore)."""
+    q = vault_events.subscribe()
+
+    async def stream():
+        try:
+            with get_conn() as conn:
+                yield f"data: {json.dumps({'revision': current_revision(conn)})}\n\n"
+            while not await request.is_disconnected():
+                try:
+                    event = await asyncio.wait_for(q.get(), timeout=15)
+                    yield f"data: {json.dumps(event)}\n\n"
+                except asyncio.TimeoutError:
+                    yield ": keep-alive\n\n"
+        finally:
+            vault_events.unsubscribe(q)
+
+    return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+
+
+@router.get("/state/backups")
+def v2_list_backups() -> dict:
+    return {"backups": backups.list_backups()}
+
+
+@router.post("/state/backups")
+def v2_make_backup() -> dict:
+    return {"ok": True, "name": backups.make_backup("manual")}
+
+
+@router.post("/state/backups/{name}/restore")
+def v2_restore_backup(name: str) -> dict:
+    """Restore a DB backup over the live database; clients reload the vault."""
+    safety = backups.restore_backup(name)
+    vault_events.publish({"reset": True})
+    return {"ok": True, "restored": name, "safetyBackup": safety}

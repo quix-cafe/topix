@@ -14,7 +14,19 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="TOPIX_", env_file=".env", extra="ignore")
 
     db_path: Path = REPO_ROOT / "topix_v2.db"
+
+    # Local filesystem sources (override with TOPIX_<NAME> env vars or backend/.env)
     audio_dir: Path = Path("/home/kai/ownCloud/Comedy/Audio")
+    vault_dir: Path = Path("/home/kai/ownCloud/Comedy")  # Obsidian vault for joke export
+    clickup_csv: Path = Path("/home/kai/ownCloud/Comedy/clickup/data.csv")
+    keep_dir: Path = Path("/home/kai/ownCloud/skydown/keep")
+    journal_dir: Path = Path("/home/kai/ownCloud/skydown/journals")
+    local_config_file: Path = REPO_ROOT / ".topix-config.json"  # API keys, ollama-high model
+
+    # Claude/Gemini web-UI passthrough (backend/passthru/server.py)
+    passthru_url: str = "http://127.0.0.1:8899"
+    passthru_script: Path = BACKEND_DIR / "passthru" / "server.py"
+    passthru_log: Path = REPO_ROOT / "passthru.log"
 
     ollama_url: str = "http://127.0.0.1:11434"
     llm_model: str = "qwen3.5:9b"

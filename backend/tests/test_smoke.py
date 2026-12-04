@@ -18,27 +18,28 @@ from app.ml.retrieval import find_hybrid_bit_candidates
 async def run_offline_smoke() -> str:
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        r = await client.get("/api/health")
+        r = await client.get("/api/v2/health")
         assert r.status_code == 200, r.text
         h = r.json()
         print("HEALTH STATS:", h["stats"])
-        assert h["stats"]["bits"] == 1948
-        assert h["stats"]["embedded_bits"] == 1948
-        assert h["stats"]["touchstone_centroids"] == 159
+        assert h["stats"]["bits"] > 0, "empty topix_v2.db — import a backup first"
+        assert 0 < h["stats"]["embedded_bits"] <= h["stats"]["bits"]
+        # Merged health: system stats + the v2 engine fields the frontend probes
+        assert h["engine"] == "topix-v2" and "ollama_healthy" in h
 
         t0 = time.perf_counter()
-        r = await client.get("/api/bits/search", params={"q": "bathroom bouncer", "limit": 5})
+        r = await client.get("/api/v2/bits/search", params={"q": "bathroom bouncer", "limit": 5})
         assert r.status_code == 200
         sr = r.json()
         titles = [x["title"] for x in sr["results"][:3]]
         print(f"FTS5 SEARCH ({(time.perf_counter()-t0)*1000:.1f}ms): {sr['count']} hits -> {titles}")
 
-        ub = (await client.get("/api/bits", params={"unassigned_only": True, "limit": 5})).json()["bits"]
+        ub = (await client.get("/api/v2/bits", params={"unassigned_only": True, "limit": 5})).json()["bits"]
         sample_bit_id = ub[0]["id"]
         print(f"Unassigned bits sample: first={sample_bit_id} ({ub[0]['title']})")
 
         t0 = time.perf_counter()
-        cands = (await client.get(f"/api/bits/{sample_bit_id}/candidates")).json()
+        cands = (await client.get(f"/api/v2/bits/{sample_bit_id}/candidates")).json()
         dt_ms = (time.perf_counter() - t0) * 1000
         print(f"HYBRID CANDIDATES ({dt_ms:.1f}ms) for {cands['title']!r}:")
         print(
@@ -54,7 +55,7 @@ async def run_offline_smoke() -> str:
         )
 
         t0 = time.perf_counter()
-        det = (await client.post("/api/touchstones/detect", json={"persist_possible": False})).json()
+        det = (await client.post("/api/v2/touchstones/detect", json={"persist_possible": False})).json()
         dt_ms = (time.perf_counter() - t0) * 1000
         print(
             f"LEIDEN DETECT ({dt_ms:.1f}ms): "

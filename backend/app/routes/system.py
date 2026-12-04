@@ -41,7 +41,10 @@ async def health() -> dict:
         }
     return {
         "status": "ok",
+        "ok": True,
+        "engine": "topix-v2",
         "version": "2.0.0",
+        "ollama_healthy": ollama["healthy"],
         "db_path": str(settings.db_path),
         "config": {
             "llm_model": settings.llm_model,

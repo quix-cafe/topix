@@ -1,4 +1,4 @@
-import ComedyParser from './comedy-parser'
+import ComedyParser from './app/TopixApp'
 
 function App() {
   return <ComedyParser />

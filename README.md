@@ -1,37 +1,55 @@
 # Topix
 
-Comedy transcript parser that identifies repeated jokes across performances. Upload transcripts, extract bits via local LLM, and build a searchable database of recurring touchstones.
+Comedy transcript parser that identifies repeated jokes across performances. Transcribe
+sets, extract bits with a local LLM, and build a searchable database of recurring touchstones.
 
 ## Stack
 
-- React 19 SPA (Vite, no TypeScript)
-- Local LLM via [Ollama](https://ollama.ai) (default: `qwen3.5:9b`)
-- Text embeddings via Ollama (default: `mxbai-embed-large`)
-- IndexedDB for client-side persistence
-- Node.js backend server (port 3001) for audio and file management
+- **Frontend:** React 19 SPA (Vite, no TypeScript), Sigma.js v4 WebGL graph — `src/`
+- **Backend:** Python FastAPI on `:8000` — SQLite (`topix_v2.db`, FTS5 + `sqlite-vec`),
+  hybrid retrieval, Leiden clustering, faster-whisper, YAMNet laugh detection — `backend/`
+- **LLMs:** [Ollama](https://ollama.com) (`qwen3.5:9b`, `qwen3-embedding:0.6b`), plus optional
+  Claude/Gemini through the web-UI passthru (`backend/passthru/`)
 
-## Setup
+## Quick Start
 
 ```bash
+# 1. Pull required Ollama models
+ollama pull qwen3.5:9b
+ollama pull qwen3-embedding:0.6b
+
+# 2. Install backend + frontend dependencies
+#    (`uv sync` removes anything not listed — always pass every extra you use;
+#     add `--extra eval` for the benchmark)
+uv sync --directory backend --extra asr --extra passthru
 npm install
 
-# App only (no audio features)
-npm run dev
+# 3. (Optional) Import a Topix v1 JSON backup into topix_v2.db
+PYTHONPATH=backend backend/.venv/bin/python -m app.db.migrate_v1 \
+  --backup topix-backup-2026-12-02.json --overwrite
 
-# App + backend server
-npm run dev:full
+# 4. Run UI (:5173, proxies /api → :8000) + backend (:8000)
+npm run dev
 ```
 
-Requires Ollama running locally on port 11434.
+- **App UI:** `http://localhost:5173/`
+- **API docs (Swagger):** `http://127.0.0.1:8000/docs`
 
-### Recommended Ollama models
+Local paths (audio dir, Obsidian vault, ClickUp/Keep/journal sources) default to this
+machine's layout in `backend/app/config.py`; override any of them with `TOPIX_*` env vars
+(e.g. `TOPIX_AUDIO_DIR=/path/to/audio`) or `backend/.env`.
+
+### Claude / Gemini passthru
+
+`backend/passthru/` drives the claude.ai / gemini.google.com web UIs in your own Chrome over
+CDP (`:9222`). The backend spawns it on demand (`:8899`, log in `passthru.log`) the first time
+a `claude`/`gemini` model is used; the browser only talks to `/api/passthru/*` and
+`/api/llm/call`. Its standalone test page is `http://127.0.0.1:8899/`.
 
 ```bash
-ollama pull qwen3.5:9b          # default parse/match model
-ollama pull mxbai-embed-large   # embedding model for similarity search
+# run it by hand instead (e.g. to watch logs live)
+backend/.venv/bin/python -u backend/passthru/server.py
 ```
-
-You can switch models at runtime from the settings panel in the UI.
 
 ## How It Works
 
@@ -57,105 +75,71 @@ You can switch models at runtime from the settings panel in the UI.
 
 Touchstones represent the **same joke**, not the same topic. Two bits about dating with different punchlines are NOT a touchstone. The test: would a comedy fan say "she's doing that bit again"?
 
-## Tabs
+## v2 vs v1 engine
 
-| Tab | Description |
-|-----|-------------|
-| **Play** | Browse audio recordings, rate files, play alongside transcript |
-| **Upload** | Add new transcripts; trigger parse loop |
-| **Transcripts** | View all transcripts; open Mix panel for bit editing |
-| **Database** | Search and browse all extracted bits |
-| **Tags** | Browse and filter bits by tag |
-| **Hunt** | Run cross-transcript matching to find touchstones |
-| **Touchstones** | Review, confirm, and manage touchstone clusters |
-| **Analytics** | Stats on bits, matches, coverage, and tag frequency |
-| **Dedup** | Find and merge duplicate bits |
-| **Sync** | Sync transcript files from the filesystem |
-| **Export** | Export as Obsidian vault or JSON backup |
-| **Validation** | Validate bit character positions against source text |
+| Area | v1 | v2 |
+| --- | --- | --- |
+| **Storage & Jobs** | Browser IndexedDB + React hook loops | Local SQLite (`topix_v2.db`) with `FTS5` + `sqlite-vec` + SSE background job queue (runs even if you close the tab) |
+| **Embeddings** | `mxbai-embed-large` (512-token / 2k-char cap) | `qwen3-embedding:0.6b` (32K context, 0.6 GB VRAM, full bit text) + confirmed touchstone centroids |
+| **Candidate Retrieval** | Dense cosine only (79.4% Hit@1, 0.699 Hard-Neg AUC) | **Hybrid `qwen3-embedding:0.6b` + SQLite `FTS5` BM25** (**90.9% Hit@1**, **0.809 Hard-Neg AUC**) |
+| **LLM Matching** | Prompt-only JSON + 4 regex repair hacks | Ollama native JSON Schema (`format`) with `qwen3.5:9b` + borderline `think: true` verification |
+| **Clustering** | Union-Find (29.7% Pair F1, mega-cluster chaining) | **Leiden community detection** (`res=6.0`, **72.9% Pair F1**) + per-touchstone manual exclusions |
+| **Parsing** | Multi-pass verbatim text re-emission + fuzzy matcher | **Single-pass sentence-indexed segmentation** (exact verbatim offsets, 0 overlaps, `fine`/`standard`/`broad`) |
+| **Transcription** | Stock `openai-whisper` | `faster-whisper` (INT8 CTranslate2) with word/segment timestamps + automatic `universal_corrections` |
 
-## Project Structure
+## Backend Layout
 
 ```
-src/
-├── comedy-parser.jsx              Main component — all state and handlers
-├── App.jsx
-├── main.jsx
-├── styles.css
-├── components/
-│   ├── AnalyticsDashboard.jsx     Stats and insights
-│   ├── BitEditor.jsx              Inline bit editing
-│   ├── BitJoiner.jsx              Join adjacent bits
-│   ├── BoundaryAdjuster.jsx       Fine-tune bit start/end positions
-│   ├── DatabaseTab.jsx            Searchable bit database
-│   ├── DebugPanel.jsx             LLM debug log
-│   ├── DedupTab.jsx               Duplicate detection and merging
-│   ├── DetailPanel.jsx            Single bit detail sidebar
-│   ├── ExportTab.jsx              Obsidian / JSON export
-│   ├── FlowVisualization.jsx      Bit flow diagram
-│   ├── MergePanel.jsx             Manual touchstone merging
-│   ├── MixPanel.jsx               Bit join/split/boundary editing
-│   ├── NetworkGraph.jsx           D3 relationship graph
-│   ├── PlayTab.jsx                Audio player with transcript sync
-│   ├── StreamingProgressPanel.jsx Live LLM streaming progress
-│   ├── SyncTab.jsx                Filesystem transcript sync
-│   ├── TagsTab.jsx                Tag browser
-│   ├── TouchstonePanel.jsx        Touchstone management UI
-│   ├── TranscriptTab.jsx          Transcript table with inline Mix
-│   ├── TranscriptViewer.jsx       Full transcript view
-│   ├── UploadTab.jsx              Transcript upload
-│   └── ValidationTab.jsx          Bit position validation
-└── utils/
-    ├── autoDedup.js               Automatic deduplication (absorb/merge)
-    ├── bitFlowAnalyzer.js         Bit flow analysis
-    ├── bitMerger.js               Root bit creation and merging
-    ├── bitOperations.js           Split, join, boundary, overlap ops
-    ├── database.js                IndexedDB persistence layer
-    ├── embeddings.js              Embedding store (mxbai-embed-large)
-    ├── huntRunner.js              Batch hunt orchestration
-    ├── jsonParser.js              Partial/streaming JSON parsing
-    ├── obsidianExport.js          Obsidian vault generator
-    ├── ollama.js                  Ollama API wrapper + generation queue
-    ├── opQueue.js                 Serialized async operation queue
-    ├── parseLoop.js               Parse loop orchestration
-    ├── positionTracker.js         Char position utilities
-    ├── preClustering.js           Pre-clustering before LLM hunt
-    ├── prompts.js                 All LLM system prompts
-    ├── similaritySearch.js        Text similarity scoring and search
-    ├── textContinuityValidator.js Validates bit text against transcript
-    ├── textMatcher.js             Fuzzy text position finder
-    ├── textSimilarity.js          String similarity utilities
-    └── touchstoneDetector.js      Union-find touchstone clustering
-
-server/
-├── filename.js                    Audio filename parsing and formatting
-└── hash.js                        File hashing utilities
-
-server.js                          Backend server (port 3001)
+backend/
+├── app/
+│   ├── main.py            App, router mounting, ServiceError → HTTP mapping
+│   ├── config.py          Settings (TOPIX_* env vars): DB, paths, models, tuning
+│   ├── routes/            Thin HTTP handlers only
+│   │   ├── audio_files.py     /api/transcripts, /api/audio, /api/files/*, /api/transcribe (SSE)
+│   │   ├── notes_import.py    /api/notes/{clickup,keep,journals}
+│   │   ├── llm.py             /api/health, /api/restart-ollama, /api/llm/*, /api/passthru/*
+│   │   ├── obsidian.py        /api/export/obsidian*
+│   │   ├── engine.py          /api/v2/parse, hybrid-candidates, leiden-detect, embeddings/coords
+│   │   ├── state.py           /api/v2/state/{sync,load}  (IndexedDB mirror — being replaced)
+│   │   ├── calibrator.py      /api/v2/calibrator/*, /api/v2/matches/cull-weak
+│   │   ├── search.py          /api/v2/search/hybrid  (Cmd+K)
+│   │   ├── audio_analysis.py  /api/v2/audio/{analyze-laughs,laughs,timeline}
+│   │   ├── bits.py · touchstones.py · workspace.py · system.py   server-owned REST
+│   ├── services/          Business logic, framework-free (raise services.errors.*)
+│   ├── ml/                Parser, matcher, retrieval, clustering, embeddings, ASR, laughs
+│   ├── db/                SQLite connection/schema, v1 backup migration
+│   └── jobs/              Background job queue (SSE progress)
+├── passthru/              Claude/Gemini web-UI driver: server.py · browser.py · claude.py · gemini.py
+├── tests/test_smoke.py
+└── eval/benchmark.py
 ```
 
-## Backend Server API
+## Recommended Ollama Systemd Config (10 GB VRAM)
 
-The optional Node.js server (`npm run server`) provides audio file management:
+Add to `/etc/systemd/system/ollama.service.d/override.conf` (keeps KV cache compact on 10 GB cards and binds Ollama to localhost only):
 
-| Endpoint | Method | Description |
-|----------|--------|-------------|
-| `/api/health` | GET | Ollama health check |
-| `/api/restart-ollama` | POST | Restart the local Ollama process |
-| `/api/transcripts` | GET | List transcript files from disk |
-| `/api/transcripts/:id` | GET | Fetch a single transcript file |
-| `/api/audio/:file` | GET | Stream an audio file |
-| `/api/files/:id/rate` | POST | Set star rating on a file |
-| `/api/files/:id/rename` | POST | Rename a file |
-| `/api/files/:id/trim` | POST | Trim audio file (start/end) |
-| `/api/files/:id/delete` | DELETE | Delete a file |
+```ini
+[Service]
+Environment="OLLAMA_HOST=127.0.0.1:11434"
+Environment="OLLAMA_FLASH_ATTENTION=1"
+Environment="OLLAMA_KV_CACHE_TYPE=q8_0"
+```
 
-Audio files are read from `AUDIO_DIR` (configured in `server.js`).
+Then reload:
 
-## LLM Generation Queue
+```bash
+sudo systemctl daemon-reload && sudo systemctl restart ollama
+```
 
-All Ollama calls are serialized through a global generation queue so parse, hunt, and embed jobs don't contend on the GPU. Each call waits for the previous one to finish before starting.
+## Benchmarks & Smoke Tests
 
-## Data Persistence
+```bash
+# Offline API + hybrid retrieval + Leiden smoke test
+PYTHONPATH=backend backend/.venv/bin/python backend/tests/test_smoke.py
 
-All transcript, bit, match, and touchstone data is stored in IndexedDB in the browser. Use **Export → JSON** to create portable backups. The database can be fully restored from a JSON export.
+# Live Ollama structured parse + match test
+PYTHONPATH=backend backend/.venv/bin/python backend/tests/test_smoke.py --live
+
+# Phase 0 retrieval + clustering benchmark (requires --extra eval)
+backend/.venv/bin/python backend/eval/benchmark.py --skip-reranker
+```

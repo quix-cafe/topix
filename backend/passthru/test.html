@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LLM Passthrough UI</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background: #121212;
+            color: #e0e0e0;
+            max-width: 800px;
+            margin: 40px auto;
+            padding: 20px;
+        }
+        h1 { color: #fff; margin-bottom: 20px; }
+        .control-group { margin-bottom: 15px; }
+        label { display: block; margin-bottom: 6px; font-weight: 600; color: #aaa; font-size: 0.9em; }
+        select, textarea, button {
+            width: 100%;
+            padding: 10px;
+            border-radius: 6px;
+            border: 1px solid #333;
+            background: #1e1e1e;
+            color: #fff;
+            font-size: 14px;
+            box-sizing: border-box;
+            font-family: inherit;
+        }
+        textarea { min-height: 120px; resize: vertical; }
+        select:focus, textarea:focus { outline: none; border-color: #4285f4; }
+        button {
+            background: #4285f4;
+            color: #fff;
+            border: none;
+            cursor: pointer;
+            font-weight: bold;
+            margin-top: 10px;
+            transition: background 0.2s;
+        }
+        button:hover { background: #3367d6; }
+        button:disabled { background: #555; cursor: not-allowed; }
+        .btn-row { display: flex; gap: 10px; }
+        .btn-row button { flex: 1; }
+        #copy-btn { background: #34a853; }
+        #copy-btn:hover { background: #2d8f47; }
+        #response {
+            margin-top: 20px;
+            padding: 15px;
+            background: #1e1e1e;
+            border-radius: 6px;
+            border: 1px solid #333;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+            min-height: 50px;
+            line-height: 1.5;
+            max-height: 600px;
+            overflow-y: auto;
+            font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, Courier, monospace;
+            font-size: 13px;
+        }
+        .hidden { display: none; }
+        .row { display: flex; gap: 15px; }
+        .row > div { flex: 1; }
+        .hint { font-size: 0.8em; color: #777; margin-top: 4px; }
+        .toast {
+            position: fixed;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #34a853;
+            color: #fff;
+            padding: 10px 20px;
+            border-radius: 6px;
+            font-size: 14px;
+            opacity: 0;
+            transition: opacity 0.3s;
+            pointer-events: none;
+        }
+        .toast.show { opacity: 1; }
+    </style>
+</head>
+<body>
+    <h1>LLM Web UI Passthrough</h1>
+
+    <div class="row">
+        <div class="control-group">
+            <label for="provider">Provider</label>
+            <select id="provider" onchange="updateModels()">
+                <option value="claude">Claude</option>
+                <option value="gemini">Gemini</option>
+            </select>
+        </div>
+        <div class="control-group" id="model-group">
+            <label for="gemini_model">Model</label>
+            <select id="gemini_model" onchange="updateModels()">
+                <option value="auto">Auto (Adapts to your needs)</option>
+                <option value="hydrogen">Everyday help (Hydrogen)</option>
+                <option value="neon">Deeper analysis (Neon)</option>
+                <option value="carbon">Code & complex work (Carbon)</option>
+            </select>
+        </div>
+        <div class="control-group" id="thinking-group">
+            <label for="thinking_level">Thinking Level</label>
+            <select id="thinking_level">
+                <option value="">None</option>
+                <option value="low">Low (Fast and efficient)</option>
+                <option value="medium">Medium (Balanced depth)</option>
+                <option value="high">High (Extra thorough)</option>
+            </select>
+        </div>
+    </div>
+
+    <div class="control-group">
+        <label for="prompt">Prompt</label>
+        <textarea id="prompt" placeholder="Enter your prompt..."></textarea>
+        <div class="hint">Press Send to route through your logged-in Chrome browser.</div>
+    </div>
+
+    <div class="btn-row">
+        <button id="send-btn" onclick="sendRequest()">Send</button>
+        <button id="copy-btn" onclick="copyResponse()" disabled>Copy Response</button>
+    </div>
+
+    <div class="control-group">
+        <label>Response</label>
+        <div id="response"></div>
+    </div>
+
+    <div id="toast" class="toast">Copied raw JSON to clipboard!</div>
+
+    <script>
+        // Strips leading "JSON" labels and markdown code-block backticks
+        function cleanResponse(text) {
+            if (!text) return text;
+            let cleaned = text;
+            // Remove leading "JSON", "```json", "```JSON", etc.
+            cleaned = cleaned.replace(/^\s*(```json|```JSON|JSON)\s*/i, '');
+            // Remove trailing "```" if Gemini wrapped it in a markdown block
+            cleaned = cleaned.replace(/\s*```\s*$/, '');
+            return cleaned.trim();
+        }
+
+        function updateModels() {
+            const provider = document.getElementById('provider').value;
+            const modelGroup = document.getElementById('model-group');
+            const thinkingGroup = document.getElementById('thinking-group');
+            const thinkingSel = document.getElementById('thinking_level');
+
+            if (provider === 'gemini') {
+                modelGroup.classList.remove('hidden');
+                thinkingGroup.classList.remove('hidden');
+                const isAuto = document.getElementById('gemini_model').value === 'auto';
+                thinkingSel.disabled = isAuto;
+                if (isAuto) thinkingSel.value = '';
+            } else {
+                modelGroup.classList.add('hidden');
+                thinkingGroup.classList.add('hidden');
+            }
+        }
+
+        async function sendRequest() {
+            const provider = document.getElementById('provider').value;
+            const prompt = document.getElementById('prompt').value;
+            const btn = document.getElementById('send-btn');
+            const copyBtn = document.getElementById('copy-btn');
+            const respDiv = document.getElementById('response');
+
+            if (!prompt.trim()) {
+                respDiv.textContent = 'Please enter a prompt.';
+                copyBtn.disabled = true;
+                return;
+            }
+
+            btn.disabled = true;
+            copyBtn.disabled = true;
+            btn.textContent = 'Sending...';
+            respDiv.textContent = 'Waiting for response...';
+
+            const payload = {
+                provider: provider,
+                prompt: prompt
+            };
+
+            if (provider === 'gemini') {
+                payload.gemini_model = document.getElementById('gemini_model').value;
+                const thinking = document.getElementById('thinking_level').value;
+                if (thinking) payload.thinking_level = thinking;
+            }
+
+            try {
+                const res = await fetch('/ask', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const data = await res.json();
+                if (res.ok) {
+                    // Clean the response to remove "JSON" headers and markdown backticks
+                    const rawText = data.response || '[Empty response]';
+                    const cleanedText = cleanResponse(rawText);
+
+                    respDiv.textContent = cleanedText;
+                    copyBtn.disabled = false;
+                } else {
+                    respDiv.textContent = `Error: ${data.detail || JSON.stringify(data)}`;
+                    copyBtn.disabled = true;
+                }
+            } catch (e) {
+                respDiv.textContent = `Network error: ${e.message}`;
+                copyBtn.disabled = true;
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Send';
+            }
+        }
+
+        async function copyResponse() {
+            const respDiv = document.getElementById('response');
+            const text = respDiv.textContent;
+            if (!text) return;
+
+            try {
+                await navigator.clipboard.writeText(text);
+                showToast();
+            } catch (e) {
+                // Fallback for older browsers
+                const textarea = document.createElement('textarea');
+                textarea.value = text;
+                document.body.appendChild(textarea);
+                textarea.select();
+                document.execCommand('copy');
+                document.body.removeChild(textarea);
+                showToast();
+            }
+        }
+
+        function showToast() {
+            const toast = document.getElementById('toast');
+            toast.classList.add('show');
+            setTimeout(() => toast.classList.remove('show'), 2000);
+        }
+
+        // Initialize UI state
+        updateModels();
+    </script>
+</body>
+</html>

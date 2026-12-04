@@ -1,15 +1,14 @@
 {
   "name": "topix",
   "version": "1.0.0",
-  "description": "",
+  "description": "Comedy transcript parser: recurring-joke (touchstone) detection across performances",
   "type": "module",
   "main": "index.js",
   "scripts": {
-    "dev": "vite",
-    "dev:full": "concurrently \"npm run server:v2\" \"npm run dev\"",
-    "dev:v2": "concurrently \"npm run server:v2\" \"npm run dev\"",
-    "server:v2": "uv run --directory backend uvicorn app.main:app --reload --port 8000",
-    "server:legacy": "node server.js",
+    "dev": "concurrently -n api,web \"npm run server\" \"npm run web\"",
+    "dev:v2": "npm run dev",
+    "web": "vite",
+    "server": "uv run --directory backend uvicorn app.main:app --reload --port 8000",
     "build": "vite build",
     "preview": "vite preview"
   },

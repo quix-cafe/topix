@@ -4,14 +4,30 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 import json
 
 from app.config import settings
 from app.db.connection import init_db
-from app.routes import bits, local_fs, system, touchstones, v2_bridge, workspace
+from app.routes import (
+    audio_analysis,
+    audio_files,
+    bits,
+    calibrator,
+    engine,
+    llm,
+    notes_import,
+    obsidian,
+    search,
+    state,
+    system,
+    touchstones,
+    workspace,
+)
+from app.services.errors import ServiceError
 
 
 @asynccontextmanager
@@ -42,12 +58,27 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Legacy `/api/*` endpoints (audio registry, Range streaming, ClickUp/Keep/Journals, LLM proxy, Obsidian sync)
-app.include_router(local_fs.router, prefix="/api")
 
-# Unified v2 Engine & SQLite API under `/api/v2/*`
-app.include_router(v2_bridge.router, prefix="/api/v2")
-app.include_router(bits.router, prefix="/api/v2")
-app.include_router(touchstones.router, prefix="/api/v2")
-app.include_router(workspace.router, prefix="/api/v2")
-app.include_router(system.router, prefix="/api/v2")
+
+@app.exception_handler(ServiceError)
+async def service_error_handler(_request: Request, exc: ServiceError) -> JSONResponse:
+    return JSONResponse(status_code=exc.status_code, content={"detail": str(exc)})
+
+
+# Local machine endpoints under `/api/*` (ported from the legacy Node server.js contract)
+for local_router in (audio_files.router, notes_import.router, llm.router, obsidian.router):
+    app.include_router(local_router, prefix="/api")
+
+# v2 engine + SQLite API under `/api/v2/*`
+for v2_router in (
+    engine.router,
+    state.router,
+    calibrator.router,
+    search.router,
+    audio_analysis.router,
+    bits.router,
+    touchstones.router,
+    workspace.router,
+    system.router,
+):
+    app.include_router(v2_router, prefix="/api/v2")

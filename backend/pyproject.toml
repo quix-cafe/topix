@@ -23,6 +23,11 @@ dependencies = [
 asr = [
     "faster-whisper>=1.1.0",
 ]
+# Claude/Gemini web-UI passthrough (backend/passthru/server.py) — drives an existing
+# Chrome over CDP, so no `playwright install` browser download is needed.
+passthru = [
+    "playwright>=1.58.0",
+]
 eval = [
     "scipy>=1.14.0",
     "scikit-learn>=1.6.0",

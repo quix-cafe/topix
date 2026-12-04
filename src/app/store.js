@@ -31,6 +31,7 @@ export const initialState = {
   notes: [],
   sets: [],
   vaultReady: false,
+  vaultLoadFailed: false,
   transcriptSortCol: "file",
   transcriptSortDir: "asc",
   tagMergeResult: null,

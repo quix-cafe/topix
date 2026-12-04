@@ -212,3 +212,13 @@ CREATE TABLE IF NOT EXISTS jobs (
     updated_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status, created_at);
+
+-- Recoverable history of the client vault snapshot (metadata 'ui_vault_snapshot').
+-- /state/sync saves the previous version whenever a collection shrinks sharply, and at
+-- most hourly otherwise; the newest 30 are kept.
+CREATE TABLE IF NOT EXISTS vault_snapshot_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    saved_at INTEGER NOT NULL,
+    reason TEXT NOT NULL,
+    value_json TEXT NOT NULL
+);

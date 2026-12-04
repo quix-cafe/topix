@@ -328,9 +328,14 @@ export function useTopixApp() {
           universalCorrections: saved.universalCorrections || [],
         }});
       }
+      set('vaultLoadFailed', false);
       set('vaultReady', true);
     } catch (err) {
       console.error("Error loading saved data:", err);
+      // Render (so the user sees the error) but never autosave an empty/partial state
+      // over the real vault.
+      set('vaultLoadFailed', true);
+      set('status', `Could not load your vault (${err?.message || err}) — saving is paused; reload to retry.`);
       set('vaultReady', true);
     }
   }, []);
@@ -361,8 +366,10 @@ export function useTopixApp() {
     } catch {}
   }, []);
 
-  // Auto-save vault state
+  // Auto-save vault state (only once the vault has loaded successfully — otherwise the
+  // initial empty state would be written over the real data)
   useEffect(() => {
+    if (!vaultReady || state.vaultLoadFailed) return undefined;
     const timer = setTimeout(() => {
       saveVaultState({ topics, matches, transcripts, touchstones, universalCorrections: state.universalCorrections })
         .then(() => {
@@ -372,7 +379,7 @@ export function useTopixApp() {
         .catch((err) => console.error("Auto-save error:", err));
     }, 5000);
     return () => clearTimeout(timer);
-  }, [topics, matches, transcripts, touchstones, state.universalCorrections]);
+  }, [topics, matches, transcripts, touchstones, state.universalCorrections, vaultReady, state.vaultLoadFailed]);
 
   // Pause background embedding queue while model operations are running
   useEffect(() => {

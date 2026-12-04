@@ -1,6 +1,14 @@
 /**
- * Database Service - IndexedDB wrapper for persistent local storage
- * Automatically saves vault data continuously
+ * Vault persistence.
+ *
+ * The backend (SQLite via /api/v2/state/*) is the source of truth; IndexedDB is a local
+ * cache that keeps the app usable offline and holds changes until the server has them.
+ *
+ * Every save writes IndexedDB first, then queues a debounced mirror to the server. The
+ * names of collections with unacknowledged edits are kept in localStorage; on the next
+ * load the server copy is the base and only those collections are taken from (and pushed
+ * from) the local cache — so a stale or partially refreshed cache can never overwrite
+ * good server data.
  */
 
 import { loadVaultFromServer, syncVaultToServer } from "../api/state";
@@ -210,7 +218,8 @@ export async function saveMatches(matches) {
 /**
  * Save notes to database
  */
-export async function saveNotes(notes) {
+export async function saveNotes(notes, { mirror = true } = {}) {
+  if (mirror) scheduleSqliteSync({ notes });
   const db = await getDB();
   const tx = db.transaction(["notes"], "readwrite");
   const store = tx.objectStore("notes");
@@ -243,6 +252,7 @@ export async function loadNotes() {
  * Save note list metadata (list categories like setlist/set)
  */
 export async function saveNoteListMeta(listMeta) {
+  scheduleSqliteSync({ noteListMeta: listMeta });
   const db = await getDB();
   const tx = db.transaction([STORES.metadata], "readwrite");
   tx.objectStore(STORES.metadata).put({ id: "note-list-meta", data: listMeta });
@@ -269,6 +279,7 @@ export async function loadNoteListMeta() {
  * Save removed journal sourceFiles set
  */
 export async function saveRemovedJournals(sourceFiles) {
+  scheduleSqliteSync({ removedJournals: [...sourceFiles] });
   const db = await getDB();
   const tx = db.transaction([STORES.metadata], "readwrite");
   tx.objectStore(STORES.metadata).put({ id: "removed-journals", data: [...sourceFiles] });
@@ -308,7 +319,8 @@ export async function clearNotes() {
 /**
  * Save sets to database
  */
-export async function saveSets(sets) {
+export async function saveSets(sets, { mirror = true } = {}) {
+  if (mirror) scheduleSqliteSync({ sets });
   const db = await getDB();
   const tx = db.transaction(["sets"], "readwrite");
   const store = tx.objectStore("sets");
@@ -409,7 +421,7 @@ export async function loadTouchstones() {
  * Save entire vault state atomically — all stores in one transaction.
  * If any store fails, the entire save rolls back.
  */
-export async function saveVaultState(vaultData) {
+export async function saveVaultState(vaultData, { mirror = true } = {}) {
   const db = await getDB();
   const storeNames = [STORES.transcripts, STORES.topics, STORES.matches, STORES.touchstones, STORES.metadata];
   const tx = db.transaction(storeNames, "readwrite");
@@ -462,7 +474,7 @@ export async function saveVaultState(vaultData) {
   });
 
   // Mirror asynchronously to SQLite (authoritative v2 store) without blocking UI
-  scheduleSqliteSync({
+  if (mirror) scheduleSqliteSync({
     transcripts: vaultData.transcripts,
     topics: vaultData.topics,
     matches: vaultData.matches,
@@ -471,22 +483,56 @@ export async function saveVaultState(vaultData) {
   });
 }
 
+// ─── Server mirror ──────────────────────────────────────────────────────────
+const PENDING_KEY = "topix.serverSync.pendingKeys";
+const MIRROR_DEBOUNCE_MS = 800;
+const MIRROR_RETRY_MS = 15_000;
+
 let _sqliteSyncTimer = null;
 let _pendingSqlitePatch = {};
+// Set when the session was hydrated from the lossy relational fallback (no server
+// snapshot, empty local cache): mirroring that back would overwrite real data later.
+let _mirrorBlocked = false;
 
-function scheduleSqliteSync(patch) {
+/** Collections with local edits the server hasn't acknowledged yet. */
+export function getUnsyncedKeys() {
+  try { return new Set(JSON.parse(localStorage.getItem(PENDING_KEY) || "[]")); } catch { return new Set(); }
+}
+
+function setUnsyncedKeys(keys) {
+  try { localStorage.setItem(PENDING_KEY, JSON.stringify([...keys])); } catch { /* storage unavailable */ }
+}
+
+export function hasUnsyncedChanges() {
+  return getUnsyncedKeys().size > 0;
+}
+
+function scheduleSqliteSync(patch, { delay = MIRROR_DEBOUNCE_MS } = {}) {
+  if (_mirrorBlocked) return;
   _pendingSqlitePatch = { ..._pendingSqlitePatch, ...patch };
+  setUnsyncedKeys(new Set([...getUnsyncedKeys(), ...Object.keys(patch)]));
   if (_sqliteSyncTimer) clearTimeout(_sqliteSyncTimer);
-  _sqliteSyncTimer = setTimeout(async () => {
-    const payload = _pendingSqlitePatch;
-    _pendingSqlitePatch = {};
-    _sqliteSyncTimer = null;
-    try {
-      await syncVaultToServer(payload);
-    } catch {
-      // Offline/backend unavailable — local IndexedDB still has the commit
-    }
-  }, 800);
+  _sqliteSyncTimer = setTimeout(flushSqliteSync, delay);
+}
+
+async function flushSqliteSync() {
+  const payload = _pendingSqlitePatch;
+  _pendingSqlitePatch = {};
+  _sqliteSyncTimer = null;
+  if (Object.keys(payload).length === 0) return;
+  try {
+    await syncVaultToServer(payload);
+    // Acknowledge what was sent, except keys re-queued while the request was in flight
+    const stillPending = getUnsyncedKeys();
+    for (const k of Object.keys(payload)) if (!(k in _pendingSqlitePatch)) stillPending.delete(k);
+    setUnsyncedKeys(stillPending);
+  } catch (err) {
+    console.warn("[Vault] Server mirror failed; will retry:", err?.message || err);
+    // Re-queue without clobbering anything newer that was queued meanwhile
+    _pendingSqlitePatch = { ...payload, ..._pendingSqlitePatch };
+    if (_sqliteSyncTimer) clearTimeout(_sqliteSyncTimer);
+    _sqliteSyncTimer = setTimeout(flushSqliteSync, MIRROR_RETRY_MS);
+  }
 }
 
 /**
@@ -502,8 +548,8 @@ export async function loadUniversalCorrections() {
   });
 }
 
-export async function loadVaultState() {
-  const local = {
+async function loadLocalVault() {
+  return {
     transcripts: await loadTranscripts(),
     topics: await loadTopics(),
     matches: await loadMatches(),
@@ -512,29 +558,92 @@ export async function loadVaultState() {
     sets: await loadSets(),
     universalCorrections: await loadUniversalCorrections(),
   };
+}
 
-  // If browser IndexedDB is empty (e.g., fresh browser or cleared cache), hydrate from SQLite
-  if (local.topics.length === 0 && local.transcripts.length === 0) {
-    try {
-      {
-        const remote = await loadVaultFromServer();
-        if ((remote.topics?.length || 0) > 0 || (remote.transcripts?.length || 0) > 0) {
-          return {
-            transcripts: remote.transcripts || [],
-            topics: remote.topics || [],
-            matches: remote.matches || [],
-            touchstones: remote.touchstones || { confirmed: [], possible: [], rejected: [] },
-            notes: remote.notes || [],
-            sets: remote.sets || [],
-            universalCorrections: remote.universalCorrections || [],
-          };
-        }
-      }
-    } catch {
-      // Backend offline — return empty local state
-    }
+function normalizeRemote(remote) {
+  return {
+    transcripts: remote.transcripts || [],
+    topics: remote.topics || [],
+    matches: remote.matches || [],
+    touchstones: remote.touchstones || { confirmed: [], possible: [], rejected: [] },
+    notes: remote.notes || [],
+    sets: remote.sets || [],
+    universalCorrections: remote.universalCorrections || [],
+  };
+}
+
+async function putMeta(id, data) {
+  const db = await getDB();
+  const tx = db.transaction([STORES.metadata], "readwrite");
+  tx.objectStore(STORES.metadata).put({ id, data });
+  await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); });
+}
+
+/** Refresh the local cache from the server copy without queueing a mirror back. */
+async function cacheServerVault(remote, vault) {
+  // Small side-stores first: useNotes reads these straight from IndexedDB on mount
+  if (remote.noteListMeta) await putMeta("note-list-meta", remote.noteListMeta);
+  if (remote.removedJournals) await putMeta("removed-journals", remote.removedJournals);
+  // mirror:false — these writes come *from* the server; real edits made meanwhile still mirror
+  await saveVaultState(vault, { mirror: false });
+  await saveNotes(vault.notes, { mirror: false });
+  await saveSets(vault.sets, { mirror: false });
+}
+
+async function loadLocalSideStores() {
+  return { noteListMeta: await loadNoteListMeta(), removedJournals: [...(await loadRemovedJournals())] };
+}
+
+const VAULT_KEYS = ["transcripts", "topics", "matches", "touchstones", "universalCorrections", "notes", "sets"];
+
+/**
+ * Load the vault.
+ *  - server snapshot → server copy is the base; collections with unacknowledged local
+ *    edits are overlaid from the local cache and re-pushed; the cache is refreshed
+ *  - no server snapshot but local data (first run after upgrade) → local copy, pushed in full
+ *  - no snapshot and empty local cache → lossy relational reconstruction, read-only (not mirrored)
+ *  - backend unreachable → local cache
+ */
+export async function loadVaultState() {
+  const local = await loadLocalVault();
+  const localHasData = local.topics.length > 0 || local.transcripts.length > 0;
+
+  let remote = null;
+  try {
+    remote = await loadVaultFromServer();
+  } catch (err) {
+    console.info("[Vault] source: local cache (backend unreachable:", err?.message || err, ")");
+    return local; // offline: edits keep accumulating as unsynced keys until the server is back
   }
 
+  if (remote?.hasSnapshot) {
+    const vault = normalizeRemote(remote);
+    const pending = [...getUnsyncedKeys()];
+    const localSide = await loadLocalSideStores();
+    const overlay = {};
+    for (const k of pending) {
+      if (VAULT_KEYS.includes(k)) overlay[k] = local[k];
+      else if (k in localSide) overlay[k] = localSide[k];
+    }
+    Object.assign(vault, Object.fromEntries(Object.entries(overlay).filter(([k]) => VAULT_KEYS.includes(k))));
+    console.info(`[Vault] source: server snapshot (${vault.topics.length} bits)` +
+      (pending.length ? `; unsynced local edits in [${pending.join(", ")}] kept and re-pushed` : ""));
+    if (pending.length) scheduleSqliteSync(overlay, { delay: 0 });
+    cacheServerVault({ ...remote, ...overlay }, vault).catch((err) => console.warn("[Vault] Cache refresh failed:", err));
+    return vault;
+  }
+
+  if (localHasData) {
+    console.info(`[Vault] source: local (${local.topics.length} bits; server has no snapshot yet) → pushing everything`);
+    scheduleSqliteSync({ ...local, ...(await loadLocalSideStores()) }, { delay: 0 });
+    return local;
+  }
+
+  if (remote) {
+    console.warn("[Vault] Server has no synced snapshot and this browser has no local data — showing the server's reconstruction read-only (not mirrored).");
+    _mirrorBlocked = true;
+    return normalizeRemote(remote);
+  }
   return local;
 }
 

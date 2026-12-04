@@ -1,5 +1,8 @@
 """Whole-vault IndexedDB ⇄ SQLite mirror (/state/sync, /state/load).
 
+Handlers are plain `def` (run in the threadpool): they do multi-second blocking SQLite work
+that would otherwise stall the event loop and every other request (e.g. /health).
+
 Transitional: replaced by granular REST in Phase 3.
 """
 
@@ -76,7 +79,7 @@ def _archive_if_needed(conn, previous: dict, incoming: dict, now_ms: int, previo
 
 
 @router.get("/state/history")
-async def v2_state_history() -> dict:
+def v2_state_history() -> dict:
     """Archived snapshots (newest first), for recovery."""
     with get_conn() as conn:
         rows = conn.execute(
@@ -86,7 +89,7 @@ async def v2_state_history() -> dict:
 
 
 @router.post("/state/history/{history_id}/restore")
-async def v2_state_restore(history_id: int) -> dict:
+def v2_state_restore(history_id: int) -> dict:
     """Make an archived snapshot current again (the current one is archived first)."""
     now_ms = int(time.time() * 1000)
     with get_conn() as conn:
@@ -220,7 +223,7 @@ def _mirror_relational(conn, payload: dict, now_ms: int) -> dict:
 
 
 @router.post("/state/sync")
-async def v2_state_sync(req: VaultSyncPayload) -> dict:
+def v2_state_sync(req: VaultSyncPayload) -> dict:
     """Persist UI vault state into SQLite and keep `bits` + `bits_fts` + touchstone exclusions fresh."""
     now_ms = int(time.time() * 1000)
     snapshot = req.model_dump(exclude_none=True)
@@ -242,14 +245,13 @@ async def v2_state_sync(req: VaultSyncPayload) -> dict:
 
         counts = _mirror_relational(conn, snapshot, now_ms)
 
-        # get_conn() only closes; without this every sync was silently rolled back.
         conn.commit()
 
     return {"ok": True, "syncedAt": now_ms, **counts}
 
 
 @router.get("/state/load")
-async def v2_state_load() -> dict:
+def v2_state_load() -> dict:
     """Hydrate UI vault state from SQLite.
 
     Returns the client-synced snapshot when one exists (`hasSnapshot: true`, with the

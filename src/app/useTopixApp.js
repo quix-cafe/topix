@@ -22,6 +22,7 @@ import { useTagMerge } from "../features/bits/useTagMerge";
 import { applySkin, getStoredSkin } from "../shared/themes";
 import { isV2EngineAvailable } from "../api/engine";
 import { initialState, reducer } from "./store";
+import { pruneDanglingRefs } from "./vaultIntegrity";
 
 export function useTopixApp() {
   const [state, dispatch] = useReducer(reducer, initialState);
@@ -312,12 +313,18 @@ export function useTopixApp() {
           transcripts = transcripts.filter((t) => !dupeIds.has(t.id));
         }
 
+        // Drop matches / memberships pointing at bits that no longer exist (mirrors on next save)
+        const integrity = pruneDanglingRefs({ topics, matches: saved.matches || [], touchstones: saved.touchstones });
+        if (integrity.removed.matches || integrity.removed.memberships) {
+          console.info(`[Vault] Pruned ${integrity.removed.matches} dangling match(es) and ${integrity.removed.memberships} dangling touchstone membership(s)`);
+        }
+
         dispatch({ type: 'MERGE', payload: {
           topics,
           transcripts,
-          matches: saved.matches || [],
+          matches: integrity.matches,
           touchstones: (() => {
-            const rawTs = saved.touchstones || { confirmed: [], possible: [], rejected: [] };
+            const rawTs = integrity.touchstones;
             const cleanPossible = (rawTs.possible || []).filter((ts) => (ts.bitIds?.length || 0) <= 40);
             const culled = (rawTs.possible || []).length - cleanPossible.length;
             if (culled > 0) console.log(`[Vault] Auto-culled ${culled} bloated possible touchstone(s) (>40 bits)`);

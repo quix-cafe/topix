@@ -69,9 +69,15 @@ def init_db(db_path: Path | None = None, embed_dim: int | None = None) -> sqlite
 
 @contextmanager
 def get_conn(db_path: Path | None = None) -> Iterator[sqlite3.Connection]:
+    """Connection scoped to a `with` block: commits on a clean exit, rolls back if the
+    block raises. (It used to only close, silently discarding uncommitted writes.)"""
     conn = connect(db_path)
     try:
         yield conn
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
     finally:
         conn.close()
 

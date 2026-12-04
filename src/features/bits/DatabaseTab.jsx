@@ -1,5 +1,6 @@
 import { parseFilenameClient, ratingColor, RATING_FONT } from "../../shared/filenameUtils";
 import { useDatabaseTab } from "./useDatabaseTab";
+import "./DatabaseTab.css";
 
 
 
@@ -72,7 +73,7 @@ export function DatabaseTab({
           )}
         </div>
 
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+        <div className="database-tab-45ccca">
           <button
             onClick={() => setTagsOpen(!tagsOpen)}
             className={`play-filter-btn ${tagsOpen || selectedTags.size > 0 ? "active" : ""}`}
@@ -94,7 +95,7 @@ export function DatabaseTab({
           )}
 
           {!searchResults && !showingMaybes && !showingTagResults && (
-            <button className="btn-sm" onClick={reshuffle} style={{ padding: "5px 12px" }}>
+            <button className="btn-sm database-tab-9ece07" onClick={reshuffle}>
               Reshuffle
             </button>
           )}
@@ -104,21 +105,19 @@ export function DatabaseTab({
       {/* Collapsible Tag Filter Drawer */}
       {tagsOpen && tagCounts.length > 0 && (
         <div className={`bits-tag-drawer ${selectedTags.size > 0 ? "active" : ""}`}>
-          <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-            <div style={{ position: "relative", flex: 1, minWidth: 220, maxWidth: 360 }}>
+          <div className="database-tab-37dbfd">
+            <div className="database-tab-a750f8">
               <input
                 type="text"
                 value={tagSearch}
                 onChange={(e) => setTagSearch(e.target.value)}
                 placeholder="Filter tags..."
-                className="dark-input"
-                style={{ width: "100%", paddingRight: 28 }}
+                className="dark-input database-tab-35c0ac"
               />
               {tagSearch && (
                 <button
                   onClick={() => setTagSearch("")}
-                  className="play-search-clear"
-                  style={{ fontSize: 13 }}
+                  className="play-search-clear database-tab-eefff2"
                 >
                   ✕
                 </button>
@@ -126,7 +125,7 @@ export function DatabaseTab({
             </div>
             {selectedTags.size > 0 && (
               <>
-                <span className="mono" style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
+                <span className="mono database-tab-3c82d2">
                   {tagFilteredBits.length} bit{tagFilteredBits.length !== 1 ? "s" : ""} matching{" "}
                   {[...selectedTags].map((t) => `#${t}`).join(" | ")}
                 </span>
@@ -169,7 +168,7 @@ export function DatabaseTab({
                 : `${orphanCount} unassigned bits — showing 20 random`
           }
         </span>
-        <span className="mono" style={{ fontSize: 11.5 }}>
+        <span className="mono database-tab-556be5">
           {topics.length} total bits
         </span>
       </div>
@@ -178,8 +177,8 @@ export function DatabaseTab({
       <div className="bits-grid">
         {bitsToShow.map((topic) => (
           <div key={topic.id} className="card bits-card" onClick={() => setSelectedTopic(topic)}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8, flexWrap: "wrap" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 8, flex: 1, minWidth: 0, flexWrap: "wrap" }}>
+            <div className="database-tab-a29de4">
+              <div className="database-tab-467828">
                 <span className="bits-card-title">{topic.title}</span>
                 {bitToTouchstone.has(topic.id) && (
                   <span className="bits-ts-badge" title={bitToTouchstone.get(topic.id)}>
@@ -191,14 +190,14 @@ export function DatabaseTab({
                 const p = parseFilenameClient(topic.sourceFile || "");
                 const rc = ratingColor(p.rating);
                 return (
-                  <span style={{ display: "inline-flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
+                  <span className="database-tab-892b1b">
                     {p.rating && (
                       <span style={{ padding: "1px 5px", borderRadius: 4, background: rc.bg, color: rc.fg, fontWeight: 700, fontSize: 10, ...RATING_FONT }}>
                         {p.rating}
                       </span>
                     )}
                     <span className="bits-source-chip">{p.title}</span>
-                    {p.duration && <span className="mono" style={{ fontSize: 11, color: "var(--info)" }}>{p.duration}</span>}
+                    {p.duration && <span className="mono database-tab-3eb03e">{p.duration}</span>}
                   </span>
                 );
               })()}
@@ -209,7 +208,7 @@ export function DatabaseTab({
             )}
 
             {(topic.tags || []).length > 0 && (
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+              <div className="database-tab-5404ea">
                 {(topic.tags || []).map((tag, ti) => {
                   const norm = tag.trim().replace(/\s+/g, "-").toLowerCase();
                   const isSelected = showingTagResults && selectedTags.has(norm);
@@ -246,8 +245,8 @@ export function DatabaseTab({
               if (matchedTs.size === 0) return null;
               const sorted = [...matchedTs.values()].sort((a, b) => b.matchPct - a.matchPct);
               return (
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 5, alignItems: "center", paddingTop: 4, borderTop: "1px solid var(--border-subtle)" }}>
-                  <span className="mono" style={{ fontSize: 10, color: "var(--text-muted)" }}>maybe:</span>
+                <div className="database-tab-5fef0d">
+                  <span className="mono database-tab-e2cdc3">maybe:</span>
                   {sorted.map((ts) => (
                     <span
                       key={ts.id}
@@ -257,8 +256,7 @@ export function DatabaseTab({
                       {onAddToTouchstone && (
                         <button
                           onClick={(e) => { e.stopPropagation(); onAddToTouchstone(topic.id, ts.id); }}
-                          className="btn-sm btn-green"
-                          style={{ padding: "0 5px", fontSize: 10, lineHeight: "16px", fontWeight: 700 }}
+                          className="btn-sm btn-green database-tab-9090ec"
                           title={`Add to ${ts.name}`}
                         >
                           +
@@ -271,7 +269,7 @@ export function DatabaseTab({
             })()}
 
             {showingTagResults && (bitTouchstoneMap.get(topic.id) || []).length > 0 && (
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
+              <div className="database-tab-c63b6a">
                 {(bitTouchstoneMap.get(topic.id) || []).map((ts) => (
                   <span
                     key={ts.id}

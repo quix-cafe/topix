@@ -1,4 +1,5 @@
 import { useBitJoiner } from "./useBitJoiner";
+import "./BitJoiner.css";
 
 
 /**
@@ -20,45 +21,29 @@ export function BitJoiner({ transcript, bits, onJoinComplete, onCancel }) {
   } = useBitJoiner({ transcript, bits, onJoinComplete, onCancel });
 
   return (
-    <div
-      style={{
-        background: "#12121f",
-        border: "1px solid #1e1e30",
-        borderRadius: "10px",
-        padding: "16px",
-        marginTop: "12px",
-      }}
+    <div className="bit-joiner-16e80f"
     >
-      <div style={{ marginBottom: 16 }}>
-        <div style={{ fontSize: 12, fontWeight: 600, color: "#51cf66", textTransform: "uppercase", letterSpacing: 1, marginBottom: 8 }}>
+      <div className="bit-joiner-045aac">
+        <div className="bit-joiner-323e41">
           Join Bits
         </div>
-        <div style={{ fontSize: 11, color: "#888" }}>
+        <div className="bit-joiner-a02ee9">
           Select 2 or more bits to join them into a single bit. Bits must be from the same transcript and reasonably close.
         </div>
       </div>
 
       {/* Bit selector */}
-      <div style={{ marginBottom: 16 }}>
-        <div style={{ fontSize: 11, fontWeight: 600, color: "#888", marginBottom: 8 }}>
+      <div className="bit-joiner-045aac">
+        <div className="bit-joiner-3dc0a9">
           Available bits ({availableBits.length})
         </div>
-        <div style={{ maxHeight: "250px", overflowY: "auto" }}>
+        <div className="bit-joiner-a3a6a0">
           {availableBits.map((bit) => (
-            <label
+            <label className="bit-joiner-af5cfb"
               key={bit.id}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                padding: "8px",
-                background: "#0a0a14",
-                borderRadius: "6px",
-                marginBottom: 6,
-                cursor: "pointer",
-                border: selectedBitIds.includes(bit.id) ? "1px solid #51cf66" : "1px solid #1a1a2a",
-              }}
+              style={{ borderRadius: "6px", border: selectedBitIds.includes(bit.id) ? "1px solid #51cf66" : "1px solid #1a1a2a" }}
             >
-              <input
+              <input className="bit-joiner-c7eba3"
                 type="checkbox"
                 checked={selectedBitIds.includes(bit.id)}
                 onChange={(e) => {
@@ -68,13 +53,12 @@ export function BitJoiner({ transcript, bits, onJoinComplete, onCancel }) {
                     setSelectedBitIds(selectedBitIds.filter((id) => id !== bit.id));
                   }
                 }}
-                style={{ cursor: "pointer", marginRight: 8 }}
               />
-              <div style={{ flex: 1 }}>
-                <div style={{ fontWeight: 600, color: "#ddd", fontSize: "11px" }}>
+              <div className="bit-joiner-ee3d55">
+                <div className="bit-joiner-f8e36f">
                   {bit.title}
                 </div>
-                <div style={{ color: "#666", fontSize: "10px", marginTop: 2 }}>
+                <div className="bit-joiner-95942b">
                   {(bit.textPosition?.endChar || 0) - (bit.textPosition?.startChar || 0)} chars
                 </div>
               </div>
@@ -85,16 +69,7 @@ export function BitJoiner({ transcript, bits, onJoinComplete, onCancel }) {
 
       {/* Validation messages */}
       {selectedBits.length > 0 && !isValidSelection() && (
-        <div
-          style={{
-            padding: "8px",
-            background: "#2a1f1f",
-            border: "1px solid #3a2020",
-            borderRadius: "6px",
-            color: "#ff8888",
-            fontSize: "11px",
-            marginBottom: 16,
-          }}
+        <div className="bit-joiner-080598"
         >
           ⚠ Selected bits are too far apart or can't be joined. Choose bits that are close together.
         </div>
@@ -103,63 +78,35 @@ export function BitJoiner({ transcript, bits, onJoinComplete, onCancel }) {
       {/* Merged bit preview */}
       {mergedBit && (
         <>
-          <div style={{ marginBottom: 16 }}>
-            <label style={{ fontSize: 11, fontWeight: 600, color: "#888", display: "block", marginBottom: 6 }}>
+          <div className="bit-joiner-045aac">
+            <label className="bit-joiner-2dbda0">
               Merged Bit Title (optional)
             </label>
-            <input
+            <input className="bit-joiner-7e2627"
               type="text"
               value={mergedTitle}
               onChange={(e) => setMergedTitle(e.target.value)}
               placeholder={mergedBit.title}
-              style={{
-                width: "100%",
-                padding: "8px 12px",
-                background: "#0a0a14",
-                border: "1px solid #1a1a2a",
-                borderRadius: "6px",
-                color: "#ddd",
-                fontSize: "12px",
-                fontFamily: "inherit",
-              }}
             />
           </div>
 
-          <div style={{ marginBottom: 16 }}>
-            <label style={{ fontSize: 11, fontWeight: 600, color: "#888", display: "block", marginBottom: 6 }}>
+          <div className="bit-joiner-045aac">
+            <label className="bit-joiner-2dbda0">
               Merged Bit Summary (optional)
             </label>
-            <textarea
+            <textarea className="bit-joiner-7138b8"
               value={mergedSummary}
               onChange={(e) => setMergedSummary(e.target.value)}
               placeholder={mergedBit.summary}
-              style={{
-                width: "100%",
-                padding: "8px 12px",
-                background: "#0a0a14",
-                border: "1px solid #1a1a2a",
-                borderRadius: "6px",
-                color: "#ddd",
-                fontSize: "12px",
-                fontFamily: "inherit",
-                minHeight: "60px",
-              }}
             />
           </div>
 
-          <div
-            style={{
-              padding: "10px",
-              background: "#1a1a2a",
-              borderRadius: "6px",
-              marginBottom: 16,
-              fontSize: "11px",
-            }}
+          <div className="bit-joiner-4d6522"
           >
-            <div style={{ fontWeight: 600, color: "#51cf66", marginBottom: 6 }}>Preview</div>
-            <div style={{ color: "#999" }}>
+            <div className="bit-joiner-80d925">Preview</div>
+            <div className="bit-joiner-75a8ff">
               <div>Merging {selectedBits.length} bits</div>
-              <div style={{ marginTop: 4, color: "#666" }}>
+              <div className="bit-joiner-fa0ffc">
                 Combined: {(mergedBit.textPosition.endChar - mergedBit.textPosition.startChar).toLocaleString()} chars
               </div>
             </div>
@@ -168,43 +115,20 @@ export function BitJoiner({ transcript, bits, onJoinComplete, onCancel }) {
       )}
 
       {/* Action buttons */}
-      <div style={{ display: "flex", gap: 8 }}>
-        <button
+      <div className="bit-joiner-693434">
+        <button className="bit-joiner-f573ac"
           onClick={() => {
             if (mergedBit) {
               onJoinComplete(selectedBits, mergedBit);
             }
           }}
           disabled={!mergedBit}
-          style={{
-            flex: 1,
-            padding: "10px 16px",
-            background: mergedBit ? "#51cf66" : "#333",
-            color: mergedBit ? "#000" : "#666",
-            border: "none",
-            borderRadius: "8px",
-            fontWeight: 600,
-            fontSize: "12px",
-            cursor: mergedBit ? "pointer" : "not-allowed",
-            transition: "all 0.2s",
-          }}
+          style={{ background: mergedBit ? "#51cf66" : "#333", color: mergedBit ? "#000" : "#666", cursor: mergedBit ? "pointer" : "not-allowed" }}
         >
           ✓ Join {selectedBits.length} Bits
         </button>
-        <button
+        <button className="bit-joiner-82c0ba"
           onClick={onCancel}
-          style={{
-            flex: 1,
-            padding: "10px 16px",
-            background: "#1e1e30",
-            color: "#ccc",
-            border: "1px solid #252538",
-            borderRadius: "8px",
-            fontWeight: 600,
-            fontSize: "12px",
-            cursor: "pointer",
-            transition: "all 0.2s",
-          }}
         >
           Cancel
         </button>

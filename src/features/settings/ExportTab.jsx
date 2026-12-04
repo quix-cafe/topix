@@ -1,4 +1,5 @@
 import { useExportTab } from "./useExportTab";
+import "./ExportTab.css";
 
 
 export function ExportTab({
@@ -22,15 +23,15 @@ export function ExportTab({
   } = useExportTab({ topics, exportVault, exportMarkdownZip, exportSingleMd, previewVaultSync, syncToVault, undoVaultSync });
 
   return (
-    <div style={{ maxWidth: 560 }}>
+    <div className="export-tab-eb1967">
       <h2 className="section-heading">Export to Obsidian</h2>
 
-      <div className="card card-static" style={{ borderLeft: "3px solid #51cf66" }}>
-        <div style={{ fontWeight: 600, color: "#eee", marginBottom: 6 }}>Sync to Vault</div>
-        <p className="settings-description" style={{ lineHeight: 1.5 }}>
-          Two-way sync with <code style={{ color: "#74c0fc" }}>~/ownCloud/Comedy/</code> — writes <code style={{ color: "#74c0fc" }}>Jokes/</code> (one per touchstone) and <code style={{ color: "#74c0fc" }}>Sets/</code> (one per set), and pulls any title/text/tag edits you made in Obsidian back into topix first. Conflicts resolve in Obsidian's favor.
+      <div className="card card-static export-tab-c260ea">
+        <div className="export-tab-18b68d">Sync to Vault</div>
+        <p className="settings-description export-tab-c09af2">
+          Two-way sync with <code className="export-tab-032fe1">~/ownCloud/Comedy/</code> — writes <code className="export-tab-032fe1">Jokes/</code> (one per touchstone) and <code className="export-tab-032fe1">Sets/</code> (one per set), and pulls any title/text/tag edits you made in Obsidian back into topix first. Conflicts resolve in Obsidian's favor.
         </p>
-        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <div className="export-tab-eba923">
           <button className="btn btn-secondary" onClick={handlePreview} disabled={topics.length === 0 || previewing || syncing || undoing} title="See which files would be created or changed, without writing anything">
             {previewing ? "Checking..." : "Preview"}
           </button>
@@ -49,64 +50,64 @@ export function ExportTab({
           )}
         </div>
         {preview && (
-          <div style={{ marginTop: 10, fontSize: 12 }}>
+          <div className="export-tab-90d05f">
             {!preview.ok ? (
-              <div style={{ color: "#ff6b6b" }}>Preview failed: {preview.error}</div>
+              <div className="export-tab-d52511">Preview failed: {preview.error}</div>
             ) : (preview.pulled === 0 && (preview.created + preview.modified) === 0) ? (
-              <div style={{ color: "#888" }}>Vault is up to date — no changes ({preview.unchanged} files unchanged).</div>
+              <div className="export-tab-314576">Vault is up to date — no changes ({preview.unchanged} files unchanged).</div>
             ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <div className="export-tab-355eed">
                 {/* Pulling edits in from Obsidian */}
                 {preview.pulled > 0 && (
-                  <div style={{ padding: 10, background: "#0d0d16", borderRadius: 8, border: "1px solid #2a2440" }}>
-                    <div style={{ color: "#c4b5fd", fontWeight: 600, marginBottom: 6 }}>
+                  <div className="export-tab-583910">
+                    <div className="export-tab-e745ca">
                       ↓ Pulling {preview.pulled} edit{preview.pulled !== 1 ? "s" : ""} from Obsidian
                       {preview.conflicts > 0 && (
-                        <span style={{ color: "#ffa94d", fontWeight: 400 }}> · {preview.conflicts} conflict{preview.conflicts !== 1 ? "s" : ""} → Obsidian</span>
+                        <span className="export-tab-a2353e"> · {preview.conflicts} conflict{preview.conflicts !== 1 ? "s" : ""} → Obsidian</span>
                       )}
                     </div>
                     {(preview.pulledItems || []).slice(0, 6).map((it) => (
-                      <div key={it.id} style={{ fontSize: 11, display: "flex", justifyContent: "space-between", gap: 8, padding: "1px 0" }}>
-                        <span style={{ color: "#bbb", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{it.title}</span>
-                        <span style={{ color: it.conflict ? "#ffa94d" : "#777", flexShrink: 0 }}>
+                      <div className="export-tab-34d32e" key={it.id}>
+                        <span className="export-tab-3e9ef3">{it.title}</span>
+                        <span className="export-tab-c2bafe" style={{ color: it.conflict ? "#ffa94d" : "#777" }}>
                           {it.fields.join(", ")}{it.conflict ? " ⚠" : ""}
                         </span>
                       </div>
                     ))}
                     {(preview.pulledItems || []).length > 6 && (
-                      <div style={{ fontSize: 11, color: "#666" }}>+{preview.pulledItems.length - 6} more</div>
+                      <div className="export-tab-295f51">+{preview.pulledItems.length - 6} more</div>
                     )}
                   </div>
                 )}
 
                 {/* Writing files out to the vault */}
                 {(preview.created + preview.modified) > 0 ? (
-                  <div style={{ padding: 10, background: "#0d0d16", borderRadius: 8, border: "1px solid #1a1a2a" }}>
-                    <div style={{ color: "#888", fontWeight: 600, fontSize: 11, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>↑ Writing to vault</div>
-                    <div style={{ display: "flex", gap: 14, marginBottom: Object.keys(preview.folders || {}).length ? 8 : 0 }}>
-                      <span style={{ color: "#51cf66", fontWeight: 600 }}>+{preview.created} new</span>
-                      <span style={{ color: "#ffa94d", fontWeight: 600 }}>~{preview.modified} changed</span>
-                      <span style={{ color: "#666" }}>{preview.unchanged} unchanged</span>
+                  <div className="export-tab-8fb763">
+                    <div className="export-tab-21fad2">↑ Writing to vault</div>
+                    <div className="export-tab-839c9e" style={{ marginBottom: Object.keys(preview.folders || {}).length ? 8 : 0 }}>
+                      <span className="export-tab-f4fbe2">+{preview.created} new</span>
+                      <span className="export-tab-e2e290">~{preview.modified} changed</span>
+                      <span className="export-tab-e5e678">{preview.unchanged} unchanged</span>
                     </div>
                     {Object.entries(preview.folders || {}).map(([folder, c]) => (
-                      <div key={folder} style={{ fontSize: 11, color: "#888", display: "flex", justifyContent: "space-between", padding: "1px 0" }}>
-                        <span style={{ color: "#aaa" }}>{folder}</span>
+                      <div className="export-tab-88d61e" key={folder}>
+                        <span className="export-tab-677f62">{folder}</span>
                         <span>
-                          {c.created > 0 && <span style={{ color: "#51cf66" }}>+{c.created} </span>}
-                          {c.modified > 0 && <span style={{ color: "#ffa94d" }}>~{c.modified}</span>}
+                          {c.created > 0 && <span className="export-tab-9a92f8">+{c.created} </span>}
+                          {c.modified > 0 && <span className="export-tab-931ea3">~{c.modified}</span>}
                         </span>
                       </div>
                     ))}
                   </div>
                 ) : preview.pulled > 0 ? (
-                  <div style={{ color: "#777", fontSize: 11 }}>No new file changes to write back ({preview.unchanged} unchanged).</div>
+                  <div className="export-tab-ae877d">No new file changes to write back ({preview.unchanged} unchanged).</div>
                 ) : null}
               </div>
             )}
           </div>
         )}
         {syncResult && (
-          <div style={{ marginTop: 8, fontSize: 12, color: syncResult.ok ? "#51cf66" : "#ff6b6b" }}>
+          <div className="export-tab-114af3" style={{ color: syncResult.ok ? "#51cf66" : "#ff6b6b" }}>
             {syncResult.ok
               ? syncResult.undone
                 ? `Undo complete: ${syncResult.restored} restored, ${syncResult.removed} new files removed.`
@@ -117,8 +118,8 @@ export function ExportTab({
       </div>
 
       <div className="card card-static">
-        <div style={{ fontWeight: 600, color: "#eee", marginBottom: 6 }}>Combined Markdown</div>
-        <p className="settings-description" style={{ lineHeight: 1.5 }}>
+        <div className="export-tab-18b68d">Combined Markdown</div>
+        <p className="settings-description export-tab-c09af2">
           Single .md file with all topics, tags, and links. Good for quick review or import.
         </p>
         <button className="btn btn-secondary" onClick={exportSingleMd} disabled={topics.length === 0}>
@@ -126,18 +127,12 @@ export function ExportTab({
         </button>
       </div>
 
-      <div style={{
-        marginTop: 20,
-        padding: 16,
-        background: "#12121f",
-        borderRadius: 10,
-        border: "1px solid #1e1e30",
-      }}>
-        <div style={{ fontWeight: 600, fontSize: 13, color: "#ffa94d", marginBottom: 8 }}>
+      <div className="export-tab-375c4b">
+        <div className="export-tab-f4f31a">
           Obsidian Setup Tips
         </div>
-        <div style={{ fontSize: 12, color: "#777", lineHeight: 1.7 }}>
-          Each touchstone becomes a joke note in <code style={{ color: "#74c0fc" }}>Jokes/</code> with <code style={{ color: "#74c0fc" }}>[[wikilinks]]</code> to related jokes and the sets it appears in. Each set becomes an ordered list in <code style={{ color: "#74c0fc" }}>Sets/</code> linking its jokes. For the best graph experience, enable the core <strong style={{ color: "#bbb" }}>Graph View</strong> plugin and install <strong style={{ color: "#bbb" }}>Dataview</strong> for querying by tag/property.
+        <div className="export-tab-c13b32">
+          Each touchstone becomes a joke note in <code className="export-tab-032fe1">Jokes/</code> with <code className="export-tab-032fe1">[[wikilinks]]</code> to related jokes and the sets it appears in. Each set becomes an ordered list in <code className="export-tab-032fe1">Sets/</code> linking its jokes. For the best graph experience, enable the core <strong className="export-tab-6a3b31">Graph View</strong> plugin and install <strong className="export-tab-6a3b31">Dataview</strong> for querying by tag/property.
         </div>
       </div>
     </div>

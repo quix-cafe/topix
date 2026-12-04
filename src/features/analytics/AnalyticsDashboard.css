@@ -1,0 +1,64 @@
+/* Generated from AnalyticsDashboard's former inline styles (static values only; data-driven values stay inline). */
+
+.analytics-dashboard-8ef476.analytics-dashboard-8ef476.analytics-dashboard-8ef476 { display: flex; flex-direction: column; gap: 16px; }
+.analytics-dashboard-2e5566.analytics-dashboard-2e5566.analytics-dashboard-2e5566 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; }
+.analytics-dashboard-0b558f.analytics-dashboard-0b558f.analytics-dashboard-0b558f { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 16px; align-items: start; }
+.analytics-dashboard-725c2a.analytics-dashboard-725c2a.analytics-dashboard-725c2a { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.analytics-dashboard-0041ef.analytics-dashboard-0041ef.analytics-dashboard-0041ef { font-weight: 500; font-size: 11px; color: var(--text-muted); text-transform: none; margin-left: 6px; }
+.analytics-dashboard-a690ad.analytics-dashboard-a690ad.analytics-dashboard-a690ad { padding: 5px 12px; font-size: 11px; font-weight: 600; }
+.analytics-dashboard-e8ddc6.analytics-dashboard-e8ddc6.analytics-dashboard-e8ddc6 { max-height: 300px; overflow-y: auto; padding-right: 6px; }
+.analytics-dashboard-61c289.analytics-dashboard-61c289.analytics-dashboard-61c289 { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 6px 20px; }
+.analytics-dashboard-c78e82.analytics-dashboard-c78e82.analytics-dashboard-c78e82 { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.analytics-dashboard-620b5b.analytics-dashboard-620b5b.analytics-dashboard-620b5b { color: var(--text-secondary); width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 0; text-align: right; }
+.analytics-dashboard-4893a9.analytics-dashboard-4893a9.analytics-dashboard-4893a9 { flex: 1; background: var(--bg-input); border: 1px solid var(--border-subtle); border-radius: 4px; height: 14px; overflow: hidden; }
+[data-skin="high-contrast"] .content-area .analytics-dashboard-4893a9.analytics-dashboard-4893a9.analytics-dashboard-4893a9 { border-color: var(--border-subtle) !important; }
+.analytics-dashboard-e902df.analytics-dashboard-e902df.analytics-dashboard-e902df { height: 100%; opacity: 0.85; border-radius: 3px; min-width: 3px; }
+.analytics-dashboard-cd7948.analytics-dashboard-cd7948.analytics-dashboard-cd7948 { color: var(--text-primary); font-weight: 600; font-size: 11px; min-width: 28px; text-align: right; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.analytics-dashboard-741823.analytics-dashboard-741823.analytics-dashboard-741823 { margin-top: 12px; padding: 12px 14px; background: var(--bg-input); border: 1px solid var(--warning); border-radius: var(--radius-md); }
+[data-skin="high-contrast"] .content-area .analytics-dashboard-741823.analytics-dashboard-741823.analytics-dashboard-741823 { border-color: var(--border-subtle) !important; }
+.analytics-dashboard-241252.analytics-dashboard-241252.analytics-dashboard-241252 { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 8px; flex-wrap: wrap; }
+.analytics-dashboard-533242.analytics-dashboard-533242.analytics-dashboard-533242 { font-size: 11px; font-weight: 700; color: var(--warning); text-transform: uppercase; letter-spacing: 0.5px; }
+.analytics-dashboard-a60257.analytics-dashboard-a60257.analytics-dashboard-a60257 { display: flex; gap: 6px; }
+.analytics-dashboard-9b1340.analytics-dashboard-9b1340.analytics-dashboard-9b1340 { max-height: 280px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.analytics-dashboard-e971b7.analytics-dashboard-e971b7.analytics-dashboard-e971b7 { font-size: 12px; color: var(--text-primary); line-height: 1.5; }
+.analytics-dashboard-0f6b1e.analytics-dashboard-0f6b1e.analytics-dashboard-0f6b1e { color: var(--text-secondary); }
+.analytics-dashboard-bf4b67.analytics-dashboard-bf4b67.analytics-dashboard-bf4b67 { color: var(--text-muted); }
+.analytics-dashboard-da1c1b.analytics-dashboard-da1c1b.analytics-dashboard-da1c1b { color: var(--warning); font-weight: 600; }
+.analytics-dashboard-e2e540.analytics-dashboard-e2e540.analytics-dashboard-e2e540 { margin-top: 8px; font-size: 11px; color: var(--text-muted); display: flex; gap: 12px; }
+.analytics-dashboard-62e782.analytics-dashboard-62e782.analytics-dashboard-62e782 { color: var(--info); }
+.analytics-dashboard-2ab631.analytics-dashboard-2ab631.analytics-dashboard-2ab631 { color: var(--success); }
+.analytics-dashboard-29dc4c.analytics-dashboard-29dc4c.analytics-dashboard-29dc4c { color: var(--text-primary); }
+.analytics-dashboard-b7f60a.analytics-dashboard-b7f60a.analytics-dashboard-b7f60a { margin-top: 12px; padding: 10px 12px; background: var(--success-soft); border: 1px solid var(--success); border-radius: var(--radius-md); }
+[data-skin="high-contrast"] .content-area .analytics-dashboard-b7f60a.analytics-dashboard-b7f60a.analytics-dashboard-b7f60a { border-color: var(--border-subtle) !important; }
+.analytics-dashboard-8d7976.analytics-dashboard-8d7976.analytics-dashboard-8d7976 { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.analytics-dashboard-e115b1.analytics-dashboard-e115b1.analytics-dashboard-e115b1 { font-size: 11px; font-weight: 700; color: var(--success); text-transform: uppercase; letter-spacing: 0.5px; }
+.analytics-dashboard-5c5eae.analytics-dashboard-5c5eae.analytics-dashboard-5c5eae { display: flex; flex-direction: column; gap: 3px; }
+.analytics-dashboard-81947f.analytics-dashboard-81947f.analytics-dashboard-81947f { font-size: 11px; color: var(--text-secondary); font-family: var(--font-mono); }
+.analytics-dashboard-6301ff.analytics-dashboard-6301ff.analytics-dashboard-6301ff { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; }
+.analytics-dashboard-e37f60.analytics-dashboard-e37f60.analytics-dashboard-e37f60 { text-align: center; padding: 10px 8px; background: var(--bg-input); border-radius: var(--radius-md); border: 1px solid var(--border-subtle); }
+[data-skin="high-contrast"] .content-area .analytics-dashboard-e37f60.analytics-dashboard-e37f60.analytics-dashboard-e37f60 { border-color: var(--border-subtle) !important; }
+.analytics-dashboard-3bcf56.analytics-dashboard-3bcf56.analytics-dashboard-3bcf56 { font-size: 11px; color: var(--text-muted); margin-bottom: 4px; text-transform: capitalize; }
+.analytics-dashboard-95e50a.analytics-dashboard-95e50a.analytics-dashboard-95e50a { font-size: 22px; font-weight: 700; color: var(--teal); font-variant-numeric: tabular-nums; }
+.analytics-dashboard-f78060.analytics-dashboard-f78060.analytics-dashboard-f78060 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.analytics-dashboard-be1075.analytics-dashboard-be1075.analytics-dashboard-be1075 { font-size: 11px; color: var(--text-muted); margin-bottom: 10px; }
+.analytics-dashboard-ef1f3a.analytics-dashboard-ef1f3a.analytics-dashboard-ef1f3a { display: flex; flex-direction: column; gap: 4px; }
+.analytics-dashboard-03c102.analytics-dashboard-03c102.analytics-dashboard-03c102 { position: relative; border-radius: 6px; overflow: hidden; background: var(--bg-input); border: 1px solid var(--border-subtle); }
+[data-skin="high-contrast"] .content-area .analytics-dashboard-03c102.analytics-dashboard-03c102.analytics-dashboard-03c102 { border-color: var(--border-subtle) !important; }
+.analytics-dashboard-f26160.analytics-dashboard-f26160.analytics-dashboard-f26160 { position: absolute; inset: 0; background: var(--warning-soft); border-radius: 6px; }
+.analytics-dashboard-58fe67.analytics-dashboard-58fe67.analytics-dashboard-58fe67 { position: relative; display: flex; align-items: center; gap: 8px; font-size: 12px; padding: 7px 12px; }
+.analytics-dashboard-af9755.analytics-dashboard-af9755.analytics-dashboard-af9755 { color: var(--text-primary); font-weight: 600; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.analytics-dashboard-8d0d0c.analytics-dashboard-8d0d0c.analytics-dashboard-8d0d0c { color: var(--warning); flex-shrink: 0; font-weight: 700; }
+.analytics-dashboard-bdf324.analytics-dashboard-bdf324.analytics-dashboard-bdf324 { color: var(--info); font-weight: 700; flex-shrink: 0; font-size: 11px; font-variant-numeric: tabular-nums; }
+.analytics-dashboard-61aa44.analytics-dashboard-61aa44.analytics-dashboard-61aa44 { color: var(--warning); font-weight: 700; font-size: 11px; flex-shrink: 0; min-width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
+.analytics-dashboard-aab608.analytics-dashboard-aab608.analytics-dashboard-aab608 { background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); padding: 16px 18px; text-align: center; }
+[data-skin="high-contrast"] .content-area .analytics-dashboard-aab608.analytics-dashboard-aab608.analytics-dashboard-aab608 { border-color: var(--border-subtle) !important; }
+.analytics-dashboard-70e6ec.analytics-dashboard-70e6ec.analytics-dashboard-70e6ec { font-size: 24px; margin-bottom: 6px; }
+.analytics-dashboard-fa3d71.analytics-dashboard-fa3d71.analytics-dashboard-fa3d71 { font-size: 28px; font-weight: 800; margin-bottom: 4px; font-variant-numeric: tabular-nums; }
+.analytics-dashboard-18bc28.analytics-dashboard-18bc28.analytics-dashboard-18bc28 { font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.6px; }
+.analytics-dashboard-9a722b.analytics-dashboard-9a722b.analytics-dashboard-9a722b { font-size: 12px; font-weight: 600; color: var(--text-primary); margin-bottom: 6px; }
+.analytics-dashboard-7cd7e0.analytics-dashboard-7cd7e0.analytics-dashboard-7cd7e0 { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.analytics-dashboard-e324a2.analytics-dashboard-e324a2.analytics-dashboard-e324a2 { flex: 1; background: var(--bg-input); border: 1px solid var(--border-subtle); border-radius: 4px; height: 8px; overflow: hidden; }
+[data-skin="high-contrast"] .content-area .analytics-dashboard-e324a2.analytics-dashboard-e324a2.analytics-dashboard-e324a2 { border-color: var(--border-subtle) !important; }
+.analytics-dashboard-89e4b9.analytics-dashboard-89e4b9.analytics-dashboard-89e4b9 { height: 100%; transition: all 0.3s; }
+.analytics-dashboard-2bec2b.analytics-dashboard-2bec2b.analytics-dashboard-2bec2b { font-size: 12px; font-weight: 700; min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
+.analytics-dashboard-5b26bf.analytics-dashboard-5b26bf.analytics-dashboard-5b26bf { font-size: 11px; color: var(--text-muted); }

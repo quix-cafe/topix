@@ -1,0 +1,17 @@
+/* Generated from TouchstonePicker's former inline styles (static values only; data-driven values stay inline). */
+
+.touchstone-picker-949596.touchstone-picker-949596.touchstone-picker-949596 { margin-bottom: 12px; padding: 12px; background: #0d0d16; }
+.touchstone-picker-8d2064.touchstone-picker-8d2064.touchstone-picker-8d2064 { font-size: 11px; font-weight: 600; margin-bottom: 8px; }
+.touchstone-picker-664c94.touchstone-picker-664c94.touchstone-picker-664c94 { width: 100%; padding: 6px 10px; background: #0a0a14; border: 1px solid #252538; border-radius: 4px; color: #ddd; font-size: 12px; font-family: inherit; margin-bottom: 8px; box-sizing: border-box; }
+[data-skin="paper"] .content-area .touchstone-picker-664c94.touchstone-picker-664c94.touchstone-picker-664c94 { background: var(--bg-surface) !important; border-color: var(--border-subtle) !important; }
+[data-skin="paper"] .content-area .touchstone-picker-664c94.touchstone-picker-664c94.touchstone-picker-664c94 { color: var(--text-primary) !important; }
+[data-skin="high-contrast"] .content-area .touchstone-picker-664c94.touchstone-picker-664c94.touchstone-picker-664c94 { border-color: var(--border-subtle) !important; }
+.touchstone-picker-c271af.touchstone-picker-c271af.touchstone-picker-c271af { max-height: 200px; overflow-y: auto; }
+.touchstone-picker-bae82f.touchstone-picker-bae82f.touchstone-picker-bae82f { padding: 8px 10px; font-size: 12px; color: #bbb; border-bottom: 1px solid #1a1a2a; display: flex; justify-content: space-between; align-items: center; }
+.touchstone-picker-bb1600.touchstone-picker-bb1600.touchstone-picker-bb1600 { font-weight: 600; color: #ddd; display: flex; align-items: center; }
+[data-skin="paper"] .content-area .touchstone-picker-bb1600.touchstone-picker-bb1600.touchstone-picker-bb1600 { color: var(--text-primary) !important; }
+.touchstone-picker-4a5756.touchstone-picker-4a5756.touchstone-picker-4a5756 { margin-left: 8px; font-size: 10px; }
+.touchstone-picker-a8d81f.touchstone-picker-a8d81f.touchstone-picker-a8d81f { font-size: 10px; color: #666; }
+[data-skin="paper"] .content-area .touchstone-picker-a8d81f.touchstone-picker-a8d81f.touchstone-picker-a8d81f { color: var(--text-muted) !important; }
+[data-skin="high-contrast"] .content-area .touchstone-picker-a8d81f.touchstone-picker-a8d81f.touchstone-picker-a8d81f { color: var(--text-muted) !important; }
+.touchstone-picker-0cf3dc.touchstone-picker-0cf3dc.touchstone-picker-0cf3dc { margin-top: 8px; font-size: 11px; }

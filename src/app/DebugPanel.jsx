@@ -1,21 +1,21 @@
 import { useState, useEffect } from "react";
 import { onQueueChange, getQueueSnapshot, cancelPendingGenerations } from "../llm/ollama";
+import "./DebugPanel.css";
 
 function QueueStatus() {
   const [queue, setQueue] = useState(getQueueSnapshot);
   useEffect(() => onQueueChange(setQueue), []);
 
-  if (queue.total === 0) return <span style={{ color: "#555" }}>Queue: idle</span>;
+  if (queue.total === 0) return <span className="debug-panel-f14e35">Queue: idle</span>;
   return (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-      <span style={{ color: "#ffa94d" }}>
+    <span className="debug-panel-23b34f">
+      <span className="debug-panel-931ea3">
         Queue: {queue.active ? `running "${queue.active.label}"` : "waiting"}
         {queue.pending.length > 0 && ` + ${queue.pending.length} pending`}
       </span>
       {queue.pending.length > 0 && (
-        <button
+        <button className="debug-panel-fdee4c"
           onClick={cancelPendingGenerations}
-          style={{ background: "none", border: "1px solid #ff6b6b44", color: "#ff6b6b", padding: "1px 6px", borderRadius: 3, cursor: "pointer", fontSize: 9 }}
         >
           cancel pending
         </button>
@@ -41,10 +41,10 @@ export function DebugPanel({ log, onClear, docked }) {
         display: "flex", alignItems: "center", gap: 12,
         ...(docked ? { height: "100%" } : {}),
       }}>
-        <span style={{ color: "#51cf66", fontWeight: 700 }}>DEBUG</span>
+        <span className="debug-panel-3d5665">DEBUG</span>
         <QueueStatus />
         <span>Waiting for Ollama calls...</span>
-        <button onClick={onClear} style={{ marginLeft: "auto", background: "none", border: "1px solid #333", color: "#555", padding: "2px 8px", borderRadius: 4, cursor: "pointer", fontSize: 10 }}>close</button>
+        <button className="debug-panel-256ee2" onClick={onClear}>close</button>
       </div>
     );
   }
@@ -61,34 +61,27 @@ export function DebugPanel({ log, onClear, docked }) {
       zIndex: docked ? undefined : 1000,
     }}>
       {/* Header bar */}
-      <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 12px", borderBottom: "1px solid #1a1a2a", flexShrink: 0 }}>
-        <span style={{ color: "#51cf66", fontWeight: 700, marginRight: 4 }}>DEBUG</span>
+      <div className="debug-panel-e5d349">
+        <span className="debug-panel-371977">DEBUG</span>
         <QueueStatus />
-        <span style={{ color: "#333", margin: "0 4px" }}>|</span>
-        <div style={{ display: "flex", gap: 4, overflowX: "auto", flex: 1 }}>
+        <span className="debug-panel-766e7e">|</span>
+        <div className="debug-panel-a49d34">
           {log.map((e) => (
-            <button
+            <button className="debug-panel-3f0ea8"
               key={e.id}
               onClick={() => setSelected(e.id)}
-              style={{
-                padding: "2px 8px", borderRadius: 4, cursor: "pointer", fontSize: 10,
-                background: selected === e.id ? (e.type === "prompt" ? "#1a2a3a" : "#1a2a1a") : "#111",
-                border: `1px solid ${selected === e.id ? (e.type === "prompt" ? "#4ecdc4" : "#51cf66") : "#222"}`,
-                color: selected === e.id ? (e.type === "prompt" ? "#4ecdc4" : "#51cf66") : "#555",
-                whiteSpace: "nowrap",
-              }}
+              style={{ borderRadius: 4, background: selected === e.id ? (e.type === "prompt" ? "#1a2a3a" : "#1a2a1a") : "#111", border: `1px solid ${selected === e.id ? (e.type === "prompt" ? "#4ecdc4" : "#51cf66") : "#222"}`, color: selected === e.id ? (e.type === "prompt" ? "#4ecdc4" : "#51cf66") : "#555" }}
             >
               {e.type === "prompt" ? "▶ prompt" : "◀ response"}
               {e.timedOut ? " (frozen)" : ""}
-              <span style={{ color: "#444", marginLeft: 4 }}>
+              <span className="debug-panel-6eff7d">
                 {new Date(e.timestamp).toLocaleTimeString()}
               </span>
             </button>
           ))}
         </div>
-        <button
+        <button className="debug-panel-590313"
           onClick={onClear}
-          style={{ background: "none", border: "1px solid #333", color: "#555", padding: "2px 8px", borderRadius: 4, cursor: "pointer", fontSize: 10, flexShrink: 0 }}
         >
           clear
         </button>
@@ -96,24 +89,24 @@ export function DebugPanel({ log, onClear, docked }) {
 
       {/* Content */}
       {entry && (
-        <div style={{ display: "flex", flex: 1, overflow: "hidden" }}>
+        <div className="debug-panel-2f1f72">
           {entry.type === "prompt" ? (
             <>
-              <div style={{ flex: 1, overflow: "auto", padding: "10px 12px", borderRight: "1px solid #1a1a2a" }}>
-                <div style={{ color: "#555", fontSize: 10, marginBottom: 6, textTransform: "uppercase" }}>System Prompt · {entry.model}</div>
-                <pre style={{ margin: 0, color: "#4ecdc4", whiteSpace: "pre-wrap", wordBreak: "break-word", lineHeight: 1.5 }}>{entry.system}</pre>
+              <div className="debug-panel-2f01c0">
+                <div className="debug-panel-e1014f">System Prompt · {entry.model}</div>
+                <pre className="debug-panel-44ee00">{entry.system}</pre>
               </div>
-              <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-                <div style={{ color: "#555", fontSize: 10, marginBottom: 6, textTransform: "uppercase" }}>User Message</div>
-                <pre style={{ margin: 0, color: "#a8d8a8", whiteSpace: "pre-wrap", wordBreak: "break-word", lineHeight: 1.5 }}>{entry.userMsg}</pre>
+              <div className="debug-panel-7cde9b">
+                <div className="debug-panel-e1014f">User Message</div>
+                <pre className="debug-panel-da612d">{entry.userMsg}</pre>
               </div>
             </>
           ) : (
-            <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-              <div style={{ color: "#555", fontSize: 10, marginBottom: 6, textTransform: "uppercase" }}>
+            <div className="debug-panel-7cde9b">
+              <div className="debug-panel-e1014f">
                 Raw Response · {entry.model}{entry.timedOut ? " · FROZEN/TIMEOUT" : ""}
               </div>
-              <pre style={{ margin: 0, color: "#51cf66", whiteSpace: "pre-wrap", wordBreak: "break-word", lineHeight: 1.5 }}>{entry.rawText}</pre>
+              <pre className="debug-panel-18d21e">{entry.rawText}</pre>
             </div>
           )}
         </div>

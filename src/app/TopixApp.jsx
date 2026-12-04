@@ -18,6 +18,7 @@ import { CommandPalette } from "./CommandPalette";
 import { TriageModal } from "./TriageModal";
 import { ClearFiltersButton, ScrollToTop } from "./chrome";
 import { useTopixApp } from "./useTopixApp";
+import "./TopixApp.css";
 
 export default function ComedyParser() {
   const {
@@ -138,7 +139,7 @@ export default function ComedyParser() {
               <button className="kpi-pill" onClick={() => setActiveTab("touchstones")} title="View touchstones">
                 <strong>{touchstones?.confirmed?.length || 0}</strong> touchstones
                 {(touchstones?.possible?.length || 0) > 0 && (
-                  <span style={{ color: "var(--warning)" }}>+{touchstones.possible.length}</span>
+                  <span className="topix-app-7e65b6">+{touchstones.possible.length}</span>
                 )}
               </button>
               <button className="kpi-pill" onClick={() => setActiveTab("transcripts")} title="View transcripts">
@@ -196,18 +197,16 @@ export default function ComedyParser() {
             <button
               onClick={() => setCmdPaletteOpen(true)}
               title="Global hybrid search & actions (Cmd+K / Ctrl+K)"
-              className="btn-sm"
-              style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "4px 10px", fontSize: 11 }}
+              className="btn-sm topix-app-9ae631"
             >
               <span>Search</span>
-              <kbd style={{ fontSize: 10, opacity: 0.75, fontFamily: "var(--font-mono)" }}>⌘K</kbd>
+              <kbd className="topix-app-de73d1">⌘K</kbd>
             </button>
             {(touchstones.possible?.length || 0) > 0 && (
               <button
                 onClick={() => setTriageOpen(true)}
                 title="Keyboard-driven Touchstone Triage Queue (A/R/S)"
-                className="btn-sm"
-                style={{ padding: "4px 10px", fontSize: 11, color: "var(--warning)", borderColor: "var(--warning)" }}
+                className="btn-sm topix-app-d6a267"
               >
                 Triage ({touchstones.possible.length})
               </button>

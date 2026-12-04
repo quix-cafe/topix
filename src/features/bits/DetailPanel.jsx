@@ -5,6 +5,7 @@ import { getBitTouchstones } from "../../engine/touchstoneDetector";
 import { searchTouchstones } from "../../shared/touchstoneSearch";
 import { parseFilenameClient, ratingColor, RATING_FONT } from "../../shared/filenameUtils";
 import { useDetailPanel } from "./useDetailPanel";
+import "./DetailPanel.css";
 
 
 
@@ -70,11 +71,11 @@ export function DetailPanel({
   const topicTouchstones = getBitTouchstones(selectedTopic.id, allTouchstones);
 
   return (
-    <div className="detail-panel" style={{ display: "flex", flexDirection: "column", overflow: "hidden" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", padding: "0 0 12px", borderBottom: "1px solid #1a1a2a", flexShrink: 0, position: "sticky", top: 0, background: "inherit", zIndex: 1 }}>
-        <div style={{ flex: 1 }}>
+    <div className="detail-panel detail-panel-9c58f7">
+      <div className="detail-panel-9fb1a4">
+        <div className="detail-panel-ee3d55">
           {renaming ? (
-            <input
+            <input className="detail-panel-64ddf0"
               type="text"
               value={renameValue}
               onChange={(e) => setRenameValue(e.target.value)}
@@ -93,91 +94,69 @@ export function DetailPanel({
                 setRenaming(false);
               }}
               autoFocus
-              style={{
-                fontFamily: "'Playfair Display', serif", fontSize: 20, fontWeight: 700, color: "#eee",
-                background: "#0d0d16", border: "1px solid #2a2a40", borderRadius: 6,
-                padding: "4px 8px", width: "100%", boxSizing: "border-box",
-              }}
             />
           ) : (
-            <h2
+            <h2 className="detail-panel-a76adf"
               onClick={() => { if (onRename) { setRenameValue(selectedTopic.title || ""); setRenaming(true); } }}
-              style={{
-                fontFamily: "'Playfair Display', serif",
-                fontSize: 20,
-                fontWeight: 700,
-                color: "#eee",
-                cursor: onRename ? "text" : undefined,
-              }}
+              style={{ cursor: onRename ? "text" : undefined }}
               title={onRename ? "Click to rename" : undefined}
             >
               {selectedTopic.title}
             </h2>
           )}
         </div>
-        <button
+        <button className="detail-panel-9e7332"
           onClick={() => setSelectedTopic(null)}
-          style={{
-            background: "none",
-            border: "none",
-            color: "#666",
-            fontSize: 20,
-            cursor: "pointer",
-            marginLeft: 12,
-          }}
         >
           ×
         </button>
       </div>
-      <div style={{ flex: 1, overflowY: "auto", paddingTop: 16 }}>
+      <div className="detail-panel-91ecbd">
 
       {/* Edit buttons - only show when not in editing mode and transcript is available */}
       {!adjustingBit && editingMode !== "split" && editingMode !== "join" && selectedTopic.textPosition && resolvedTranscript && (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 16 }}>
-          <button
+        <div className="detail-panel-cce4a1">
+          <button className="detail-panel-245896"
             onClick={() => setAdjustingBit(selectedTopic)}
-            style={{ padding: "4px 8px", background: "#ffa94d18", color: "#ffa94d", border: "1px solid #ffa94d44", borderRadius: 6, fontWeight: 600, fontSize: 11, cursor: "pointer" }}
           >Adjust</button>
-          <button
+          <button className="detail-panel-8c0846"
             onClick={() => setEditingMode("split")}
-            style={{ padding: "4px 8px", background: "#74c0fc18", color: "#74c0fc", border: "1px solid #74c0fc44", borderRadius: 6, fontWeight: 600, fontSize: 11, cursor: "pointer" }}
           >Split</button>
           {onGoToMix && (
-            <button
+            <button className="detail-panel-f259e0"
               onClick={() => {
                 const tr = (transcripts || []).find(
                   (t) => t.id === selectedTopic.transcriptId || t.name === selectedTopic.sourceFile
                 );
                 if (tr) onGoToMix(tr, selectedTopic.id);
               }}
-              style={{ padding: "4px 8px", background: "#4ecdc418", color: "#4ecdc4", border: "1px solid #4ecdc444", borderRadius: 6, fontWeight: 600, fontSize: 11, cursor: "pointer" }}
               title="Open this bit highlighted inside the full transcript Mix view"
             >Open in Mix</button>
           )}
           {onBaptize && selectedTopic.fullText?.trim() && (
-            <button
+            <button className="detail-panel-4cf8d2"
               onClick={async () => {
                 setBaptizing(true);
                 try { await onBaptize(selectedTopic.id); } finally { setBaptizing(false); }
               }}
               disabled={baptizing}
               title="Ask the LLM to match this bit against existing confirmed touchstones"
-              style={{ padding: "4px 8px", background: baptizing ? "#33333380" : "#da77f218", color: baptizing ? "#888" : "#da77f2", border: `1px solid ${baptizing ? "#33333380" : "#da77f244"}`, borderRadius: 6, fontWeight: 600, fontSize: 11, cursor: baptizing ? "not-allowed" : "pointer" }}
+              style={{ background: baptizing ? "#33333380" : "#da77f218", color: baptizing ? "#888" : "#da77f2", border: `1px solid ${baptizing ? "#33333380" : "#da77f244"}`, borderRadius: 6, cursor: baptizing ? "not-allowed" : "pointer" }}
             >{baptizing ? "Matching..." : "Match Touchstones"}</button>
           )}
           {onCommuneBit && selectedTopic.fullText?.trim() && getMatchesForTopic(selectedTopic.id).length > 0 && (
-            <button
+            <button className="detail-panel-4cf8d2"
               onClick={async () => {
                 setCommuning(true);
                 try { await onCommuneBit(selectedTopic.id); } finally { setCommuning(false); }
               }}
               disabled={communing}
               title="Re-verify all pairwise matches for this bit with the LLM to confirm or remove weak links"
-              style={{ padding: "4px 8px", background: communing ? "#33333380" : "#339af018", color: communing ? "#888" : "#339af0", border: `1px solid ${communing ? "#33333380" : "#339af044"}`, borderRadius: 6, fontWeight: 600, fontSize: 11, cursor: communing ? "not-allowed" : "pointer" }}
+              style={{ background: communing ? "#33333380" : "#339af018", color: communing ? "#888" : "#339af0", border: `1px solid ${communing ? "#33333380" : "#339af044"}`, borderRadius: 6, cursor: communing ? "not-allowed" : "pointer" }}
             >{communing ? "Verifying..." : `Verify Matches (${getMatchesForTopic(selectedTopic.id).length})`}</button>
           )}
           {onDeleteBit && (
-            <button
+            <button className="detail-panel-d42dc4"
               onClick={() => {
                 if (!window.confirm(`Delete "${selectedTopic.title}"? This cannot be undone.`)) return;
                 // Approve the gap left behind
@@ -188,7 +167,6 @@ export function DetailPanel({
                 onDeleteBit(selectedTopic.id);
                 setSelectedTopic(null);
               }}
-              style={{ padding: "4px 8px", background: "#ff6b6b18", color: "#ff6b6b", border: "1px solid #ff6b6b44", borderRadius: 6, fontWeight: 600, fontSize: 11, cursor: "pointer" }}
             >Delete</button>
           )}
         </div>
@@ -196,17 +174,13 @@ export function DetailPanel({
 
       {/* View in Mix — standalone for bits without textPosition */}
       {!adjustingBit && editingMode !== "split" && editingMode !== "join" && !selectedTopic.textPosition && onGoToMix && resolvedTranscript && (
-        <div style={{ marginBottom: 16 }}>
-          <button
+        <div className="detail-panel-045aac">
+          <button className="detail-panel-417f5f"
             onClick={() => {
               const tr = (transcripts || []).find(
                 (t) => t.id === selectedTopic.transcriptId || t.name === selectedTopic.sourceFile
               );
               if (tr) onGoToMix(tr, selectedTopic.id);
-            }}
-            style={{
-              width: "100%", padding: "10px", background: "#4ecdc418", color: "#4ecdc4",
-              border: "1px solid #4ecdc444", borderRadius: "8px", fontWeight: 600, fontSize: "12px", cursor: "pointer",
             }}
           >
             View in Mix
@@ -216,7 +190,7 @@ export function DetailPanel({
 
       {/* No transcript warning — skip for note-promoted bits */}
       {!adjustingBit && editingMode !== "split" && editingMode !== "join" && selectedTopic.textPosition && !resolvedTranscript && !(selectedTopic.sourceFile || "").startsWith("note:") && (
-        <div style={{ padding: 10, background: "#2a1f1f", border: "1px solid #3a2020", borderRadius: 8, fontSize: 11, color: "#ff8888", marginBottom: 16 }}>
+        <div className="detail-panel-eb76a9">
           Transcript not loaded — adjust/split/join unavailable.
         </div>
       )}
@@ -256,23 +230,23 @@ export function DetailPanel({
       )}
 
       {/* Source filename */}
-      <div style={{ marginBottom: 4, fontSize: 11 }}>
+      <div className="detail-panel-f17429">
         {(() => {
           const sf = selectedTopic.sourceFile || "";
           if (sf.startsWith("note:")) {
             const noteSource = sf.replace("note:", "");
             return (
-              <span style={{ fontFamily: "'JetBrains Mono', monospace" }}>
-                <span style={{ background: "#312e81", color: "#a5b4fc", padding: "1px 4px", borderRadius: 3, fontWeight: 700, fontSize: 10 }}>NOTE</span>
-                <span style={{ color: "#aaa", marginLeft: 4 }}>{noteSource}</span>
+              <span className="detail-panel-27d274">
+                <span className="detail-panel-e4e47b">NOTE</span>
+                <span className="detail-panel-723503">{noteSource}</span>
               </span>
             );
           }
           const parsed = parseFilenameClient(sf);
           const rc = ratingColor(parsed.rating);
           return (
-            <span
-              style={{ cursor: onGoToMix ? "pointer" : undefined, fontFamily: "'JetBrains Mono', monospace" }}
+            <span className="detail-panel-27d274"
+              style={{ cursor: onGoToMix ? "pointer" : undefined }}
               onClick={() => {
                 if (!onGoToMix) return;
                 const tr = (transcripts || []).find((t) => t.id === selectedTopic.transcriptId || t.name === selectedTopic.sourceFile);
@@ -281,14 +255,14 @@ export function DetailPanel({
               title={onGoToMix ? "Open in Mix view" : undefined}
             >
               {parsed.rating && <span style={{ background: rc.bg, color: rc.fg, padding: "1px 4px", borderRadius: 3, fontWeight: 700, fontSize: 10, ...RATING_FONT }}>{parsed.rating}</span>}
-              <span style={{ color: "#aaa", marginLeft: parsed.rating ? 4 : 0 }}>{parsed.title}</span>
-              {parsed.duration && <span style={{ color: "#74c0fc", marginLeft: 4, fontSize: 10 }}>{parsed.duration}</span>}
+              <span className="detail-panel-677f62" style={{ marginLeft: parsed.rating ? 4 : 0 }}>{parsed.title}</span>
+              {parsed.duration && <span className="detail-panel-6cae28">{parsed.duration}</span>}
             </span>
           );
         })()}
       </div>
       {/* Position + duration */}
-      <div style={{ marginBottom: 16, display: "flex", gap: 8, alignItems: "center", fontSize: 11, color: "#555", fontFamily: "'JetBrains Mono', monospace" }}>
+      <div className="detail-panel-d33af1">
         {selectedTopic.textPosition && !(selectedTopic.sourceFile || "").startsWith("note:") && (
           <span>
             chars {selectedTopic.textPosition.startChar}-{selectedTopic.textPosition.endChar}
@@ -301,22 +275,22 @@ export function DetailPanel({
           const secs = Math.round((words / 200) * 60);
           const mm = String(Math.floor(secs / 60)).padStart(2, "0");
           const ss = String(secs % 60).padStart(2, "0");
-          return <span style={{ color: "#4ecdc4" }}>~{mm}:{ss}</span>;
+          return <span className="detail-panel-8e43e7">~{mm}:{ss}</span>;
         })()}
       </div>
 
       {/* Note metadata for promoted bits */}
       {(selectedTopic.sourceFile || "").startsWith("note:") && (
-        <div style={{ marginBottom: 16, padding: 8, background: "#1e1b3a", border: "1px solid #312e81", borderRadius: 6, fontSize: 11, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-          <span style={{ color: "#a5b4fc" }}>Promoted from note</span>
-          {selectedTopic.noteDate && <span style={{ color: "#94a3b8" }}>{selectedTopic.noteDate}</span>}
+        <div className="detail-panel-e194cd">
+          <span className="detail-panel-af28d5">Promoted from note</span>
+          {selectedTopic.noteDate && <span className="detail-panel-4cd15e">{selectedTopic.noteDate}</span>}
           {selectedTopic.noteGeneration && (
-            <span style={{ color: selectedTopic.noteGeneration === "g2" ? "#60a5fa" : "#94a3b8", border: "1px solid #555", padding: "0 4px", borderRadius: 4 }}>
+            <span className="detail-panel-774622" style={{ color: selectedTopic.noteGeneration === "g2" ? "#60a5fa" : "#94a3b8" }}>
               {selectedTopic.noteGeneration}
             </span>
           )}
           {selectedTopic.noteCategory && (
-            <span style={{ color: "#fbbf24", border: "1px solid #854d0e", padding: "0 4px", borderRadius: 4 }}>
+            <span className="detail-panel-0034b7">
               {selectedTopic.noteCategory}
             </span>
           )}
@@ -325,45 +299,38 @@ export function DetailPanel({
 
       {/* Touchstone info — existing touchstones this bit belongs to */}
       {topicTouchstones.length > 0 && (
-        <div style={{ marginBottom: 16 }}>
-          <div style={{ fontSize: 11, fontWeight: 600, color: "#666", textTransform: "uppercase", letterSpacing: 1, marginBottom: 6 }}>
+        <div className="detail-panel-045aac">
+          <div className="detail-panel-100dd9">
             Touchstones
           </div>
           {topicTouchstones.map((ts) => (
             <div
               key={ts.id}
-              className="card"
-              style={{ padding: 12 }}
+              className="card detail-panel-e850a7"
             >
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <div
-                  style={{ flex: 1, cursor: "pointer" }}
+              <div className="detail-panel-c2bcea">
+                <div className="detail-panel-a30a3a"
                   onClick={() => onGoToTouchstone ? onGoToTouchstone(ts.id) : setActiveTab("touchstones")}
                 >
-                  <div style={{ fontWeight: 600, color: "#51cf66", fontSize: 12, display: "flex", alignItems: "center", gap: 4 }}>
+                  <div className="detail-panel-4e88ab">
                     {(ts.keyword) && (
-                      <span style={{ fontSize: 9, fontWeight: 700, color: "#4ecdc4", background: "#4ecdc418", padding: "1px 4px", borderRadius: 2, border: "1px solid #4ecdc433", textTransform: "uppercase" }}>
+                      <span className="detail-panel-36f913">
                         {ts.keyword}
                       </span>
                     )}
                     {ts.name}
                   </div>
-                  <div style={{ fontSize: 11, color: "#888", marginTop: 4 }}>
+                  <div className="detail-panel-326905">
                     Instance #{selectedTopic.instanceNumber || "?"} of {ts.frequency}
                   </div>
                 </div>
                 {onRemoveFromTouchstone && (
-                  <button
+                  <button className="detail-panel-9f9ed7"
                     onClick={(e) => {
                       e.stopPropagation();
                       onRemoveFromTouchstone(selectedTopic.id, ts.id);
                     }}
                     title="Remove from this touchstone"
-                    style={{
-                      background: "none", border: "1px solid #ff6b6b33", color: "#ff6b6b88",
-                      borderRadius: 4, padding: "2px 6px", fontSize: 10, cursor: "pointer",
-                      marginLeft: 8, flexShrink: 0,
-                    }}
                     onMouseEnter={(e) => { e.currentTarget.style.color = "#ff6b6b"; e.currentTarget.style.borderColor = "#ff6b6b66"; }}
                     onMouseLeave={(e) => { e.currentTarget.style.color = "#ff6b6b88"; e.currentTarget.style.borderColor = "#ff6b6b33"; }}
                   >
@@ -387,15 +354,12 @@ export function DetailPanel({
         });
 
         return (
-          <div style={{ marginBottom: 16 }}>
-            <div style={{ display: "flex", gap: 8, marginBottom: addToTouchstoneOpen ? 8 : 0 }}>
+          <div className="detail-panel-045aac">
+            <div className="detail-panel-693434" style={{ marginBottom: addToTouchstoneOpen ? 8 : 0 }}>
               {possibleTs.length > 0 && onAddToTouchstone && (
-                <button
+                <button className="detail-panel-21d844"
                   onClick={() => { setAddToTouchstoneOpen(!addToTouchstoneOpen); setTouchstoneSearch(""); }}
-                  style={{
-                    flex: 1, padding: "8px", background: addToTouchstoneOpen ? "#4ecdc418" : "#4ecdc410", color: "#4ecdc4",
-                    border: "1px solid #4ecdc433", borderRadius: 8, fontWeight: 600, fontSize: 11, cursor: "pointer",
-                  }}
+                  style={{ background: addToTouchstoneOpen ? "#4ecdc418" : "#4ecdc410" }}
                   onMouseEnter={(e) => { e.currentTarget.style.background = "#4ecdc420"; }}
                   onMouseLeave={(e) => { e.currentTarget.style.background = addToTouchstoneOpen ? "#4ecdc418" : "#4ecdc410"; }}
                 >
@@ -403,14 +367,10 @@ export function DetailPanel({
                 </button>
               )}
               {onCreateTouchstone && (
-                <button
+                <button className="detail-panel-723a2d"
                   onClick={() => {
                     const name = selectedTopic.title || "Untitled";
                     onCreateTouchstone(name, selectedTopic.id);
-                  }}
-                  style={{
-                    flex: 1, padding: "8px", background: "#51cf6610", color: "#51cf66",
-                    border: "1px solid #51cf6633", borderRadius: 8, fontWeight: 600, fontSize: 11, cursor: "pointer",
                   }}
                   onMouseEnter={(e) => { e.currentTarget.style.background = "#51cf6620"; }}
                   onMouseLeave={(e) => { e.currentTarget.style.background = "#51cf6610"; }}
@@ -420,21 +380,19 @@ export function DetailPanel({
               )}
             </div>
             {addToTouchstoneOpen && (
-              <div style={{ padding: 10, background: "#0d0d16", borderRadius: 8, border: "1px solid #1a1a2a" }}>
-                <input
+              <div className="detail-panel-8fb763">
+                <input className="detail-panel-b3fd3b"
                   type="text"
                   value={touchstoneSearch}
                   onChange={(e) => setTouchstoneSearch(e.target.value)}
                   placeholder="Search touchstones..."
                   autoFocus
-                  style={{ width: "100%", padding: "4px 8px", background: "#0a0a14", border: "1px solid #252538", borderRadius: 4, color: "#ddd", fontSize: 11, fontFamily: "inherit", marginBottom: 6, boxSizing: "border-box" }}
                 />
-                <div style={{ maxHeight: 180, overflowY: "auto" }}>
+                <div className="detail-panel-120eaf">
                   {searchTouchstones(possibleTs, touchstoneSearch)
                     .map((ts) => (
-                      <div
+                      <div className="detail-panel-008f6d"
                         key={ts.id}
-                        style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "6px 8px", borderBottom: "1px solid #1a1a2a", fontSize: 11, cursor: "pointer" }}
                         onClick={() => {
                           onAddToTouchstone(selectedTopic.id, ts.id);
                           setAddedFeedback(ts.name);
@@ -444,20 +402,20 @@ export function DetailPanel({
                         onMouseEnter={(e) => { e.currentTarget.style.background = "#1a1a2a"; }}
                         onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
                       >
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ fontWeight: 600, color: "#ddd", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", display: "flex", alignItems: "center", gap: 4 }}>
+                        <div className="detail-panel-15fa32">
+                          <div className="detail-panel-3dbe69">
                             {(ts.keyword) && (
-                              <span style={{ fontSize: 9, fontWeight: 700, color: "#4ecdc4", background: "#4ecdc418", padding: "1px 4px", borderRadius: 2, border: "1px solid #4ecdc433", textTransform: "uppercase", flexShrink: 0 }}>
+                              <span className="detail-panel-bab2b4">
                                 {ts.keyword}
                               </span>
                             )}
-                            <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{ts.name}</span>
+                            <span className="detail-panel-15db37">{ts.name}</span>
                           </div>
-                          <div style={{ fontSize: 10, color: ts.category === "confirmed" ? "#51cf66" : "#ffa94d" }}>
+                          <div className="detail-panel-cdc34a" style={{ color: ts.category === "confirmed" ? "#51cf66" : "#ffa94d" }}>
                             {ts.category} · {ts.frequency} instances
                           </div>
                         </div>
-                        <span style={{ color: "#51cf66", fontSize: 10, fontWeight: 600, marginLeft: 8, flexShrink: 0 }}>
+                        <span className="detail-panel-28bf39">
                           Add
                         </span>
                       </div>
@@ -470,67 +428,57 @@ export function DetailPanel({
       })()}
 
       {addedFeedback && (
-        <div style={{ marginBottom: 12, padding: 8, background: "#51cf6618", border: "1px solid #51cf6633", borderRadius: 6, fontSize: 11, color: "#51cf66" }}>
+        <div className="detail-panel-a083d4">
           Added to "{addedFeedback}"
         </div>
       )}
 
-      <div style={{ marginBottom: 16 }}>
-        <div style={{ fontSize: 11, fontWeight: 600, color: "#666", textTransform: "uppercase", letterSpacing: 1, marginBottom: 6 }}>
+      <div className="detail-panel-045aac">
+        <div className="detail-panel-100dd9">
           Summary
         </div>
-        <p style={{ fontSize: 13, color: "#bbb", lineHeight: 1.6 }}>{selectedTopic.summary}</p>
+        <p className="detail-panel-64cedc">{selectedTopic.summary}</p>
       </div>
 
-      <div style={{ marginBottom: 16 }}>
-        <div style={{ fontSize: 11, fontWeight: 600, color: "#666", textTransform: "uppercase", letterSpacing: 1, marginBottom: 6 }}>
+      <div className="detail-panel-045aac">
+        <div className="detail-panel-100dd9">
           Full Text
         </div>
-        <div style={{
-          fontSize: 12, color: "#999", lineHeight: 1.7,
-          fontFamily: "'JetBrains Mono', monospace",
-          background: "#0a0a14", padding: 12, borderRadius: 8,
-          border: "1px solid #1a1a2a", maxHeight: 200, overflow: "auto", whiteSpace: "pre-wrap",
-        }}>
+        <div className="detail-panel-40e06d">
           {selectedTopic.fullText}
         </div>
       </div>
 
-      <div style={{ marginBottom: 16 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-          <div style={{ fontSize: 11, fontWeight: 600, color: "#666", textTransform: "uppercase", letterSpacing: 1 }}>
+      <div className="detail-panel-045aac">
+        <div className="detail-panel-2898cf">
+          <div className="detail-panel-19f36a">
             Tags {(selectedTopic.tags || []).length > 0 && `(${selectedTopic.tags.length})`}
           </div>
           {onReparseTags && (
-            <button
+            <button className="detail-panel-ac5651"
               onClick={() => onReparseTags(selectedTopic.id)}
               title="Re-generate tags via LLM (useful if too many tags accumulated)"
-              style={{ background: "none", border: "1px solid #333", color: "#c4b5fd", borderRadius: 4, padding: "2px 8px", fontSize: 10, cursor: "pointer", fontWeight: 600 }}
             >
               Reparse
             </button>
           )}
         </div>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 3 }}>
+        <div className="detail-panel-a43176">
           {(selectedTopic.tags || []).map((tag, i) => (
-            <span key={`${tag}-${i}`} className="tag-pill" style={{
-              background: "#ff6b6b10", color: "#ff8888", border: "1px solid #ff6b6b20",
-            }}>
+            <span key={`${tag}-${i}`} className="tag-pill detail-panel-be1100">
               #{tag}
             </span>
           ))}
         </div>
       </div>
 
-      <div style={{ marginBottom: 16 }}>
-        <div style={{ fontSize: 11, fontWeight: 600, color: "#666", textTransform: "uppercase", letterSpacing: 1, marginBottom: 6 }}>
+      <div className="detail-panel-045aac">
+        <div className="detail-panel-100dd9">
           Keywords
         </div>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 3 }}>
+        <div className="detail-panel-a43176">
           {(selectedTopic.keywords || []).map((kw, i) => (
-            <span key={`${kw}-${i}`} className="tag-pill" style={{
-              background: "#ffa94d10", color: "#ffa94d", border: "1px solid #ffa94d20",
-            }}>
+            <span key={`${kw}-${i}`} className="tag-pill detail-panel-04ffad">
               {kw}
             </span>
           ))}
@@ -539,19 +487,14 @@ export function DetailPanel({
 
       {getMatchesForTopic(selectedTopic.id).length > 0 && (
         <div>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-            <div style={{ fontSize: 11, fontWeight: 600, color: "#666", textTransform: "uppercase", letterSpacing: 1 }}>
+          <div className="detail-panel-8d7976">
+            <div className="detail-panel-19f36a">
               Connections
             </div>
             {onRecalcBitConnections && (
-              <button
+              <button className="detail-panel-9b5d38"
                 onClick={() => onRecalcBitConnections(selectedTopic.id)}
                 title="Recalculate match scores using text similarity"
-                style={{
-                  background: "#ffa94d12", border: "1px solid #ffa94d44", color: "#ffa94d",
-                  borderRadius: 4, padding: "3px 8px", fontSize: 10, cursor: "pointer",
-                  fontWeight: 600,
-                }}
               >
                 Recalc
               </button>
@@ -560,12 +503,11 @@ export function DetailPanel({
           {getMatchesForTopic(selectedTopic.id).map((m) => (
             <div
               key={m.id}
-              className="card"
+              className="card detail-panel-e850a7"
               onClick={() => setSelectedTopic(m.other)}
-              style={{ padding: 12 }}
             >
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span style={{ fontWeight: 600, color: "#ddd", fontSize: 13 }}>{m.other.title}</span>
+              <div className="detail-panel-c2bcea">
+                <span className="detail-panel-55a1dc">{m.other.title}</span>
                 <span className="match-badge" style={{
                   background:
                     m.relationship === "same_bit" ? "#ff6b6b18" :
@@ -579,14 +521,14 @@ export function DetailPanel({
                   {m.relationship} · {Math.round(m.confidence * 100)}%
                 </span>
               </div>
-              <div style={{ fontSize: 11, color: "#666", marginTop: 4 }}>
+              <div className="detail-panel-d699f0">
                 from {m.other.sourceFile}
               </div>
             </div>
           ))}
         </div>
       )}
-      <div style={{ minHeight: 350, flexShrink: 0, pointerEvents: "none" }}>&nbsp;</div>
+      <div className="detail-panel-468563">&nbsp;</div>
       </div>
     </div>
   );

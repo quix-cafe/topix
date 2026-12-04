@@ -1,0 +1,37 @@
+/* Generated from TriageModal's former inline styles (static values only; data-driven values stay inline). */
+
+.triage-modal-56516a.triage-modal-56516a.triage-modal-56516a { position: fixed; inset: 0; background: rgba(0,0,0,0.68); backdrop-filter: blur(6px); z-index: 9998; display: flex; align-items: center; justify-content: center; padding: 20px; }
+.triage-modal-4a91a6.triage-modal-4a91a6.triage-modal-4a91a6 { width: min(960px, 96vw); max-height: 88vh; background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 24px 64px rgba(0,0,0,0.5); }
+[data-skin="high-contrast"] .content-area .triage-modal-4a91a6.triage-modal-4a91a6.triage-modal-4a91a6 { border-color: var(--border-subtle) !important; }
+.triage-modal-f565db.triage-modal-f565db.triage-modal-f565db { display: flex; align-items: center; justify-content: space-between; padding: 14px 20px; border-bottom: 1px solid var(--border-subtle); }
+.triage-modal-294022.triage-modal-294022.triage-modal-294022 { font-size: 15px; font-weight: 700; color: var(--text-primary); }
+.triage-modal-db5bb2.triage-modal-db5bb2.triage-modal-db5bb2 { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+.triage-modal-d24187.triage-modal-d24187.triage-modal-d24187 { flex: 1; overflow-y: auto; padding: 18px 20px; }
+.triage-modal-f95d60.triage-modal-f95d60.triage-modal-f95d60 { text-align: center; padding: 48px 20px; color: var(--text-muted); }
+.triage-modal-2b405e.triage-modal-2b405e.triage-modal-2b405e { font-size: 28px; margin-bottom: 8px; }
+.triage-modal-89b4fe.triage-modal-89b4fe.triage-modal-89b4fe { font-size: 14px; font-weight: 600; color: var(--text-primary); }
+.triage-modal-281aa6.triage-modal-281aa6.triage-modal-281aa6 { font-size: 12px; margin-top: 4px; }
+.triage-modal-c47a14.triage-modal-c47a14.triage-modal-c47a14 { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+.triage-modal-4a7c91.triage-modal-4a7c91.triage-modal-4a7c91 { flex: 1; min-width: 260px; }
+.triage-modal-c779fa.triage-modal-c779fa.triage-modal-c779fa { display: flex; align-items: center; gap: 6px; }
+.triage-modal-1898b2.triage-modal-1898b2.triage-modal-1898b2 { flex: 1; font-size: 16px; font-weight: 700; padding: 5px 10px; }
+.triage-modal-3088da.triage-modal-3088da.triage-modal-3088da { display: flex; align-items: center; gap: 8px; }
+.triage-modal-97dcae.triage-modal-97dcae.triage-modal-97dcae { margin: 0; font-size: 18px; color: var(--text-primary); }
+.triage-modal-e776c1.triage-modal-e776c1.triage-modal-e776c1 { padding: 2px 8px; font-size: 10px; }
+.triage-modal-a45ce3.triage-modal-a45ce3.triage-modal-a45ce3 { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
+.triage-modal-f7aba4.triage-modal-f7aba4.triage-modal-f7aba4 { display: flex; gap: 4px; flex-wrap: wrap; }
+.triage-modal-144101.triage-modal-144101.triage-modal-144101 { background: var(--bg-elevated); color: var(--text-secondary); }
+.triage-modal-73b1ce.triage-modal-73b1ce.triage-modal-73b1ce { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; }
+.triage-modal-e2d243.triage-modal-e2d243.triage-modal-e2d243 { background: var(--bg-input); padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+.triage-modal-1ba814.triage-modal-1ba814.triage-modal-1ba814 { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.triage-modal-62b2fc.triage-modal-62b2fc.triage-modal-62b2fc { min-width: 0; flex: 1; }
+.triage-modal-3d4350.triage-modal-3d4350.triage-modal-3d4350 { font-size: 13px; font-weight: 700; color: var(--text-primary); }
+.triage-modal-d344ec.triage-modal-d344ec.triage-modal-d344ec { font-size: 10.5px; color: var(--info); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
+.triage-modal-bbab1f.triage-modal-bbab1f.triage-modal-bbab1f { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.triage-modal-ca04d2.triage-modal-ca04d2.triage-modal-ca04d2 { padding: 2px 7px; font-size: 10px; }
+.triage-modal-e58c5d.triage-modal-e58c5d.triage-modal-e58c5d { font-size: 12px; color: var(--text-secondary); line-height: 1.55; overflow-y: auto; white-space: pre-wrap; }
+.triage-modal-5d7b41.triage-modal-5d7b41.triage-modal-5d7b41 { align-self: flex-start; background: none; border: none; color: var(--teal); font-size: 11px; cursor: pointer; padding: 0; font-weight: 600; }
+.triage-modal-005e6b.triage-modal-005e6b.triage-modal-005e6b { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 14px 20px; border-top: 1px solid var(--border-subtle); background: var(--bg-elevated); }
+.triage-modal-b1f70c.triage-modal-b1f70c.triage-modal-b1f70c { padding: 8px 20px; font-size: 13px; font-weight: 700; }
+.triage-modal-dfcd5e.triage-modal-dfcd5e.triage-modal-dfcd5e { padding: 8px 18px; font-size: 13px; }
+.triage-modal-c6f1bc.triage-modal-c6f1bc.triage-modal-c6f1bc { padding: 8px 22px; font-size: 13px; font-weight: 700; }

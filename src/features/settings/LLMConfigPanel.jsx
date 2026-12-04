@@ -1,6 +1,7 @@
 import { getLlmConfig, restartPassthru, saveLlmConfig } from "../../api/llm";
 import { OLLAMA_URL } from "../../llm/ollama";
 import { useState, useEffect } from "react";
+import "./LLMConfigPanel.css";
 
 const INPUT_STYLE = {
   background: "#0f172a",
@@ -63,11 +64,11 @@ export default function LLMConfigPanel() {
     }
   };
 
-  if (!loaded) return <div style={{ fontSize: 12, color: "#555" }}>Loading config...</div>;
+  if (!loaded) return <div className="llmconfig-panel-5aff1d">Loading config...</div>;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+    <div className="llmconfig-panel-8ef476">
+      <div className="llmconfig-panel-f78060">
         <div>
           <div style={LABEL_STYLE}>Gemini API Key</div>
           <input
@@ -91,7 +92,7 @@ export default function LLMConfigPanel() {
       </div>
       <div>
         <div style={LABEL_STYLE}>Ollama High-End Model</div>
-        <div style={{ display: "flex", gap: 8 }}>
+        <div className="llmconfig-panel-693434">
           {ollamaModels.length > 0 ? (
             <select
               value={ollamaHighModel}
@@ -113,21 +114,17 @@ export default function LLMConfigPanel() {
             />
           )}
         </div>
-        <div style={{ fontSize: 10, color: "#555", marginTop: 4 }}>
+        <div className="llmconfig-panel-5495de">
           A larger model than your default for high-quality prompts (e.g. 70b+ parameter models)
         </div>
       </div>
-      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-        <button
+      <div className="llmconfig-panel-0879c3">
+        <button className="llmconfig-panel-7f4ed8"
           onClick={save}
-          style={{
-            padding: "8px 18px", background: "#51cf6618", border: "1px solid #51cf6644",
-            color: "#51cf66", borderRadius: 6, fontWeight: 700, fontSize: 12, cursor: "pointer",
-          }}
         >
           Save
         </button>
-        <button
+        <button className="llmconfig-panel-b276ac"
           onClick={async () => {
             setStatus("Restarting passthru server...");
             try {
@@ -143,14 +140,10 @@ export default function LLMConfigPanel() {
               setStatus(`Restart failed: ${e.message}`);
             }
           }}
-          style={{
-            padding: "8px 18px", background: "#ffa94d12", border: "1px solid #ffa94d44",
-            color: "#ffa94d", borderRadius: 6, fontWeight: 700, fontSize: 12, cursor: "pointer",
-          }}
         >
           Restart Passthru Server
         </button>
-        {status && <span style={{ fontSize: 12, color: status.startsWith("Error") || status.startsWith("Restart failed") ? "#ff6b6b" : "#51cf66" }}>{status}</span>}
+        {status && <span className="llmconfig-panel-7a4594" style={{ color: status.startsWith("Error") || status.startsWith("Restart failed") ? "#ff6b6b" : "#51cf66" }}>{status}</span>}
       </div>
     </div>
   );

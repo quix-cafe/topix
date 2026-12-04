@@ -3,6 +3,7 @@ import { TouchstoneIdealText } from "./TouchstoneIdealText";
 import { KeywordBadge, StyledFilename, RELATIONSHIP_OPTIONS, COMMUNION_STATUS_CONFIG, pctColor } from "./touchstoneShared";
 import { useTouchstoneDetail } from "./useTouchstoneDetail";
 import { GEMINI_VARIANTS } from "../../llm/geminiModels";
+import "./TouchstoneDetail.css";
 
 
 export 
@@ -76,15 +77,15 @@ function TouchstoneDetail({ touchstone, bits, allTouchstones, onSelectBit, onBac
 
   return (
     <div>
-      <button onClick={onBack} style={{ background: "none", border: "none", color: "#ffa94d", fontSize: 14, cursor: "pointer", marginBottom: 16, fontWeight: 600 }}>
+      <button className="touchstone-detail-5f3eb6" onClick={onBack}>
         &larr; Back to Touchstones
       </button>
 
-      <div style={{ marginBottom: 20 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 8, flexWrap: "wrap" }}>
+      <div className="touchstone-detail-b75fad">
+        <div className="touchstone-detail-32b84c">
           {editingTitle ? (
-            <div style={{ display: "flex", alignItems: "center", gap: 6, flex: 1 }}>
-              <input
+            <div className="touchstone-detail-ff81aa">
+              <input className="touchstone-detail-f7d726"
                 type="text"
                 value={keywordDraft}
                 onChange={(e) => setKeywordDraft(e.target.value)}
@@ -95,10 +96,9 @@ function TouchstoneDetail({ touchstone, bits, allTouchstones, onSelectBit, onBac
                   } else if (e.key === "Escape") setEditingTitle(false);
                 }}
                 placeholder="keyword"
-                style={{ width: 100, padding: "6px 10px", background: "#0a0a14", border: "1px solid #4ecdc444", borderRadius: 4, color: "#4ecdc4", fontSize: 12, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.5 }}
               />
-              <span style={{ color: "#555" }}>—</span>
-              <input
+              <span className="touchstone-detail-f14e35">—</span>
+              <input className="touchstone-detail-9a8f6a"
                 type="text"
                 value={titleDraft}
                 onChange={(e) => setTitleDraft(e.target.value)}
@@ -110,52 +110,48 @@ function TouchstoneDetail({ touchstone, bits, allTouchstones, onSelectBit, onBac
                 }}
                 autoFocus
                 placeholder="title"
-                style={{ flex: 1, padding: "6px 10px", background: "#0a0a14", border: "1px solid #c4b5fd44", borderRadius: 4, color: "#eee", fontSize: 13, fontWeight: 600, fontFamily: "inherit" }}
               />
-              <button onClick={() => {
+              <button className="touchstone-detail-3cebb3" onClick={() => {
                 if (titleDraft.trim()) {
                   onUpdateTouchstoneEdits?.(touchstone.id, { name: titleDraft.trim(), keyword: keywordDraft.trim(), manualName: true });
                   setEditingTitle(false);
                 }
-              }}
-                style={{ background: "#51cf6622", border: "1px solid #51cf6644", color: "#51cf66", borderRadius: 4, padding: "4px 10px", fontSize: 11, cursor: "pointer", fontWeight: 600 }}>Save</button>
-              <button onClick={() => setEditingTitle(false)}
-                style={{ background: "none", border: "1px solid #333", color: "#888", borderRadius: 4, padding: "4px 10px", fontSize: 11, cursor: "pointer" }}>Cancel</button>
+              }}>Save</button>
+              <button className="touchstone-detail-b5e8c0" onClick={() => setEditingTitle(false)}>Cancel</button>
             </div>
           ) : (
-            <h2
+            <h2 className="touchstone-detail-25419f"
               onClick={() => {
                 setKeywordDraft(touchstone.keyword || "");
                 setTitleDraft(touchstone.name || "");
                 setEditingTitle(true);
               }}
               title="Click to edit title"
-              style={{ fontSize: 24, fontWeight: 700, color: "#eee", margin: 0, cursor: "pointer", display: "flex", alignItems: "center", gap: 4 }}
             >
               <KeywordBadge keyword={touchstone.keyword} />
               <span>{touchstone.name}</span>
-              {touchstone.manualName && <span style={{ fontSize: 10, color: "#c4b5fd", marginLeft: 8, fontWeight: 400 }}>edited</span>}
+              {touchstone.manualName && <span className="touchstone-detail-cf4b25">edited</span>}
             </h2>
           )}
-          <span style={{ background: pctColor(avgPct), color: "#000", padding: "4px 10px", borderRadius: 6, fontWeight: 700, fontSize: 13 }}>{avgPct}%</span>
-          <span style={{ fontSize: 11, color: touchstone.category === "confirmed" ? "#51cf66" : touchstone.category === "rejected" ? "#666" : "#ffa94d", fontWeight: 600, textTransform: "uppercase" }}>
+          <span className="touchstone-detail-8014c7" style={{ background: pctColor(avgPct) }}>{avgPct}%</span>
+          <span className="touchstone-detail-fa452a" style={{ color: touchstone.category === "confirmed" ? "#51cf66" : touchstone.category === "rejected" ? "#666" : "#ffa94d" }}>
             {touchstone.category === "confirmed" ? "Confirmed" : touchstone.category === "rejected" ? "Rejected" : "Possible"}
           </span>
-          {renamePending?.loading && <span style={{ fontSize: 11, color: "#555" }}>generating...</span>}
+          {renamePending?.loading && <span className="touchstone-detail-7ad1bb">generating...</span>}
         </div>
 
         {/* Tags */}
-        <div style={{ display: "flex", gap: 4, flexWrap: "wrap", alignItems: "center", marginBottom: 8 }}>
+        <div className="touchstone-detail-2df4ab">
           {(touchstone.themeTags || []).map(tag => (
-            <span key={tag} style={{ display: "inline-flex", alignItems: "center", gap: 3, fontSize: 11, padding: "2px 8px", borderRadius: 4, background: "#4ecdc412", color: "#4ecdc4", border: "1px solid #4ecdc420", fontWeight: 600 }}>
+            <span className="touchstone-detail-ca9050" key={tag}>
               {tag}
-              <button onClick={() => {
+              <button className="touchstone-detail-c58955" onClick={() => {
                 const newTags = (touchstone.themeTags || []).filter(t => t !== tag);
                 onUpdateTouchstoneEdits?.(touchstone.id, { themeTags: newTags });
-              }} style={{ background: "none", border: "none", color: "#4ecdc466", cursor: "pointer", padding: 0, fontSize: 10, lineHeight: 1 }}>x</button>
+              }}>x</button>
             </span>
           ))}
-          <input
+          <input className="touchstone-detail-fdbdb6"
             type="text"
             value={newTagInput}
             onChange={(e) => setNewTagInput(e.target.value)}
@@ -169,104 +165,100 @@ function TouchstoneDetail({ touchstone, bits, allTouchstones, onSelectBit, onBac
               }
             }}
             placeholder="+ add tag"
-            style={{ width: 80, padding: "2px 6px", background: "#0a0a14", border: "1px solid #252538", borderRadius: 4, color: "#4ecdc4", fontSize: 10, fontFamily: "inherit" }}
           />
           {onGenerateTags && (
-            <button onClick={() => onGenerateTags(touchstone.id)} disabled={processing}
+            <button className="touchstone-detail-ff3d46" onClick={() => onGenerateTags(touchstone.id)} disabled={processing}
               title="Auto-generate tags using local Ollama (qwen3.5:9b)"
-              style={{ background: "none", border: "1px solid #4ecdc433", color: processing ? "#555" : "#4ecdc4", borderRadius: 4, padding: "2px 8px", fontSize: 10, cursor: processing ? "default" : "pointer", fontWeight: 600 }}>
+              style={{ color: processing ? "#555" : "#4ecdc4", cursor: processing ? "default" : "pointer" }}>
               AI Tag
             </button>
           )}
         </div>
 
         {/* Action buttons — grouped by category */}
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8, alignItems: "center" }}>
+        <div className="touchstone-detail-26f1bc">
           {/* — State changes — */}
           {onConfirmTouchstone && (
-            <button onClick={() => onConfirmTouchstone(touchstone.id)}
-              style={{ background: "#51cf6611", border: "1px solid #51cf6633", color: "#51cf66", borderRadius: 4, padding: "4px 10px", fontSize: 11, cursor: "pointer", fontWeight: 600 }}>
+            <button className="touchstone-detail-4f9abc" onClick={() => onConfirmTouchstone(touchstone.id)}>
               Confirm
             </button>
           )}
           {onRestoreTouchstone && (
-            <button onClick={() => onRestoreTouchstone(touchstone.id)}
-              style={{ background: "#4ecdc411", border: "1px solid #4ecdc433", color: "#4ecdc4", borderRadius: 4, padding: "4px 10px", fontSize: 11, cursor: "pointer", fontWeight: 600 }}>
+            <button className="touchstone-detail-c71073" onClick={() => onRestoreTouchstone(touchstone.id)}>
               Restore
             </button>
           )}
           {onRemoveTouchstone && (
-            <button onClick={() => onRemoveTouchstone(touchstone.id)}
-              style={{ background: "#ff6b6b11", border: "1px solid #ff6b6b33", color: "#ff6b6b", borderRadius: 4, padding: "4px 10px", fontSize: 11, cursor: "pointer", fontWeight: 600 }}>
+            <button className="touchstone-detail-1baa6c" onClick={() => onRemoveTouchstone(touchstone.id)}>
               Reject
             </button>
           )}
 
-          <span style={{ width: 1, height: 16, background: "#333", margin: "0 2px" }} />
+          <span className="touchstone-detail-e2f2b7" />
 
           {/* — Naming & organization — */}
           {onGenerateTitle && !renamePending && !editingTitle && (
-            <button onClick={handleAutoRename} style={{ background: "#c4b5fd11", border: "1px solid #c4b5fd33", color: "#c4b5fd", borderRadius: 4, padding: "4px 10px", fontSize: 11, cursor: "pointer", fontWeight: 600 }}>
+            <button className="touchstone-detail-a9e7bb" onClick={handleAutoRename}>
               {touchstone.manualName ? "AI Rename" : "Rename"}
             </button>
           )}
           {onMergeTouchstone && mergeTargets && mergeTargets.length > 0 && (
-            <button onClick={() => { setMergeOpen(!mergeOpen); setMergeSearch(""); setMergeResult(null); }}
-              style={{ background: mergeOpen ? "#c4b5fd22" : "none", border: "1px solid #ffa94d44", color: "#ffa94d", borderRadius: 4, padding: "4px 10px", fontSize: 11, cursor: "pointer", fontWeight: 600 }}>
+            <button className="touchstone-detail-6e7171" onClick={() => { setMergeOpen(!mergeOpen); setMergeSearch(""); setMergeResult(null); }}
+              style={{ background: mergeOpen ? "#c4b5fd22" : "none" }}>
               {mergeOpen ? "Cancel merge" : "Merge into..."}
             </button>
           )}
           {onRelateTouchstone && (
-            <button onClick={() => { setRelateOpen(!relateOpen); setRelateSearch(""); }}
-              style={{ background: relateOpen ? "#e599f722" : "none", border: "1px solid #e599f744", color: "#e599f7", borderRadius: 4, padding: "4px 10px", fontSize: 11, cursor: "pointer", fontWeight: 600 }}>
+            <button className="touchstone-detail-e1dbbd" onClick={() => { setRelateOpen(!relateOpen); setRelateSearch(""); }}
+              style={{ background: relateOpen ? "#e599f722" : "none" }}>
               {relateOpen ? "Cancel relate" : "Relate..."}
             </button>
           )}
 
-          <span style={{ width: 1, height: 16, background: "#333", margin: "0 2px" }} />
+          <span className="touchstone-detail-e2f2b7" />
 
           {/* — LLM ops — */}
           {onPruneTouchstone && touchstone.bitIds.length > 2 && (
-            <button onClick={() => onPruneTouchstone(touchstone.id)} disabled={processing}
+            <button className="touchstone-detail-6c7f44" onClick={() => onPruneTouchstone(touchstone.id)} disabled={processing}
               title="Ask the LLM to audit all bits in this touchstone and remove any that don't actually match this joke"
-              style={{ background: processing ? "none" : "#ff6b6b11", border: "1px solid #ff6b6b33", color: processing ? "#555" : "#ff6b6b", borderRadius: 4, padding: "4px 10px", fontSize: 11, cursor: processing ? "default" : "pointer", fontWeight: 600 }}>
+              style={{ background: processing ? "none" : "#ff6b6b11", color: processing ? "#555" : "#ff6b6b", cursor: processing ? "default" : "pointer" }}>
               Prune Bad Fits
             </button>
           )}
           {onCommuneTouchstone && (
-            <button onClick={() => onCommuneTouchstone(touchstone.id)} disabled={processing}
+            <button className="touchstone-detail-908e10" onClick={() => onCommuneTouchstone(touchstone.id)} disabled={processing}
               title="LLM-grade every bit in this touchstone (Sainted / Blessed / Purgatory / Damned) against the core premise"
-              style={{ background: processing ? "none" : "#c4b5fd11", border: "1px solid #c4b5fd33", color: processing ? "#555" : "#c4b5fd", borderRadius: 4, padding: "4px 10px", fontSize: 11, cursor: processing ? "default" : "pointer", fontWeight: 600 }}>
+              style={{ background: processing ? "none" : "#c4b5fd11", color: processing ? "#555" : "#c4b5fd", cursor: processing ? "default" : "pointer" }}>
               Score Bit Fits
             </button>
           )}
           {onSynthesizeTouchstone && (
-            <button onClick={() => onSynthesizeTouchstone(touchstone.id)} disabled={processing || touchstone.manualIdealText}
+            <button className="touchstone-detail-57f237" onClick={() => onSynthesizeTouchstone(touchstone.id)} disabled={processing || touchstone.manualIdealText}
               title={touchstone.manualIdealText ? "Ideal text is manually edited — unlock it first" : "Synthesize all performances of this touchstone into one polished 'ideal' version of the joke"}
-              style={{ background: processing || touchstone.manualIdealText ? "none" : "#74c0fc11", border: "1px solid #74c0fc33", color: processing || touchstone.manualIdealText ? "#555" : "#74c0fc", borderRadius: 4, padding: "4px 10px", fontSize: 11, cursor: processing || touchstone.manualIdealText ? "default" : "pointer", fontWeight: 600 }}>
+              style={{ background: processing || touchstone.manualIdealText ? "none" : "#74c0fc11", color: processing || touchstone.manualIdealText ? "#555" : "#74c0fc", cursor: processing || touchstone.manualIdealText ? "default" : "pointer" }}>
               {touchstone.manualIdealText ? "Synthesize (locked)" : touchstone.idealText ? "Re-synthesize Ideal" : "Synthesize Ideal"}
             </button>
           )}
 
-          <span style={{ width: 1, height: 16, background: "#333", margin: "0 2px" }} />
+          <span className="touchstone-detail-e2f2b7" />
 
           {/* — Clipboard & external — */}
-          <div style={{ position: "relative" }}>
-            <button onClick={() => { setCopyPromptOpen(!copyPromptOpen); setSendPromptType(null); setPasteResponseType(null); }}
-              style={{ background: copyFeedback ? "#51cf6611" : "#c4b5fd11", border: `1px solid ${copyFeedback ? "#51cf6633" : "#c4b5fd33"}`, color: copyFeedback ? "#51cf66" : "#c4b5fd", borderRadius: 4, padding: "4px 10px", fontSize: 11, cursor: "pointer", fontWeight: 600 }}>
+          <div className="touchstone-detail-50666a">
+            <button className="touchstone-detail-8011b8" onClick={() => { setCopyPromptOpen(!copyPromptOpen); setSendPromptType(null); setPasteResponseType(null); }}
+              style={{ background: copyFeedback ? "#51cf6611" : "#c4b5fd11", border: `1px solid ${copyFeedback ? "#51cf6633" : "#c4b5fd33"}`, color: copyFeedback ? "#51cf66" : "#c4b5fd", borderRadius: 4 }}>
               {copyFeedback ? "Copied!" : "Copy Prompt"}
             </button>
             {copyPromptOpen && (
-              <div style={{ position: "absolute", top: "100%", left: 0, marginTop: 4, background: "#1a1a2e", border: "1px solid #333", borderRadius: 6, padding: 4, zIndex: 100, minWidth: 140 }}>
-                <button onClick={() => buildAndCopyPrompt("synthesize")} style={{ display: "block", width: "100%", background: "none", border: "none", color: "#74c0fc", padding: "6px 10px", fontSize: 11, cursor: "pointer", textAlign: "left", borderRadius: 4, fontWeight: 600 }}
+              <div className="touchstone-detail-ddfa51">
+                <button className="touchstone-detail-ee7419" onClick={() => buildAndCopyPrompt("synthesize")}
                   onMouseEnter={(e) => e.target.style.background = "#74c0fc11"} onMouseLeave={(e) => e.target.style.background = "none"}>
                   Synthesize
                 </button>
-                <button onClick={() => buildAndCopyPrompt("commune")} style={{ display: "block", width: "100%", background: "none", border: "none", color: "#c4b5fd", padding: "6px 10px", fontSize: 11, cursor: "pointer", textAlign: "left", borderRadius: 4, fontWeight: 600 }}
+                <button className="touchstone-detail-44346a" onClick={() => buildAndCopyPrompt("commune")}
                   onMouseEnter={(e) => e.target.style.background = "#c4b5fd11"} onMouseLeave={(e) => e.target.style.background = "none"}>
                   Commune
                 </button>
-                <button onClick={() => buildAndCopyPrompt("why_matched")} disabled={instances.length < 2} style={{ display: "block", width: "100%", background: "none", border: "none", color: instances.length < 2 ? "#555" : "#ffa94d", padding: "6px 10px", fontSize: 11, cursor: instances.length < 2 ? "default" : "pointer", textAlign: "left", borderRadius: 4, fontWeight: 600 }}
+                <button className="touchstone-detail-a1b8ae" onClick={() => buildAndCopyPrompt("why_matched")} disabled={instances.length < 2} style={{ color: instances.length < 2 ? "#555" : "#ffa94d", cursor: instances.length < 2 ? "default" : "pointer" }}
                   onMouseEnter={(e) => { if (instances.length >= 2) e.target.style.background = "#ffa94d11"; }} onMouseLeave={(e) => e.target.style.background = "none"}>
                   Why Matched
                 </button>
@@ -274,17 +266,17 @@ function TouchstoneDetail({ touchstone, bits, allTouchstones, onSelectBit, onBac
             )}
           </div>
           {/* Paste Response */}
-          <div style={{ position: "relative" }}>
-            <button onClick={() => { setPasteResponseType(pasteResponseType ? null : "pick"); setCopyPromptOpen(false); setSendPromptType(null); }}
-              style={{ background: pasteResponseType ? "#51cf6611" : "#c4b5fd11", border: `1px solid ${pasteResponseType ? "#51cf6633" : "#c4b5fd33"}`, color: pasteResponseType ? "#51cf66" : "#c4b5fd", borderRadius: 4, padding: "4px 10px", fontSize: 11, cursor: "pointer", fontWeight: 600 }}>
+          <div className="touchstone-detail-50666a">
+            <button className="touchstone-detail-8011b8" onClick={() => { setPasteResponseType(pasteResponseType ? null : "pick"); setCopyPromptOpen(false); setSendPromptType(null); }}
+              style={{ background: pasteResponseType ? "#51cf6611" : "#c4b5fd11", border: `1px solid ${pasteResponseType ? "#51cf6633" : "#c4b5fd33"}`, color: pasteResponseType ? "#51cf66" : "#c4b5fd", borderRadius: 4 }}>
               Paste Response
             </button>
             {pasteResponseType === "pick" && (
-              <div style={{ position: "absolute", top: "100%", left: 0, marginTop: 4, background: "#1a1a2e", border: "1px solid #333", borderRadius: 6, padding: 4, zIndex: 100, minWidth: 140 }}>
-                <div style={{ fontSize: 10, color: "#555", padding: "4px 10px", borderBottom: "1px solid #252538", marginBottom: 4 }}>Parse response as:</div>
+              <div className="touchstone-detail-ddfa51">
+                <div className="touchstone-detail-2bf2ef">Parse response as:</div>
                 {["synthesize", "commune", ...(instances.length >= 2 ? ["why_matched"] : [])].map((type) => (
-                  <button key={type} onClick={() => { setPasteResponseType(type); setPasteText(""); }}
-                    style={{ display: "block", width: "100%", background: "none", border: "none", color: type === "synthesize" ? "#74c0fc" : type === "commune" ? "#c4b5fd" : "#ffa94d", padding: "6px 10px", fontSize: 11, cursor: "pointer", textAlign: "left", borderRadius: 4, fontWeight: 600 }}
+                  <button className="touchstone-detail-cf35ee" key={type} onClick={() => { setPasteResponseType(type); setPasteText(""); }}
+                    style={{ color: type === "synthesize" ? "#74c0fc" : type === "commune" ? "#c4b5fd" : "#ffa94d" }}
                     onMouseEnter={(e) => e.target.style.background = "#ffffff08"} onMouseLeave={(e) => e.target.style.background = "none"}>
                     {type === "why_matched" ? "Why Matched" : type.charAt(0).toUpperCase() + type.slice(1)}
                   </button>
@@ -292,25 +284,23 @@ function TouchstoneDetail({ touchstone, bits, allTouchstones, onSelectBit, onBac
               </div>
             )}
             {pasteResponseType && pasteResponseType !== "pick" && (
-              <div style={{ position: "absolute", top: "100%", left: 0, marginTop: 4, background: "#1a1a2e", border: "1px solid #333", borderRadius: 6, padding: 8, zIndex: 100, minWidth: 320 }}>
-                <div style={{ fontSize: 10, color: "#555", marginBottom: 6 }}>
-                  Paste <span style={{ color: pasteResponseType === "synthesize" ? "#74c0fc" : pasteResponseType === "commune" ? "#c4b5fd" : "#ffa94d", fontWeight: 600 }}>
+              <div className="touchstone-detail-285e12">
+                <div className="touchstone-detail-2cfc6e">
+                  Paste <span className="touchstone-detail-5c05f4" style={{ color: pasteResponseType === "synthesize" ? "#74c0fc" : pasteResponseType === "commune" ? "#c4b5fd" : "#ffa94d" }}>
                     {pasteResponseType === "why_matched" ? "Why Matched" : pasteResponseType.charAt(0).toUpperCase() + pasteResponseType.slice(1)}
                   </span> JSON response:
                 </div>
-                <textarea
+                <textarea className="touchstone-detail-9ab7d2"
                   value={pasteText}
                   onChange={(e) => setPasteText(e.target.value)}
                   placeholder='{"idealText": "...", "notes": "..."}'
-                  style={{ width: "100%", minHeight: 120, background: "#0d0d16", border: "1px solid #333", borderRadius: 4, color: "#ccc", fontSize: 11, fontFamily: "'JetBrains Mono', monospace", padding: 8, resize: "vertical", boxSizing: "border-box" }}
                 />
-                <div style={{ display: "flex", gap: 6, marginTop: 6, justifyContent: "flex-end" }}>
-                  <button onClick={() => { setPasteResponseType("pick"); setPasteText(""); }}
-                    style={{ background: "none", border: "1px solid #333", color: "#666", borderRadius: 4, padding: "3px 10px", fontSize: 10, cursor: "pointer" }}>
+                <div className="touchstone-detail-0e6aa1">
+                  <button className="touchstone-detail-1a3486" onClick={() => { setPasteResponseType("pick"); setPasteText(""); }}>
                     Back
                   </button>
-                  <button onClick={handlePasteSubmit} disabled={!pasteText.trim()}
-                    style={{ background: pasteText.trim() ? "#51cf6622" : "none", border: `1px solid ${pasteText.trim() ? "#51cf6644" : "#333"}`, color: pasteText.trim() ? "#51cf66" : "#555", borderRadius: 4, padding: "3px 10px", fontSize: 10, cursor: pasteText.trim() ? "pointer" : "default", fontWeight: 600 }}>
+                  <button className="touchstone-detail-096376" onClick={handlePasteSubmit} disabled={!pasteText.trim()}
+                    style={{ background: pasteText.trim() ? "#51cf6622" : "none", border: `1px solid ${pasteText.trim() ? "#51cf6644" : "#333"}`, color: pasteText.trim() ? "#51cf66" : "#555", borderRadius: 4, cursor: pasteText.trim() ? "pointer" : "default" }}>
                     Parse
                   </button>
                 </div>
@@ -319,18 +309,18 @@ function TouchstoneDetail({ touchstone, bits, allTouchstones, onSelectBit, onBac
           </div>
 
           {/* Send to... with model selection */}
-          <div style={{ position: "relative" }}>
-            <button onClick={() => { setSendPromptType(sendPromptType ? null : "pick"); setCopyPromptOpen(false); setPasteResponseType(null); }}
+          <div className="touchstone-detail-50666a">
+            <button className="touchstone-detail-8bf18e" onClick={() => { setSendPromptType(sendPromptType ? null : "pick"); setCopyPromptOpen(false); setPasteResponseType(null); }}
               disabled={!!sendingTo}
-              style={{ background: sendingTo ? "#ffa94d11" : "none", border: "1px solid #333", color: sendingTo ? "#ffa94d" : "#aaa", borderRadius: 4, padding: "4px 10px", fontSize: 11, cursor: sendingTo ? "wait" : "pointer", fontWeight: 600 }}>
+              style={{ background: sendingTo ? "#ffa94d11" : "none", color: sendingTo ? "#ffa94d" : "#aaa", cursor: sendingTo ? "wait" : "pointer" }}>
               {sendingTo ? `Sending to ${sendingTo}...` : "Send to..."}
             </button>
             {sendPromptType === "pick" && (
-              <div style={{ position: "absolute", top: "100%", right: 0, marginTop: 4, background: "#1a1a2e", border: "1px solid #333", borderRadius: 6, padding: 4, zIndex: 100, minWidth: 200 }}>
-                <div style={{ fontSize: 10, color: "#555", padding: "4px 10px", borderBottom: "1px solid #252538", marginBottom: 4 }}>Choose prompt, then provider</div>
+              <div className="touchstone-detail-27ea40">
+                <div className="touchstone-detail-2bf2ef">Choose prompt, then provider</div>
                 {["synthesize", "commune", ...(instances.length >= 2 ? ["why_matched"] : [])].map((type) => (
-                  <button key={type} onClick={() => setSendPromptType(type)}
-                    style={{ display: "block", width: "100%", background: "none", border: "none", color: type === "synthesize" ? "#74c0fc" : type === "commune" ? "#c4b5fd" : "#ffa94d", padding: "6px 10px", fontSize: 11, cursor: "pointer", textAlign: "left", borderRadius: 4, fontWeight: 600 }}
+                  <button className="touchstone-detail-cf35ee" key={type} onClick={() => setSendPromptType(type)}
+                    style={{ color: type === "synthesize" ? "#74c0fc" : type === "commune" ? "#c4b5fd" : "#ffa94d" }}
                     onMouseEnter={(e) => e.target.style.background = "#ffffff08"} onMouseLeave={(e) => e.target.style.background = "none"}>
                     {type === "why_matched" ? "Why Matched" : type.charAt(0).toUpperCase() + type.slice(1)}
                   </button>
@@ -338,8 +328,8 @@ function TouchstoneDetail({ touchstone, bits, allTouchstones, onSelectBit, onBac
               </div>
             )}
             {sendPromptType && sendPromptType !== "pick" && (
-              <div style={{ position: "absolute", top: "100%", right: 0, marginTop: 4, background: "#1a1a2e", border: "1px solid #333", borderRadius: 6, padding: 4, zIndex: 100, minWidth: 200 }}>
-                <div style={{ fontSize: 10, color: "#555", padding: "4px 10px", borderBottom: "1px solid #252538", marginBottom: 4 }}>
+              <div className="touchstone-detail-27ea40">
+                <div className="touchstone-detail-2bf2ef">
                   Send "{sendPromptType}" to:
                 </div>
                 {[
@@ -348,24 +338,23 @@ function TouchstoneDetail({ touchstone, bits, allTouchstones, onSelectBit, onBac
                   { id: "ollama-high", label: "Ollama (high-end)", color: "#51cf66" },
                 ].map((provider) => provider.variants ? (
                   <div key={provider.id}>
-                    <div style={{ fontSize: 10, color: provider.color, padding: "5px 10px", fontWeight: 600 }}>{provider.label}</div>
+                    <div className="touchstone-detail-cc37aa" style={{ color: provider.color }}>{provider.label}</div>
                     {provider.variants.map((v) => (
-                      <button key={v.id} onClick={() => sendToProvider(v.id, sendPromptType)}
-                        style={{ display: "block", width: "100%", background: "none", border: "none", color: provider.color, padding: "5px 10px 5px 20px", fontSize: 11, cursor: "pointer", textAlign: "left", borderRadius: 4 }}
+                      <button className="touchstone-detail-a0c6ce" key={v.id} onClick={() => sendToProvider(v.id, sendPromptType)}
+                        style={{ color: provider.color }}
                         onMouseEnter={(e) => e.target.style.background = provider.color + "11"} onMouseLeave={(e) => e.target.style.background = "none"}>
                         {v.label}
                       </button>
                     ))}
                   </div>
                 ) : (
-                  <button key={provider.id} onClick={() => sendToProvider(provider.id, sendPromptType)}
-                    style={{ display: "block", width: "100%", background: "none", border: "none", color: provider.color, padding: "6px 10px", fontSize: 11, cursor: "pointer", textAlign: "left", borderRadius: 4, fontWeight: 600 }}
+                  <button className="touchstone-detail-cf35ee" key={provider.id} onClick={() => sendToProvider(provider.id, sendPromptType)}
+                    style={{ color: provider.color }}
                     onMouseEnter={(e) => e.target.style.background = provider.color + "11"} onMouseLeave={(e) => e.target.style.background = "none"}>
                     {provider.label}
                   </button>
                 ))}
-                <button onClick={() => setSendPromptType("pick")}
-                  style={{ display: "block", width: "100%", background: "none", border: "none", color: "#666", padding: "4px 10px", fontSize: 10, cursor: "pointer", textAlign: "left", borderRadius: 4, marginTop: 2 }}
+                <button className="touchstone-detail-2b3df3" onClick={() => setSendPromptType("pick")}
                   onMouseEnter={(e) => e.target.style.background = "#ffffff08"} onMouseLeave={(e) => e.target.style.background = "none"}>
                   Back
                 </button>
@@ -376,40 +365,37 @@ function TouchstoneDetail({ touchstone, bits, allTouchstones, onSelectBit, onBac
 
         {/* LLM Response panel */}
         {llmResponse && (
-          <div style={{ marginBottom: 12, padding: 12, background: "#0d0d16", borderRadius: 8, border: `1px solid ${llmResponse.parsed ? "#51cf6644" : "#333"}` }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-              <span style={{ fontSize: 11, fontWeight: 600, color: "#888" }}>
+          <div className="touchstone-detail-949596" style={{ borderRadius: 8, border: `1px solid ${llmResponse.parsed ? "#51cf6644" : "#333"}` }}>
+            <div className="touchstone-detail-8d7976">
+              <span className="touchstone-detail-d2adc0">
                 Response from <span style={{ color: llmResponse.provider === "gemini" ? "#4285f4" : llmResponse.provider === "claude" ? "#c4946a" : "#51cf66" }}>{llmResponse.provider}</span>
-                <span style={{ color: "#555" }}> ({llmResponse.type})</span>
-                {llmResponse.parsed && <span style={{ color: "#51cf66", marginLeft: 6 }}>parsed</span>}
+                <span className="touchstone-detail-f14e35"> ({llmResponse.type})</span>
+                {llmResponse.parsed && <span className="touchstone-detail-7115db">parsed</span>}
               </span>
-              <div style={{ display: "flex", gap: 6 }}>
+              <div className="touchstone-detail-a60257">
                 {llmResponse.type === "synthesize" && llmResponse.parsed && (
-                  <button onClick={() => {
+                  <button className="touchstone-detail-1913e1" onClick={() => {
                     // Use this synthesis as the active ideal text
                     const versions = touchstone.idealTextVersions || [];
                     const latest = versions[versions.length - 1];
                     if (latest) {
                       onUpdateTouchstoneEdits?.(touchstone.id, { idealText: latest.idealText, idealTextNotes: latest.notes || "", manualIdealText: false });
                     }
-                  }}
-                    style={{ background: "#51cf6622", border: "1px solid #51cf6644", color: "#51cf66", borderRadius: 4, padding: "2px 8px", fontSize: 10, cursor: "pointer", fontWeight: 600 }}>
+                  }}>
                     Use as ideal text
                   </button>
                 )}
-                <button onClick={async () => {
+                <button className="touchstone-detail-829661" onClick={async () => {
                   try { await navigator.clipboard.writeText(llmResponse.text); } catch {}
-                }}
-                  style={{ background: "none", border: "1px solid #333", color: "#aaa", borderRadius: 4, padding: "2px 8px", fontSize: 10, cursor: "pointer" }}>
+                }}>
                   Copy
                 </button>
-                <button onClick={() => setLlmResponse(null)}
-                  style={{ background: "none", border: "1px solid #333", color: "#666", borderRadius: 4, padding: "2px 8px", fontSize: 10, cursor: "pointer" }}>
+                <button className="touchstone-detail-9951e7" onClick={() => setLlmResponse(null)}>
                   Close
                 </button>
               </div>
             </div>
-            <div style={{ fontSize: 12, color: "#ccc", whiteSpace: "pre-wrap", maxHeight: 400, overflowY: "auto", lineHeight: 1.5 }}>
+            <div className="touchstone-detail-01aeb9">
               {llmResponse.text}
             </div>
           </div>
@@ -455,10 +441,10 @@ function TouchstoneDetail({ touchstone, bits, allTouchstones, onSelectBit, onBac
         )}
 
         {renamePending && !renamePending.loading && renamePending.suggested != null && (
-          <div style={{ marginBottom: 12, display: "flex", alignItems: "center", gap: 6 }}>
-            <input type="text" value={renamePending.suggested} onChange={(e) => setRenamePending((p) => ({ ...p, suggested: e.target.value }))} onKeyDown={(e) => { if (e.key === "Enter") confirmRename(); else if (e.key === "Escape") setRenamePending(null); }} autoFocus style={{ flex: 1, padding: "6px 10px", background: "#0a0a14", border: "1px solid #c4b5fd44", borderRadius: 4, color: "#c4b5fd", fontSize: 14, fontFamily: "inherit" }} />
-            <button onClick={confirmRename} style={{ background: "#51cf6622", border: "1px solid #51cf6644", color: "#51cf66", borderRadius: 4, padding: "6px 10px", fontSize: 11, cursor: "pointer", fontWeight: 600 }}>OK</button>
-            <button onClick={() => setRenamePending(null)} style={{ background: "none", border: "1px solid #333", color: "#888", borderRadius: 4, padding: "6px 10px", fontSize: 11, cursor: "pointer" }}>Cancel</button>
+          <div className="touchstone-detail-33baa7">
+            <input className="touchstone-detail-fbd695" type="text" value={renamePending.suggested} onChange={(e) => setRenamePending((p) => ({ ...p, suggested: e.target.value }))} onKeyDown={(e) => { if (e.key === "Enter") confirmRename(); else if (e.key === "Escape") setRenamePending(null); }} autoFocus />
+            <button className="touchstone-detail-cec28f" onClick={confirmRename}>OK</button>
+            <button className="touchstone-detail-fff8cc" onClick={() => setRenamePending(null)}>Cancel</button>
           </div>
         )}
 
@@ -468,22 +454,22 @@ function TouchstoneDetail({ touchstone, bits, allTouchstones, onSelectBit, onBac
 
       {/* Word Corrections */}
       {onUpdateTouchstoneEdits && (
-        <div className="card" style={{ cursor: "default", marginBottom: 16 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-            <div style={{ fontSize: 11, fontWeight: 600, color: "#666", textTransform: "uppercase", letterSpacing: 1 }}>
+        <div className="card touchstone-detail-4ecc56">
+          <div className="touchstone-detail-8d7976">
+            <div className="touchstone-detail-19f36a">
               Word Corrections {corrections.length > 0 && `(${corrections.length})`}
             </div>
-            <button
+            <button className="touchstone-detail-c599a0"
               onClick={() => setCorrectionsOpen(!correctionsOpen)}
-              style={{ background: "none", border: "1px solid #333", color: correctionsOpen ? "#4ecdc4" : "#888", borderRadius: 4, padding: "2px 8px", fontSize: 10, cursor: "pointer" }}
+              style={{ color: correctionsOpen ? "#4ecdc4" : "#888" }}
             >
               {correctionsOpen ? "Hide" : corrections.length > 0 ? "Edit" : "Add"}
             </button>
           </div>
           {corrections.length > 0 && !correctionsOpen && (
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <div className="touchstone-detail-1a1daa">
               {corrections.map((c, i) => (
-                <span key={i} style={{ fontSize: 10, padding: "2px 6px", borderRadius: 4, background: "#4ecdc418", color: "#4ecdc4" }}>
+                <span className="touchstone-detail-312d9b" key={i}>
                   {c.from} &rarr; {c.to}
                 </span>
               ))}
@@ -492,44 +478,41 @@ function TouchstoneDetail({ touchstone, bits, allTouchstones, onSelectBit, onBac
           {correctionsOpen && (
             <div>
               {corrections.map((c, i) => (
-                <div key={i} style={{ display: "flex", alignItems: "center", gap: 6, padding: "3px 0", fontSize: 11 }}>
-                  <span style={{ color: "#ff8888", textDecoration: "line-through" }}>{c.from}</span>
-                  <span style={{ color: "#555" }}>&rarr;</span>
-                  <span style={{ color: "#51cf66" }}>{c.to}</span>
-                  <button
+                <div className="touchstone-detail-4ff531" key={i}>
+                  <span className="touchstone-detail-ffc81f">{c.from}</span>
+                  <span className="touchstone-detail-f14e35">&rarr;</span>
+                  <span className="touchstone-detail-9a92f8">{c.to}</span>
+                  <button className="touchstone-detail-8de2c9"
                     onClick={() => removeCorrection(i)}
-                    style={{ background: "none", border: "none", color: "#ff6b6b", fontSize: 12, cursor: "pointer", padding: "0 2px" }}
                   >
                     &times;
                   </button>
                 </div>
               ))}
-              <div style={{ display: "flex", gap: 4, marginTop: 6 }}>
-                <input
+              <div className="touchstone-detail-86f2e3">
+                <input className="touchstone-detail-c70e58"
                   type="text"
                   value={newCorrFrom}
                   onChange={(e) => setNewCorrFrom(e.target.value)}
                   placeholder="Wrong word"
-                  style={{ flex: 1, padding: "4px 8px", background: "#0a0a14", border: "1px solid #252538", borderRadius: 4, color: "#ff8888", fontSize: 11, fontFamily: "inherit" }}
                 />
-                <span style={{ color: "#555", fontSize: 11, alignSelf: "center" }}>&rarr;</span>
-                <input
+                <span className="touchstone-detail-33ea33">&rarr;</span>
+                <input className="touchstone-detail-d82fb6"
                   type="text"
                   value={newCorrTo}
                   onChange={(e) => setNewCorrTo(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter") addCorrection(); }}
                   placeholder="Correct word"
-                  style={{ flex: 1, padding: "4px 8px", background: "#0a0a14", border: "1px solid #252538", borderRadius: 4, color: "#51cf66", fontSize: 11, fontFamily: "inherit" }}
                 />
-                <button
+                <button className="touchstone-detail-5fb871"
                   onClick={addCorrection}
                   disabled={!newCorrFrom.trim() || !newCorrTo.trim()}
-                  style={{ background: newCorrFrom.trim() && newCorrTo.trim() ? "#4ecdc422" : "none", border: "1px solid #4ecdc433", color: newCorrFrom.trim() && newCorrTo.trim() ? "#4ecdc4" : "#555", borderRadius: 4, padding: "4px 8px", fontSize: 10, cursor: newCorrFrom.trim() && newCorrTo.trim() ? "pointer" : "default", fontWeight: 600 }}
+                  style={{ background: newCorrFrom.trim() && newCorrTo.trim() ? "#4ecdc422" : "none", color: newCorrFrom.trim() && newCorrTo.trim() ? "#4ecdc4" : "#555", cursor: newCorrFrom.trim() && newCorrTo.trim() ? "pointer" : "default" }}
                 >
                   Add
                 </button>
               </div>
-              <div style={{ fontSize: 10, color: "#555", marginTop: 4 }}>
+              <div className="touchstone-detail-5495de">
                 Corrections are applied when sending text to the LLM and when displaying instance text.
               </div>
             </div>
@@ -538,7 +521,7 @@ function TouchstoneDetail({ touchstone, bits, allTouchstones, onSelectBit, onBac
       )}
 
       {/* Match details & reasoning */}
-      <div className="card" style={{ cursor: "default", marginBottom: 16 }}>
+      <div className="card touchstone-detail-4ecc56">
           {(() => {
             const liveSameBit = instances.filter((i) => i.relationship === "same_bit").length;
             const liveEvolved = instances.filter((i) => i.relationship === "evolved").length;
@@ -548,8 +531,8 @@ function TouchstoneDetail({ touchstone, bits, allTouchstones, onSelectBit, onBac
             if (!hasDetails) return null;
             return (
               <>
-                <div style={{ fontSize: 11, fontWeight: 600, color: "#666", textTransform: "uppercase", letterSpacing: 1, marginBottom: 8 }}>Match Details</div>
-                <div style={{ fontSize: 12, color: "#999", lineHeight: 1.6 }}>
+                <div className="touchstone-detail-ddae00">Match Details</div>
+                <div className="touchstone-detail-333920">
                   {liveSameBit > 0 && <div>{liveSameBit} same-bit match{liveSameBit > 1 ? "es" : ""}</div>}
                   {liveEvolved > 0 && <div>{liveEvolved} evolved version{liveEvolved > 1 ? "s" : ""}</div>}
                   {liveRelated > 0 && <div>{liveRelated} related match{liveRelated > 1 ? "es" : ""}</div>}
@@ -559,14 +542,14 @@ function TouchstoneDetail({ touchstone, bits, allTouchstones, onSelectBit, onBac
             );
           })()}
           <div style={{ marginTop: instances.length > 0 ? 10 : 0, borderTop: instances.length > 0 ? "1px solid #1a1a2a" : "none", paddingTop: instances.length > 0 ? 8 : 0 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-              <span style={{ fontSize: 10, color: "#888" }}>Why matched:</span>
-              <div style={{ display: "flex", gap: 4 }}>
+            <div className="touchstone-detail-c7e44a">
+              <span className="touchstone-detail-a842f3">Why matched:</span>
+              <div className="touchstone-detail-d2f87c">
                 {onRefreshReasons && instances.length >= 2 && (
-                  <button
+                  <button className="touchstone-detail-d3c1a5"
                     onClick={() => onRefreshReasons(touchstone.id)}
                     disabled={processing}
-                    style={{ background: "none", border: "1px solid #333", color: processing ? "#555" : "#c4b5fd", borderRadius: 4, padding: "2px 8px", fontSize: 10, cursor: processing ? "default" : "pointer", fontWeight: 600 }}
+                    style={{ color: processing ? "#555" : "#c4b5fd", cursor: processing ? "default" : "pointer" }}
                   >
                     Refresh
                   </button>
@@ -580,16 +563,15 @@ function TouchstoneDetail({ touchstone, bits, allTouchstones, onSelectBit, onBac
               return (
                 <>
                   {userReasons.map((reason, idx) => (
-                    <div key={`u-${idx}`} style={{ display: "flex", alignItems: "flex-start", gap: 6, padding: "3px 0" }}>
-                      <div style={{ flex: 1, fontSize: 11, color: "#ffa94d", fontStyle: "italic", lineHeight: 1.5 }}>
-                        <span style={{ fontSize: 9, color: "#ffa94d", fontWeight: 600, marginRight: 4, fontStyle: "normal" }}>USER</span>
+                    <div className="touchstone-detail-9155df" key={`u-${idx}`}>
+                      <div className="touchstone-detail-c3f49d">
+                        <span className="touchstone-detail-a84488">USER</span>
                         {reason}
                       </div>
                       {onUpdateTouchstoneEdits && (
-                        <button
+                        <button className="touchstone-detail-229685"
                           onClick={() => removeReason(reason, -1)}
                           title="Remove your reason"
-                          style={{ background: "none", border: "none", color: "#ff6b6b", fontSize: 12, cursor: "pointer", padding: "0 2px", flexShrink: 0, lineHeight: 1 }}
                         >
                           &times;
                         </button>
@@ -597,15 +579,14 @@ function TouchstoneDetail({ touchstone, bits, allTouchstones, onSelectBit, onBac
                     </div>
                   ))}
                   {displayLlm.map((reason, idx) => (
-                    <div key={`l-${idx}`} style={{ display: "flex", alignItems: "flex-start", gap: 6, padding: "3px 0" }}>
-                      <div style={{ flex: 1, fontSize: 11, color: "#aaa", fontStyle: "italic", lineHeight: 1.5 }}>
+                    <div className="touchstone-detail-9155df" key={`l-${idx}`}>
+                      <div className="touchstone-detail-5ab6bd">
                         {reason}
                       </div>
                       {onUpdateTouchstoneEdits && (
-                        <button
+                        <button className="touchstone-detail-229685"
                           onClick={() => removeReason(reason, idx)}
                           title="Remove this reason (won't come back on refresh)"
-                          style={{ background: "none", border: "none", color: "#ff6b6b", fontSize: 12, cursor: "pointer", padding: "0 2px", flexShrink: 0, lineHeight: 1 }}
                         >
                           &times;
                         </button>
@@ -617,19 +598,18 @@ function TouchstoneDetail({ touchstone, bits, allTouchstones, onSelectBit, onBac
             })()}
             {/* Add reason */}
             {onUpdateTouchstoneEdits && (
-              <div style={{ display: "flex", gap: 4, marginTop: 6 }}>
-                <input
+              <div className="touchstone-detail-86f2e3">
+                <input className="touchstone-detail-ecba24"
                   type="text"
                   value={newReason}
                   onChange={(e) => setNewReason(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter") addUserReason(); }}
                   placeholder="Add your own matching rationale..."
-                  style={{ flex: 1, padding: "4px 8px", background: "#0a0a14", border: "1px solid #252538", borderRadius: 4, color: "#ffa94d", fontSize: 11, fontFamily: "inherit" }}
                 />
-                <button
+                <button className="touchstone-detail-32b528"
                   onClick={addUserReason}
                   disabled={!newReason.trim()}
-                  style={{ background: newReason.trim() ? "#ffa94d22" : "none", border: "1px solid #ffa94d33", color: newReason.trim() ? "#ffa94d" : "#555", borderRadius: 4, padding: "4px 8px", fontSize: 10, cursor: newReason.trim() ? "pointer" : "default", fontWeight: 600 }}
+                  style={{ background: newReason.trim() ? "#ffa94d22" : "none", color: newReason.trim() ? "#ffa94d" : "#555", cursor: newReason.trim() ? "pointer" : "default" }}
                 >
                   Add
                 </button>
@@ -637,21 +617,19 @@ function TouchstoneDetail({ touchstone, bits, allTouchstones, onSelectBit, onBac
             )}
             {/* Show rejected reasons so user can un-reject — collapsed by default */}
             {rejectedReasons.length > 0 && (
-              <div style={{ marginTop: 8 }}>
-                <div
+              <div className="touchstone-detail-36ca0a">
+                <div className="touchstone-detail-19825c"
                   onClick={() => setRejectedReasonsOpen(!rejectedReasonsOpen)}
-                  style={{ fontSize: 9, color: "#555", textTransform: "uppercase", letterSpacing: 1, marginBottom: 2, cursor: "pointer", display: "flex", alignItems: "center", gap: 4 }}
                 >
                   <span>{rejectedReasonsOpen ? "▾" : "▸"}</span>
                   Rejected reasons ({rejectedReasons.length})
                 </div>
                 {rejectedReasonsOpen && rejectedReasons.map((reason, idx) => (
-                  <div key={idx} style={{ display: "flex", alignItems: "flex-start", gap: 6, padding: "2px 0" }}>
-                    <div style={{ flex: 1, fontSize: 10, color: "#555", fontStyle: "italic", lineHeight: 1.4, textDecoration: "line-through" }}>{reason}</div>
-                    <button
+                  <div className="touchstone-detail-8e1ce1" key={idx}>
+                    <div className="touchstone-detail-0db475">{reason}</div>
+                    <button className="touchstone-detail-dd9514"
                       onClick={() => unRejectReason(reason)}
                       title="Allow this reason to be regenerated"
-                      style={{ background: "none", border: "none", color: "#4ecdc4", fontSize: 10, cursor: "pointer", padding: "0 2px", flexShrink: 0 }}
                     >
                       undo
                     </button>
@@ -669,38 +647,35 @@ function TouchstoneDetail({ touchstone, bits, allTouchstones, onSelectBit, onBac
         const relatedTs = relatedIds.map(id => allTouchstones.find(t => t.id === id)).filter(Boolean);
         if (relatedTs.length === 0) return null;
         return (
-          <div className="card" style={{ cursor: "default", marginBottom: 16 }}>
-            <div
+          <div className="card touchstone-detail-4ecc56">
+            <div className="touchstone-detail-1fbf2f"
               onClick={() => setFlowNeighborsOpen(!flowNeighborsOpen)}
-              style={{ display: "flex", justifyContent: "space-between", alignItems: "center", cursor: "pointer" }}
             >
-              <div style={{ fontSize: 11, fontWeight: 600, color: "#e599f7", textTransform: "uppercase", letterSpacing: 1 }}>
+              <div className="touchstone-detail-aa5b7b">
                 Flow Neighbors ({relatedTs.length})
               </div>
-              <span style={{ fontSize: 10, color: "#666" }}>{flowNeighborsOpen ? "▾" : "▸"}</span>
+              <span className="touchstone-detail-a8d81f">{flowNeighborsOpen ? "▾" : "▸"}</span>
             </div>
             {flowNeighborsOpen && (
-              <div style={{ marginTop: 8 }}>
+              <div className="touchstone-detail-36ca0a">
                 {relatedTs.map(rt => (
-                  <div
+                  <div className="touchstone-detail-9a3cde"
                     key={rt.id}
-                    style={{ display: "flex", alignItems: "center", gap: 6, padding: "4px 8px", background: "#0a0a14", borderRadius: 5, border: "1px solid #1a1a2a", marginBottom: 4, cursor: "pointer", transition: "border-color 0.15s" }}
                     onClick={() => onNavigateToTouchstone?.(rt.id)}
                     onMouseEnter={e => { e.currentTarget.style.borderColor = "#e599f7"; }}
                     onMouseLeave={e => { e.currentTarget.style.borderColor = "#1a1a2a"; }}
                   >
-                    <span style={{ fontSize: 12, color: "#ddd", fontWeight: 600, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", display: "flex", alignItems: "center" }}>
+                    <span className="touchstone-detail-3c5577">
                       <KeywordBadge keyword={rt.keyword} />
                       {rt.name}
                     </span>
-                    <span style={{ fontSize: 9, padding: "1px 5px", borderRadius: 4, background: rt.category === "confirmed" ? "#51cf6618" : "#ffa94d18", color: rt.category === "confirmed" ? "#51cf66" : "#ffa94d" }}>
+                    <span className="touchstone-detail-db3f98" style={{ background: rt.category === "confirmed" ? "#51cf6618" : "#ffa94d18", color: rt.category === "confirmed" ? "#51cf66" : "#ffa94d" }}>
                       {rt.category}
                     </span>
                     {onUnrelateTouchstone && (
-                      <button
+                      <button className="touchstone-detail-ca24d7"
                         onClick={(e) => { e.stopPropagation(); onUnrelateTouchstone(touchstone.id, rt.id); }}
                         title="Unlink flow neighbor"
-                        style={{ background: "none", border: "none", color: "#ff6b6b", fontSize: 12, cursor: "pointer", padding: "0 2px", flexShrink: 0 }}
                       >
                         &times;
                       </button>
@@ -718,52 +693,43 @@ function TouchstoneDetail({ touchstone, bits, allTouchstones, onSelectBit, onBac
         const matchedNotes = (notes || []).filter(n => n.matchedTouchstoneId === touchstone.id);
         if (matchedNotes.length === 0) return null;
         return (
-          <div className="card" style={{ cursor: "default", marginBottom: 16 }}>
-            <div
+          <div className="card touchstone-detail-4ecc56">
+            <div className="touchstone-detail-1fbf2f"
               onClick={() => setMatchedNotesOpen(!matchedNotesOpen)}
-              style={{ display: "flex", justifyContent: "space-between", alignItems: "center", cursor: "pointer" }}
             >
-              <div style={{ fontSize: 11, fontWeight: 600, color: "#666", textTransform: "uppercase", letterSpacing: 1 }}>
+              <div className="touchstone-detail-19f36a">
                 Notes ({matchedNotes.length})
               </div>
-              <span style={{ fontSize: 10, color: "#666" }}>{matchedNotesOpen ? "▾" : "▸"}</span>
+              <span className="touchstone-detail-a8d81f">{matchedNotesOpen ? "▾" : "▸"}</span>
             </div>
             {matchedNotesOpen && matchedNotes.map(note => (
-              <div
+              <div className="touchstone-detail-34521e"
                 key={note.id}
                 onClick={() => onGoToNote?.(note)}
-                style={{
-                  padding: "6px 10px",
-                  background: "#0a0a14",
-                  borderRadius: 5,
-                  border: "1px solid #1a1a2a",
-                  marginBottom: 4,
-                  cursor: onGoToNote ? "pointer" : "default",
-                  transition: "border-color 0.15s",
-                }}
+                style={{ cursor: onGoToNote ? "pointer" : "default" }}
                 onMouseEnter={e => { e.currentTarget.style.borderColor = "#da77f2"; }}
                 onMouseLeave={e => { e.currentTarget.style.borderColor = "#1a1a2a"; }}
               >
-                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <span style={{ fontSize: 12, color: "#ddd", fontWeight: 600, flex: 1, wordBreak: "break-word" }}>
+                <div className="touchstone-detail-c779fa">
+                  <span className="touchstone-detail-fe9786">
                     {note.title || "Untitled"}
                   </span>
                   {(note.tags || []).length > 0 && (
-                    <span style={{ fontSize: 9, padding: "1px 5px", borderRadius: 4, background: "#da77f218", color: "#da77f2", border: "1px solid #da77f233", flexShrink: 0 }}>
+                    <span className="touchstone-detail-65fbed">
                       {note.tags[0]}
                     </span>
                   )}
-                  <span style={{ fontSize: 9, padding: "1px 5px", borderRadius: 4, background: "#1a1a2a", color: "#888", flexShrink: 0 }}>
+                  <span className="touchstone-detail-2e3b80">
                     {note.source}
                   </span>
                   {note.matchScore != null && (
-                    <span style={{ fontSize: 9, color: "#6ee7b7", flexShrink: 0 }}>
+                    <span className="touchstone-detail-d966af">
                       {Math.round(note.matchScore * 100)}%
                     </span>
                   )}
                 </div>
                 {note.text && (
-                  <div style={{ fontSize: 11, color: "#999", marginTop: 4, lineHeight: 1.5, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+                  <div className="touchstone-detail-71bbbf">
                     {note.text}
                   </div>
                 )}
@@ -774,8 +740,8 @@ function TouchstoneDetail({ touchstone, bits, allTouchstones, onSelectBit, onBac
       })()}
 
       {/* Instances */}
-      <div style={{ marginBottom: 16 }}>
-        <div style={{ fontSize: 11, fontWeight: 600, color: "#666", textTransform: "uppercase", letterSpacing: 1, marginBottom: 8 }}>
+      <div className="touchstone-detail-045aac">
+        <div className="touchstone-detail-ddae00">
           Instances ({instances.length})
         </div>
 
@@ -792,31 +758,27 @@ function TouchstoneDetail({ touchstone, bits, allTouchstones, onSelectBit, onBac
           const relColor = { same_bit: "#51cf66", evolved: "#ffa94d", related: "#4ecdc4", callback: "#cc5de8", "tag-on": "#74c0fc" }[instance.relationship] || "#888";
 
           return (
-            <div key={instance.bitId} className="card" style={{ marginBottom: 8, cursor: "default", borderLeft: isCore ? "3px solid #ffd43b" : "3px solid transparent" }}>
+            <div key={instance.bitId} className="card touchstone-detail-ae8966" style={{ borderLeft: isCore ? "3px solid #ffd43b" : "3px solid transparent" }}>
               {/* Top row: action buttons */}
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-                <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
-                  <button onClick={() => onSelectBit(bit)} style={{ background: "#4ecdc418", border: "1px solid #4ecdc444", color: "#4ecdc4", borderRadius: 4, padding: "4px 12px", fontSize: 12, cursor: "pointer", fontWeight: 600 }}>Detail</button>
+              <div className="touchstone-detail-2898cf">
+                <div className="touchstone-detail-d4b45f">
+                  <button className="touchstone-detail-34e707" onClick={() => onSelectBit(bit)}>Detail</button>
                   {onGoToMix && (
-                    <button onClick={() => onGoToMix(bit)} style={{ background: "#ffa94d18", border: "1px solid #ffa94d44", color: "#ffa94d", borderRadius: 4, padding: "4px 12px", fontSize: 12, cursor: "pointer", fontWeight: 600 }}>Mix</button>
+                    <button className="touchstone-detail-f38113" onClick={() => onGoToMix(bit)}>Mix</button>
                   )}
-                  <button onClick={() => toggleExpand(instance.bitId)} style={{ background: isExpanded ? "#252538" : "none", border: "1px solid #252538", color: isExpanded ? "#4ecdc4" : "#888", borderRadius: 4, padding: "4px 10px", fontSize: 11, cursor: "pointer" }}>
+                  <button className="touchstone-detail-e79a1a" onClick={() => toggleExpand(instance.bitId)} style={{ background: isExpanded ? "#252538" : "none", color: isExpanded ? "#4ecdc4" : "#888" }}>
                     {isExpanded ? "Hide" : "Text"}
                   </button>
                 </div>
-                <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+                <div className="touchstone-detail-d4b45f">
                   {/* Relationship selector */}
-                  <select
+                  <select className="touchstone-detail-8ca15e"
                     value={instance.relationship || "matched"}
                     onChange={(e) => {
                       onUpdateInstanceRelationship?.(touchstone.id, instance.bitId, e.target.value);
                     }}
                     onClick={(e) => e.stopPropagation()}
-                    style={{
-                      background: `${relColor}18`, color: relColor, border: `1px solid ${relColor}44`,
-                      borderRadius: 4, padding: "2px 4px", fontSize: 10, cursor: "pointer", fontWeight: 600,
-                      appearance: "auto",
-                    }}
+                    style={{ background: `${relColor}18`, color: relColor, border: `1px solid ${relColor}44`, borderRadius: 4 }}
                   >
                     {RELATIONSHIP_OPTIONS.map((opt) => (
                       <option key={opt} value={opt}>{opt.replace("_", " ")}</option>
@@ -827,15 +789,11 @@ function TouchstoneDetail({ touchstone, bits, allTouchstones, onSelectBit, onBac
                     const cs = instance.communionStatus || 'purgatory';
                     const cfg = COMMUNION_STATUS_CONFIG[cs] || COMMUNION_STATUS_CONFIG.purgatory;
                     return (
-                      <select
+                      <select className="touchstone-detail-8ca15e"
                         value={cs}
                         onChange={(e) => onSaintInstance(touchstone.id, instance.bitId, e.target.value)}
                         onClick={(e) => e.stopPropagation()}
-                        style={{
-                          background: `${cfg.bg}`, color: cfg.color, border: `1px solid ${cfg.border}`,
-                          borderRadius: 4, padding: "2px 4px", fontSize: 10, cursor: "pointer", fontWeight: 600,
-                          appearance: "auto",
-                        }}
+                        style={{ background: `${cfg.bg}`, color: cfg.color, border: `1px solid ${cfg.border}`, borderRadius: 4 }}
                       >
                         {Object.entries(COMMUNION_STATUS_CONFIG).map(([key, val]) => (
                           <option key={key} value={key}>{val.icon} {val.label}</option>
@@ -843,11 +801,10 @@ function TouchstoneDetail({ touchstone, bits, allTouchstones, onSelectBit, onBac
                       </select>
                     );
                   })()}
-                  {(instance.matchPercentage || instance.confidence) > 0 && <span style={{ fontSize: 10, color: "#666" }}>{Math.round(instance.matchPercentage || (instance.confidence * 100))}%</span>}
+                  {(instance.matchPercentage || instance.confidence) > 0 && <span className="touchstone-detail-a8d81f">{Math.round(instance.matchPercentage || (instance.confidence * 100))}%</span>}
                   {onRemoveInstance && instances.length > 1 && (
-                    <button
+                    <button className="touchstone-detail-430b8c"
                       onClick={() => { if (window.confirm(`Remove "${bit.title}" from this touchstone?`)) onRemoveInstance(touchstone.id, instance.bitId); }}
-                      style={{ background: "#ff6b6b11", border: "1px solid #ff6b6b33", color: "#ff6b6b", borderRadius: 4, padding: "3px 8px", fontSize: 10, cursor: "pointer" }}
                     >
                       &times;
                     </button>
@@ -856,24 +813,24 @@ function TouchstoneDetail({ touchstone, bits, allTouchstones, onSelectBit, onBac
               </div>
               {/* Content */}
               <div>
-                <div style={{ fontWeight: 600, color: "#ddd", fontSize: 13, marginBottom: 4, display: "flex", alignItems: "center", gap: 6 }}>
+                <div className="touchstone-detail-a7853e">
                   <span>#{instance.instanceNumber} — {applyCorrections(bit.title)}</span>
                   {onToggleCoreBit && (
-                    <button
+                    <button className="touchstone-detail-074ce8"
                       onClick={(e) => { e.stopPropagation(); onToggleCoreBit(touchstone.id, instance.bitId); }}
                       title={isCore ? "Remove from core bits" : "Mark as core bit (anchor for prune/commune)"}
-                      style={{ fontSize: 9, padding: "1px 5px", borderRadius: 3, background: isCore ? "#ffd43b22" : "none", color: isCore ? "#ffd43b" : "#555", border: `1px solid ${isCore ? "#ffd43b44" : "#333"}`, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.5, cursor: "pointer" }}
+                      style={{ borderRadius: 3, background: isCore ? "#ffd43b22" : "none", color: isCore ? "#ffd43b" : "#555", border: `1px solid ${isCore ? "#ffd43b44" : "#333"}` }}
                     >
                       Core
                     </button>
                   )}
                 </div>
-                <div style={{ fontSize: 11, marginBottom: 4 }}><StyledFilename sourceFile={bit.sourceFile} /></div>
-                {bit.summary && <div style={{ fontSize: 11, color: "#777", lineHeight: 1.4, marginBottom: 4 }}>{applyCorrections(bit.summary)}</div>}
+                <div className="touchstone-detail-622bc2"><StyledFilename sourceFile={bit.sourceFile} /></div>
+                {bit.summary && <div className="touchstone-detail-2ac51b">{applyCorrections(bit.summary)}</div>}
               </div>
 
               {isExpanded && bit.fullText && (
-                <div style={{ marginTop: 10, padding: 12, background: "#0a0a14", borderRadius: 6, border: "1px solid #1a1a2a", fontSize: 12, color: "#bbb", lineHeight: 1.6, whiteSpace: "pre-wrap", wordBreak: "break-word", maxHeight: 400, overflowY: "auto", userSelect: "text" }}>
+                <div className="touchstone-detail-0fd5fb">
                   {applyCorrections(bit.fullText)}
                 </div>
               )}

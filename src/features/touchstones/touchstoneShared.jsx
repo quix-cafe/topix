@@ -1,4 +1,5 @@
 import { parseFilenameClient, ratingColor, RATING_FONT } from "../../shared/filenameUtils";
+import "./touchstoneShared.css";
 
 export const RELATIONSHIP_OPTIONS = ["same_bit", "evolved", "related", "callback", "tag-on"];
 
@@ -22,7 +23,7 @@ export function pctColor(pct) {
 export function KeywordBadge({ keyword }) {
   if (!keyword) return null;
   return (
-    <span style={{ fontSize: 10, fontWeight: 700, color: "#4ecdc4", background: "#4ecdc418", padding: "1px 6px", borderRadius: 3, border: "1px solid #4ecdc433", marginRight: 6, letterSpacing: 0.3, textTransform: "uppercase", whiteSpace: "nowrap" }}>
+    <span className="touchstone-shared-747a84">
       {keyword}
     </span>
   );
@@ -34,8 +35,8 @@ export function StyledFilename({ sourceFile, style }) {
   return (
     <span style={{ fontSize: 10, fontFamily: "'JetBrains Mono', monospace", ...style }}>
       {p.rating && <span style={{ padding: "1px 3px", borderRadius: 2, background: rc.bg, color: rc.fg, fontWeight: 700, ...RATING_FONT }}>{p.rating}</span>}
-      <span style={{ color: "#666", marginLeft: p.rating ? 3 : 0 }}>{p.title}</span>
-      {p.duration && <span style={{ color: "#74c0fc", marginLeft: 3 }}>{p.duration}</span>}
+      <span className="touchstone-shared-e5e678" style={{ marginLeft: p.rating ? 3 : 0 }}>{p.title}</span>
+      {p.duration && <span className="touchstone-shared-81e363">{p.duration}</span>}
     </span>
   );
 }

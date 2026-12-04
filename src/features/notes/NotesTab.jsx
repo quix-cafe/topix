@@ -1,5 +1,6 @@
 import { CATEGORY_COLORS } from "./NotesTab.helpers";
 import { useNotesTab } from "./useNotesTab";
+import "./NotesTab.css";
 
 
 
@@ -147,7 +148,7 @@ export default function NotesTab({
     if (cat === "setlist") cat = "set";
     const c = CATEGORY_COLORS[cat] || CATEGORY_COLORS.misc;
     return (
-      <span style={{ fontSize: 9.5, padding: "1px 6px", borderRadius: 6, background: c.bg, color: c.color, border: `1px solid ${c.border}`, marginLeft: 4 }}>
+      <span className="notes-tab-82869a" style={{ borderRadius: 6, background: c.bg, color: c.color, border: `1px solid ${c.border}` }}>
         {cat}
       </span>
     );
@@ -162,108 +163,83 @@ export default function NotesTab({
           placeholder="Search notes..."
           value={search}
           onChange={e => { setSearch(e.target.value); setPage(0); }}
-          className="dark-input"
-          style={{ width: 220, padding: "6px 10px" }}
+          className="dark-input notes-tab-c332a3"
         />
         {/* Source group */}
-        <div style={{ display: "flex" }}>
+        <div className="notes-tab-6b82cf">
           <FilterBtn label="All" value="all" current={sourceFilter} onClick={v => { setSourceFilter(v); setTagFilter("all"); setPage(0); }} first />
           <FilterBtn label="ClickUp" value="clickup" current={sourceFilter} onClick={v => { setSourceFilter(v); setPage(0); }} />
           <FilterBtn label="Keep" value="keep" current={sourceFilter} onClick={v => { setSourceFilter(v); setTagFilter("all"); setPage(0); }} />
           <FilterBtn label="Journal" value="journal" current={sourceFilter} onClick={v => { setSourceFilter(v); setTagFilter("all"); setPage(0); }} last />
         </div>
         {/* Gen group */}
-        <div style={{ display: "flex" }}>
+        <div className="notes-tab-6b82cf">
           <FilterBtn label="All" value="all" current={genFilter} onClick={v => { setGenFilter(v); setPage(0); }} first />
           <FilterBtn label="g1" value="g1" current={genFilter} onClick={v => { setGenFilter(v); setPage(0); }} />
           <FilterBtn label="g2" value="g2" current={genFilter} onClick={v => { setGenFilter(v); setPage(0); }} last />
         </div>
         {/* Toggle filters group */}
-        <div style={{ display: "flex" }}>
-          <button
+        <div className="notes-tab-6b82cf">
+          <button className="notes-tab-87b935"
             onClick={() => { setCategoryFilter(categoryFilter === "prompts" ? "all" : "prompts"); setPage(0); }}
             title="Prompts"
-            style={{
-              padding: "3px 8px", fontSize: 11, cursor: "pointer", borderRadius: "4px 0 0 4px",
-              border: `1px solid ${categoryFilter === "prompts" ? "#0284c7" : "#333"}`,
-              background: categoryFilter === "prompts" ? "#1a2332" : "#0c0c14",
-              color: categoryFilter === "prompts" ? "#7dd3fc" : "#999",
-            }}
+            style={{ borderRadius: "4px 0 0 4px", border: `1px solid ${categoryFilter === "prompts" ? "#0284c7" : "#333"}`, background: categoryFilter === "prompts" ? "#1a2332" : "#0c0c14", color: categoryFilter === "prompts" ? "#7dd3fc" : "#999" }}
           >
             💡
           </button>
-          <button
+          <button className="notes-tab-15abd1"
             onClick={() => { setHeartFilter(h => !h); if (!heartFilter) setNoHeartFilter(false); setPage(0); }}
-            style={{
-              padding: "3px 8px", fontSize: 11, cursor: "pointer", borderRadius: 0, marginLeft: -1,
-              border: `1px solid ${heartFilter ? "#e11d48" : "#333"}`,
-              background: heartFilter ? "#1c0a10" : "#0c0c14",
-              color: heartFilter ? "#fb7185" : "#999",
-            }}
+            style={{ borderRadius: 0, border: `1px solid ${heartFilter ? "#e11d48" : "#333"}`, background: heartFilter ? "#1c0a10" : "#0c0c14", color: heartFilter ? "#fb7185" : "#999" }}
           >
             ❤️
           </button>
-          <button
+          <button className="notes-tab-15abd1"
             onClick={() => { setNoHeartFilter(h => !h); if (!noHeartFilter) setHeartFilter(false); setPage(0); }}
             title="No heart"
-            style={{
-              padding: "3px 8px", fontSize: 11, cursor: "pointer", borderRadius: 0, marginLeft: -1,
-              border: `1px solid ${noHeartFilter ? "#e11d48" : "#333"}`,
-              background: noHeartFilter ? "#1c0a10" : "#0c0c14",
-              color: noHeartFilter ? "#fb7185" : "#999",
-            }}
+            style={{ borderRadius: 0, border: `1px solid ${noHeartFilter ? "#e11d48" : "#333"}`, background: noHeartFilter ? "#1c0a10" : "#0c0c14", color: noHeartFilter ? "#fb7185" : "#999" }}
           >
             🚫❤️
           </button>
-          <button
+          <button className="notes-tab-15abd1"
             onClick={() => { setNoCategoryFilter(h => !h); setPage(0); }}
             title="No category"
-            style={{
-              padding: "3px 8px", fontSize: 11, cursor: "pointer", borderRadius: "0 4px 4px 0", marginLeft: -1,
-              border: `1px solid ${noCategoryFilter ? "#fbbf24" : "#333"}`,
-              background: noCategoryFilter ? "#1a1608" : "#0c0c14",
-              color: noCategoryFilter ? "#fbbf24" : "#999",
-            }}
+            style={{ borderRadius: "0 4px 4px 0", border: `1px solid ${noCategoryFilter ? "#fbbf24" : "#333"}`, background: noCategoryFilter ? "#1a1608" : "#0c0c14", color: noCategoryFilter ? "#fbbf24" : "#999" }}
           >
             🏷️✖️
           </button>
         </div>
         {categoryFilter !== "all" && categoryFilter !== "prompts" && (
-          <span style={{ fontSize: 11, color: CATEGORY_COLORS[categoryFilter]?.color || "#94a3b8" }}>
+          <span className="notes-tab-e9e0e4" style={{ color: CATEGORY_COLORS[categoryFilter]?.color || "#94a3b8" }}>
             [{categoryFilter}]
-            <button onClick={() => setCategoryFilter("all")} style={{ border: "none", background: "transparent", color: "#64748b", cursor: "pointer", fontSize: 11, padding: "0 4px" }}>&times;</button>
+            <button className="notes-tab-33156f" onClick={() => setCategoryFilter("all")}>&times;</button>
           </span>
         )}
         {sourceFilter === "journal" && (
-          <button
+          <button className="notes-tab-a3090f"
             onClick={() => setJournalSortDir(d => d === "desc" ? "asc" : "desc")}
-            style={{ padding: "3px 8px", borderRadius: 4, border: "1px solid #333", background: "#0c0c14", color: "#999", cursor: "pointer", fontSize: 11 }}
           >
             Date {journalSortDir === "desc" ? "\u2193" : "\u2191"}
           </button>
         )}
-        <div style={{ flex: 1 }} />
+        <div className="notes-tab-ee3d55" />
         {(search || genFilter !== "all" || sourceFilter !== "all" || tagFilter !== "all" || categoryFilter !== "all" || heartFilter || noHeartFilter || noCategoryFilter) && (
-          <button
+          <button className="notes-tab-6d037b"
             onClick={() => { setSearch(""); setGenFilter("all"); setSourceFilter("all"); setTagFilter("all"); setCategoryFilter("all"); setHeartFilter(false); setNoHeartFilter(false); setNoCategoryFilter(false); setListCategoryFilter("all"); setPage(0); }}
             title="Clear all filters"
-            style={{ padding: "3px 8px", borderRadius: 4, fontSize: 11, cursor: "pointer", border: "1px solid #ff6b6b33", background: "#1a0a0a", color: "#ff6b6b" }}
           >
             🧹
           </button>
         )}
         {!rearranging ? (
-          <button
+          <button className="notes-tab-1893d5"
             onClick={handleStartRearrange}
             title="Rearrange"
-            style={{ padding: "3px 8px", borderRadius: 4, border: "1px solid #333", background: "#0c0c14", color: "#a78bfa", cursor: "pointer", fontSize: 11 }}
           >
             🖐️
           </button>
         ) : (
-          <button
+          <button className="notes-tab-253594"
             onClick={() => setRearranging(false)}
-            style={{ padding: "3px 10px", borderRadius: 4, border: "1px solid #a78bfa", background: "#312e81", color: "#c4b5fd", cursor: "pointer", fontSize: 11 }}
           >
             Done
           </button>
@@ -273,12 +249,12 @@ export default function NotesTab({
       {/* Results count */}
       <div className="bits-results-bar">
         <span>
-          <strong style={{ color: "var(--text-primary)" }}>{filtered.length}</strong> notes{filtered.length !== notes.length ? ` (filtered from ${notes.length})` : ""}
+          <strong className="notes-tab-29dc4c">{filtered.length}</strong> notes{filtered.length !== notes.length ? ` (filtered from ${notes.length})` : ""}
           {matchedCount > 0 && ` \u2014 ${matchedCount} matched`}
           {!rearranging && pageCount > 1 && ` \u2014 page ${page + 1}/${pageCount}`}
           {rearranging && " \u2014 drag to reorder"}
         </span>
-        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <div className="notes-tab-eba923">
           {!rearranging && embeddingStore && topics?.length > 0 && (
             <button
               onClick={suggestMatchesBulk}
@@ -289,7 +265,7 @@ export default function NotesTab({
             </button>
           )}
           {bulkProgress && !bulkSuggesting && bulkProgress.matched > 0 && (
-            <span className="mono" style={{ color: "var(--success)", fontSize: 11.5, fontWeight: 600 }}>
+            <span className="mono notes-tab-e262ab">
               {bulkProgress.matched} auto-matched
             </span>
           )}
@@ -297,7 +273,7 @@ export default function NotesTab({
       </div>
 
       {/* Main content: sidebar + cards */}
-      <div style={{ display: "flex", gap: 18 }}>
+      <div className="notes-tab-987274">
         {/* ClickUp list sidebar */}
         {showSidebar && tagList.length > 0 && (
           <div className="notes-sidebar">
@@ -305,8 +281,7 @@ export default function NotesTab({
             <select
               value={listCategoryFilter}
               onChange={e => setListCategoryFilter(e.target.value)}
-              className="dark-input"
-              style={{ width: "100%", padding: "5px 8px", fontSize: 12, marginBottom: 10 }}
+              className="dark-input notes-tab-48e1fd"
             >
               <option value="all">All categories</option>
               {CATEGORIES.map(({ key, label }) => (
@@ -314,45 +289,37 @@ export default function NotesTab({
               ))}
             </select>
             {/* Selected list details — always visible to prevent layout jumps */}
-            <div style={{ marginBottom: 10, paddingBottom: 8, borderBottom: "1px solid var(--border-subtle)", minHeight: 44 }}>
+            <div className="notes-tab-b577b6">
               {tagFilter !== "all" && tagFilter !== "(unlisted)" ? (
                 <>
                   {renamingList ? (
-                    <form onSubmit={(e) => { e.preventDefault(); commitRename(); }} style={{ marginBottom: 4 }}>
+                    <form className="notes-tab-3eaa7b" onSubmit={(e) => { e.preventDefault(); commitRename(); }}>
                       <input
                         ref={renameInputRef}
                         value={renameValue}
                         onChange={e => setRenameValue(e.target.value)}
                         onBlur={commitRename}
                         onKeyDown={e => { if (e.key === "Escape") setRenamingList(false); }}
-                        className="dark-input"
-                        style={{ padding: "3px 6px", fontSize: 12, fontWeight: 600, width: "100%" }}
+                        className="dark-input notes-tab-6a0562"
                       />
                     </form>
                   ) : (
-                    <div
+                    <div className="notes-tab-76b436"
                       onClick={startRename}
-                      style={{ fontSize: 12.5, fontWeight: 700, color: "var(--text-primary)", cursor: "pointer", borderBottom: "1px dashed var(--border-strong)", marginBottom: 4, display: "inline-block" }}
                       title="Click to rename"
                     >
                       {tagFilter}
                     </div>
                   )}
-                  <div style={{ display: "flex", gap: 2, flexWrap: "wrap", marginTop: 2 }}>
+                  <div className="notes-tab-04b8fe">
                     {CATEGORIES.map(({ key, label }) => {
                       const c = CATEGORY_COLORS[key];
                       const active = currentListCategory === key;
                       return (
-                        <button
+                        <button className="notes-tab-d2f284"
                           key={key}
                           onClick={() => handleSetListCategory(key)}
-                          style={{
-                            padding: "1px 5px", borderRadius: 8, fontSize: 9, cursor: "pointer",
-                            border: `1px solid ${active ? c.border : "transparent"}`,
-                            background: active ? c.bg : "transparent",
-                            color: active ? c.color : c.color + "66",
-                            opacity: active ? 1 : 0.5,
-                          }}
+                          style={{ borderRadius: 8, border: `1px solid ${active ? c.border : "transparent"}`, background: active ? c.bg : "transparent", color: active ? c.color : c.color + "66", opacity: active ? 1 : 0.5 }}
                         >
                           {label}
                         </button>
@@ -362,28 +329,22 @@ export default function NotesTab({
                 </>
               ) : (
                 <div>
-                  <div style={{ fontSize: 12, fontWeight: 600, color: "#94a3b8" }}>
+                  <div className="notes-tab-81e4ac">
                     {tagFilter === "(unlisted)" ? "Unlisted" : "All lists"}
                   </div>
-                  <div style={{ fontSize: 10, color: "#64748b", marginTop: 4, marginBottom: tagFilter === "(unlisted)" ? 6 : 0 }}>
+                  <div className="notes-tab-5b16e5" style={{ marginTop: 4, marginBottom: tagFilter === "(unlisted)" ? 6 : 0 }}>
                     {filtered.length} notes &middot; {matchedCount} matched
                   </div>
                   {tagFilter === "(unlisted)" && (
-                    <div style={{ display: "flex", gap: 2, flexWrap: "wrap" }}>
+                    <div className="notes-tab-18952c">
                       {CATEGORIES.filter(({ key }) => key === "project" || key === "prompts" || key === "misc").map(({ key, label }) => {
                         const c = CATEGORY_COLORS[key];
                         const active = categoryFilter === key;
                         return (
-                          <button
+                          <button className="notes-tab-d2f284"
                             key={key}
                             onClick={() => { setCategoryFilter(active ? "all" : key); setPage(0); }}
-                            style={{
-                              padding: "1px 5px", borderRadius: 8, fontSize: 9, cursor: "pointer",
-                              border: `1px solid ${active ? c.border : "transparent"}`,
-                              background: active ? c.bg : "transparent",
-                              color: active ? c.color : c.color + "66",
-                              opacity: active ? 1 : 0.5,
-                            }}
+                            style={{ borderRadius: 8, border: `1px solid ${active ? c.border : "transparent"}`, background: active ? c.bg : "transparent", color: active ? c.color : c.color + "66", opacity: active ? 1 : 0.5 }}
                           >
                             {label}
                           </button>
@@ -394,14 +355,10 @@ export default function NotesTab({
                 </div>
               )}
             </div>
-            <div style={{ fontSize: 11, color: "#64748b", marginBottom: 6, textTransform: "uppercase", letterSpacing: "0.05em" }}>Lists</div>
-            <div
+            <div className="notes-tab-d2b0d1">Lists</div>
+            <div className="notes-tab-eb759e"
               onClick={() => { setTagFilter("all"); setPage(0); setRenamingList(false); }}
-              style={{
-                padding: "4px 8px", borderRadius: 4, cursor: "pointer", fontSize: 12, marginBottom: 2,
-                background: tagFilter === "all" ? "#1e293b" : "transparent",
-                color: tagFilter === "all" ? "#e2e8f0" : "#94a3b8",
-              }}
+              style={{ background: tagFilter === "all" ? "#1e293b" : "transparent", color: tagFilter === "all" ? "#e2e8f0" : "#94a3b8" }}
             >
               All lists
             </div>
@@ -415,22 +372,16 @@ export default function NotesTab({
               .map(([tag, count]) => {
                 const isMisc = listMeta[tag]?.category === "misc";
                 return (
-              <div
+              <div className="notes-tab-461c1d"
                 key={tag}
                 onClick={() => { setTagFilter(tag); if (tag === "(unlisted)") setSourceFilter("all"); setPage(0); setRenamingList(false); }}
-                style={{
-                  padding: "4px 8px", borderRadius: 4, cursor: "pointer", fontSize: 12, marginBottom: 1,
-                  background: tagFilter === tag ? (isMisc ? "#151a22" : "#1e293b") : "transparent",
-                  color: tagFilter === tag ? "#e2e8f0" : isMisc ? "#64748b" : "#94a3b8",
-                  display: "flex", justifyContent: "space-between", alignItems: "center",
-                  opacity: isMisc && tagFilter !== tag ? 0.65 : 1,
-                }}
+                style={{ background: tagFilter === tag ? (isMisc ? "#151a22" : "#1e293b") : "transparent", color: tagFilter === tag ? "#e2e8f0" : isMisc ? "#64748b" : "#94a3b8", opacity: isMisc && tagFilter !== tag ? 0.65 : 1 }}
               >
-                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", display: "flex", alignItems: "center" }}>
+                <span className="notes-tab-c0afa1">
                   {tag}
                   <CategoryBadge tag={tag} />
                 </span>
-                <span style={{ color: "#475569", fontSize: 11, marginLeft: 4, flexShrink: 0 }}>{count}</span>
+                <span className="notes-tab-0fceea">{count}</span>
               </div>
                 );
               })}
@@ -438,8 +389,8 @@ export default function NotesTab({
         )}
 
         {/* Note cards */}
-        <div
-          style={{ display: "flex", flexDirection: "column", gap: rearranging ? 2 : 6, flex: 1, minWidth: 0 }}
+        <div className="notes-tab-1b0038"
+          style={{ gap: rearranging ? 2 : 6 }}
           onDrop={rearranging ? handleContainerDrop : undefined}
           onDragOver={rearranging ? (e) => e.preventDefault() : undefined}
         >
@@ -454,73 +405,54 @@ export default function NotesTab({
             const showGapBefore = rearranging && dropGapIdx === idx && dragFromIdx !== null && dropGapIdx !== dragFromIdx && dropGapIdx !== dragFromIdx + 1;
             const showGapAfter = rearranging && idx === pageNotes.length - 1 && dropGapIdx === pageNotes.length && dragFromIdx !== null && dropGapIdx !== dragFromIdx + 1;
             return (
-              <div key={note.id} ref={el => { if (el) cardRefsMap.current[note.id] = el; }} style={{
-                position: "relative",
-              }}>
+              <div className="notes-tab-50666a" key={note.id} ref={el => { if (el) cardRefsMap.current[note.id] = el; }}>
                 {showGapBefore && (
-                  <div style={{ height: 3, background: "#6366f1", borderRadius: 2, marginBottom: 2, transition: "height 0.15s ease" }} />
+                  <div className="notes-tab-5db036" />
                 )}
-                <div
+                <div className="notes-tab-a7525e"
                   draggable={rearranging}
                   onDragStart={rearranging ? (e) => handleDragStart(e, idx) : undefined}
                   onDragOver={rearranging ? (e) => handleCardDragOver(e, idx) : undefined}
                   onDragEnd={rearranging ? handleDragEnd : undefined}
                   onClick={rearranging || isEditing ? undefined : () => setExpanded(isExpanded ? null : note.id)}
-                  style={{
-                    padding: rearranging ? "6px 10px" : "10px 14px",
-                    borderRadius: 8,
-                    border: "1px solid #334155",
-                    background: isExpanded ? "#1e293b" : "#0f172a",
-                    cursor: rearranging ? "grab" : isEditing ? "default" : "pointer",
-                    transition: "background 0.15s, opacity 0.15s",
-                    display: "flex",
-                    alignItems: "flex-start",
-                    gap: 8,
-                    opacity: isDragging ? 0.3 : 1,
-                  }}
+                  style={{ padding: rearranging ? "6px 10px" : "10px 14px", background: isExpanded ? "#1e293b" : "#0f172a", cursor: rearranging ? "grab" : isEditing ? "default" : "pointer", opacity: isDragging ? 0.3 : 1 }}
                 >
                 {rearranging && (
-                  <span style={{ color: "#64748b", fontSize: 16, lineHeight: "20px", cursor: "grab", userSelect: "none", flexShrink: 0, paddingTop: 1 }}>
+                  <span className="notes-tab-ea4505">
                     &#x2630;
                   </span>
                 )}
-                <div style={{ flex: 1, minWidth: 0, width: 0 }}>
+                <div className="notes-tab-1df22e">
                   {/* Note text / editor */}
                   {isEditing && isExpanded ? (
                     <div onClick={e => e.stopPropagation()}>
-                      <textarea
+                      <textarea className="notes-tab-4f6c8b"
                         ref={editTextareaRef}
                         value={editText}
                         onChange={e => setEditText(e.target.value)}
-                        style={{
-                          width: "100%", minHeight: 120, padding: 8, borderRadius: 6,
-                          border: "1px solid #6366f1", background: "#0f172a", color: "#e2e8f0",
-                          fontSize: 13, fontFamily: "inherit", resize: "vertical",
-                        }}
                       />
-                      <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
-                        <button onClick={saveEdit} style={{ padding: "2px 10px", borderRadius: 4, border: "1px solid #6366f1", background: "#312e81", color: "#a5b4fc", cursor: "pointer", fontSize: 11 }}>Save</button>
-                        <button onClick={cancelEdit} style={{ padding: "2px 10px", borderRadius: 4, border: "1px solid #555", background: "transparent", color: "#ccc", cursor: "pointer", fontSize: 11 }}>Cancel</button>
+                      <div className="notes-tab-c65392">
+                        <button className="notes-tab-98c1db" onClick={saveEdit}>Save</button>
+                        <button className="notes-tab-173db2" onClick={cancelEdit}>Cancel</button>
                       </div>
                     </div>
                   ) : (
-                    <div style={{ fontSize: 13, color: "#e2e8f0", whiteSpace: isExpanded ? "pre-line" : "nowrap", overflow: isExpanded ? "visible" : "hidden", textOverflow: isExpanded ? "unset" : "ellipsis", wordBreak: isExpanded ? "break-word" : undefined }}>
+                    <div className="notes-tab-7adda2" style={{ whiteSpace: isExpanded ? "pre-line" : "nowrap", overflow: isExpanded ? "visible" : "hidden", textOverflow: isExpanded ? "unset" : "ellipsis", wordBreak: isExpanded ? "break-word" : undefined }}>
                       {isExpanded ? note.text : preview}
                     </div>
                   )}
 
                   {/* Matched touchstone badge */}
                   {matchedTs && !rearranging && (
-                    <div style={{ fontSize: 11, marginTop: 4, display: "flex", alignItems: "center", gap: 6 }}>
-                      <span
+                    <div className="notes-tab-4e7685">
+                      <span className="notes-tab-2340af"
                         onClick={onGoToTouchstone ? (e) => { e.stopPropagation(); onGoToTouchstone(matchedTs.id); } : undefined}
                         title={onGoToTouchstone ? "Go to touchstone detail" : undefined}
-                        style={{ background: "#1e3a2f", color: "#6ee7b7", border: "1px solid #059669", padding: "1px 6px", borderRadius: 8, fontSize: 10, cursor: onGoToTouchstone ? "pointer" : "default" }}>
+                        style={{ cursor: onGoToTouchstone ? "pointer" : "default" }}>
                         {matchedTs._cat === "confirmed" ? "\u2713" : "?"} {matchedTs.name}{note.matchScore ? ` (${note.matchScore}%)` : ""}
                       </span>
-                      <button
+                      <button className="notes-tab-fa2330"
                         onClick={(e) => unlinkTouchstone(e, note.id)}
-                        style={{ padding: "0 4px", border: "none", background: "transparent", color: "#64748b", cursor: "pointer", fontSize: 11 }}
                         title="Unlink touchstone"
                       >
                         \u00d7
@@ -530,48 +462,42 @@ export default function NotesTab({
 
                   {/* Touchstone matching dropdown */}
                   {isMatching && !rearranging && (
-                    <div onClick={e => e.stopPropagation()} style={{ marginTop: 6, padding: 8, borderRadius: 6, background: "#1e293b", border: "1px solid #334155" }}>
-                      <input
+                    <div className="notes-tab-65faa8" onClick={e => e.stopPropagation()}>
+                      <input className="notes-tab-7e2a74"
                         type="text"
                         placeholder="Search touchstones..."
                         value={matchSearch}
                         onChange={e => setMatchSearch(e.target.value)}
                         autoFocus
-                        style={{ width: "100%", padding: "4px 8px", borderRadius: 4, border: "1px solid #555", background: "#0f172a", color: "#e2e8f0", fontSize: 12, marginBottom: 6 }}
                       />
-                      <div style={{ maxHeight: 180, overflowY: "auto" }}>
+                      <div className="notes-tab-120eaf">
                         {matchedTs && (
-                          <div
+                          <div className="notes-tab-aabe42"
                             onClick={(e) => { unlinkTouchstone(e, note.id); setMatchingNoteId(null); }}
-                            style={{ padding: "4px 8px", borderRadius: 4, cursor: "pointer", fontSize: 12, color: "#f87171", display: "flex", gap: 6, alignItems: "center", marginBottom: 2 }}
                             onMouseEnter={e => e.currentTarget.style.background = "#334155"}
                             onMouseLeave={e => e.currentTarget.style.background = "transparent"}
                           >
-                            <span style={{ fontSize: 10, flexShrink: 0 }}>&times;</span>
+                            <span className="notes-tab-ccf310">&times;</span>
                             <span>No touchstone</span>
                           </div>
                         )}
-                        {filteredTouchstones.length === 0 && <div style={{ fontSize: 11, color: "#64748b", padding: 4 }}>No touchstones found</div>}
+                        {filteredTouchstones.length === 0 && <div className="notes-tab-97e8a1">No touchstones found</div>}
                         {filteredTouchstones.map(ts => (
-                          <div
+                          <div className="notes-tab-1faab8"
                             key={ts.id}
                             onClick={(e) => assignTouchstone(e, note.id, ts.id)}
-                            style={{
-                              padding: "4px 8px", borderRadius: 4, cursor: "pointer", fontSize: 12,
-                              color: "#e2e8f0", display: "flex", gap: 6, alignItems: "center",
-                            }}
                             onMouseEnter={e => e.currentTarget.style.background = "#334155"}
                             onMouseLeave={e => e.currentTarget.style.background = "transparent"}
                           >
-                            <span style={{ color: ts._cat === "confirmed" ? "#6ee7b7" : "#fbbf24", fontSize: 10, flexShrink: 0 }}>
+                            <span className="notes-tab-ccf310" style={{ color: ts._cat === "confirmed" ? "#6ee7b7" : "#fbbf24" }}>
                               {ts._cat === "confirmed" ? "\u2713" : "?"}
                             </span>
                             {ts.keyword && (
-                              <span style={{ fontSize: 8, fontWeight: 700, color: "#4ecdc4", background: "#4ecdc418", padding: "0 3px", borderRadius: 2, textTransform: "uppercase", flexShrink: 0 }}>
+                              <span className="notes-tab-43f227">
                                 {ts.keyword}
                               </span>
                             )}
-                            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{ts.name}</span>
+                            <span className="notes-tab-6d812f">{ts.name}</span>
                           </div>
                         ))}
                       </div>
@@ -580,26 +506,22 @@ export default function NotesTab({
 
                   {/* Embedding suggestions dropdown */}
                   {isSuggesting && !rearranging && (
-                    <div onClick={e => e.stopPropagation()} style={{ marginTop: 6, padding: 8, borderRadius: 6, background: "#0f2318", border: "1px solid #064e3b" }}>
-                      <div style={{ fontSize: 11, color: "#6ee7b7", marginBottom: 4 }}>{suggestStatus}</div>
+                    <div className="notes-tab-7784ef" onClick={e => e.stopPropagation()}>
+                      <div className="notes-tab-dd9326">{suggestStatus}</div>
                       {suggestions.length > 0 && (
-                        <div style={{ maxHeight: 200, overflowY: "auto" }}>
+                        <div className="notes-tab-c271af">
                           {suggestions.map(({ touchstone: ts, score }) => (
-                            <div
+                            <div className="notes-tab-1faab8"
                               key={ts.id}
                               onClick={(e) => assignTouchstone(e, note.id, ts.id)}
-                              style={{
-                                padding: "4px 8px", borderRadius: 4, cursor: "pointer", fontSize: 12,
-                                color: "#e2e8f0", display: "flex", gap: 6, alignItems: "center",
-                              }}
                               onMouseEnter={e => e.currentTarget.style.background = "#1e3a2f"}
                               onMouseLeave={e => e.currentTarget.style.background = "transparent"}
                             >
-                              <span style={{ color: ts._cat === "confirmed" ? "#6ee7b7" : "#fbbf24", fontSize: 10, flexShrink: 0 }}>
+                              <span className="notes-tab-ccf310" style={{ color: ts._cat === "confirmed" ? "#6ee7b7" : "#fbbf24" }}>
                                 {ts._cat === "confirmed" ? "\u2713" : "?"}
                               </span>
-                              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1 }}>{ts.name}</span>
-                              <span style={{ color: score >= 0.65 ? "#6ee7b7" : score >= 0.5 ? "#fbbf24" : "#94a3b8", fontSize: 10, flexShrink: 0 }}>
+                              <span className="notes-tab-f83985">{ts.name}</span>
+                              <span className="notes-tab-ccf310" style={{ color: score >= 0.65 ? "#6ee7b7" : score >= 0.5 ? "#fbbf24" : "#94a3b8" }}>
                                 {Math.round(score * 100)}%
                               </span>
                             </div>
@@ -611,21 +533,18 @@ export default function NotesTab({
 
                   {/* Metadata footer */}
                   {!rearranging && (
-                    <div style={{ fontSize: 11, color: "#64748b", marginTop: 4, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                    <div className="notes-tab-373782">
                       {note.date && <span>{note.date}</span>}
                       <span style={{ color: note.source === "clickup" ? "#60a5fa" : note.source === "keep" ? "#a78bfa" : "#34d399" }}>{note.source}</span>
-                      <button
+                      <button className="notes-tab-23ea85"
                         onClick={(e) => toggleGeneration(e, note)}
-                        style={{
-                          padding: "0 4px", border: "1px solid #555", borderRadius: 4, background: "transparent",
-                          color: note.generation === "g1" ? "#94a3b8" : "#60a5fa", cursor: "pointer", fontSize: 11,
-                        }}
+                        style={{ color: note.generation === "g1" ? "#94a3b8" : "#60a5fa" }}
                         title="Click to toggle generation"
                       >
                         {note.generation}
                       </button>
                       {(note.tags || []).map((t, i) => (
-                        <span key={`${t}-${i}`} style={{ background: "#334155", padding: "1px 6px", borderRadius: 8, fontSize: 10 }}>{t}</span>
+                        <span className="notes-tab-e68fcd" key={`${t}-${i}`}>{t}</span>
                       ))}
                       {(() => {
                         const effCat = getNoteCategory(note);
@@ -638,30 +557,23 @@ export default function NotesTab({
                         // Show inline buttons if: picker is open, or no category set
                         if (showPicker || !effCat) {
                           return (
-                            <span onClick={e => e.stopPropagation()} style={{ display: "inline-flex", gap: 2, alignItems: "center" }}>
+                            <span className="notes-tab-9a94f8" onClick={e => e.stopPropagation()}>
                               {availCats.map(({ key, label }) => {
                                 const cc = CATEGORY_COLORS[key];
                                 const active = effCat === key;
                                 return (
-                                  <button
+                                  <button className="notes-tab-f6e746"
                                     key={key}
                                     onClick={(e) => setNoteCategory(e, note.id, key)}
-                                    style={{
-                                      padding: "0px 5px", borderRadius: 8, fontSize: 9, cursor: "pointer",
-                                      border: `1px solid ${active ? cc.border : "transparent"}`,
-                                      background: active ? cc.bg : "transparent",
-                                      color: active ? cc.color : cc.color + "66",
-                                      opacity: active ? 1 : 0.5,
-                                    }}
+                                    style={{ borderRadius: 8, border: `1px solid ${active ? cc.border : "transparent"}`, background: active ? cc.bg : "transparent", color: active ? cc.color : cc.color + "66", opacity: active ? 1 : 0.5 }}
                                   >
                                     {label}
                                   </button>
                                 );
                               })}
                               {showPicker && (
-                                <button
+                                <button className="notes-tab-17aa5e"
                                   onClick={(e) => { e.stopPropagation(); setCatPickerNoteId(null); }}
-                                  style={{ border: "none", background: "transparent", color: "#64748b", cursor: "pointer", fontSize: 10, padding: "0 2px" }}
                                 >&times;</button>
                               )}
                             </span>
@@ -670,8 +582,8 @@ export default function NotesTab({
                         // Has a category — show badge
                         const cc = CATEGORY_COLORS[effCat] || CATEGORY_COLORS.misc;
                         return (
-                          <span
-                            style={{ fontSize: 10, padding: "1px 6px", borderRadius: 8, background: cc.bg, color: cc.color, border: `1px solid ${cc.border}`, cursor: "pointer" }}
+                          <span className="notes-tab-3a5e07"
+                            style={{ borderRadius: 8, background: cc.bg, color: cc.color, border: `1px solid ${cc.border}` }}
                             onClick={(e) => handleCategoryBadgeClick(e, note)}
                             title={isAutoApplied ? "Click to override list category" : "Click to remove"}
                           >
@@ -679,51 +591,50 @@ export default function NotesTab({
                           </span>
                         );
                       })()}
-                      <span style={{ marginLeft: "auto", display: "flex", gap: 4 }}>
-                        <button
+                      <span className="notes-tab-a8c1a4">
+                        <button className="notes-tab-7127b7"
                           onClick={(e) => { e.stopPropagation(); onUpdateNote(note.id, { hearted: !note.hearted }); }}
-                          style={{ padding: "1px 4px", borderRadius: 4, border: "1px solid transparent", background: "transparent", cursor: "pointer", fontSize: 11, opacity: note.hearted ? 1 : 0.3 }}
+                          style={{ opacity: note.hearted ? 1 : 0.3 }}
                           title={note.hearted ? "Remove heart" : "Heart this note"}
                         >
                           {note.hearted ? "❤️" : "🩶"}
                         </button>
-                        <button
+                        <button className="notes-tab-9b24c6"
                           onClick={(e) => openListPicker(e, note.id)}
-                          style={{ padding: "1px 6px", borderRadius: 4, border: "1px solid transparent", background: listPickerNoteId === note.id ? "#1e293b" : "transparent", color: listPickerNoteId === note.id ? "#e2e8f0" : "#a78bfa", cursor: "pointer", fontSize: 11 }}
+                          style={{ background: listPickerNoteId === note.id ? "#1e293b" : "transparent", color: listPickerNoteId === note.id ? "#e2e8f0" : "#a78bfa" }}
                           title="Add to list"
                         >
                           List
                         </button>
-                        <button
+                        <button className="notes-tab-9b24c6"
                           onClick={(e) => startMatching(e, note.id)}
-                          style={{ padding: "1px 6px", borderRadius: 4, border: "1px solid transparent", background: isMatching ? "#312e81" : "transparent", color: isMatching ? "#a5b4fc" : "#60a5fa", cursor: "pointer", fontSize: 11 }}
+                          style={{ background: isMatching ? "#312e81" : "transparent", color: isMatching ? "#a5b4fc" : "#60a5fa" }}
                           title="Search touchstones manually"
                         >
                           Match
                         </button>
-                        <button
+                        <button className="notes-tab-c049d7"
                           onClick={embeddingStore && topics?.length > 0 ? (e) => { e.stopPropagation(); if (isSuggesting) { setSuggestingNoteId(null); } else { suggestMatches(e, note.id); } } : undefined}
-                          style={{ padding: "1px 6px", borderRadius: 4, border: "1px solid transparent", background: isSuggesting ? "#1e3a2f" : "transparent", color: "#6ee7b7", cursor: embeddingStore && topics?.length > 0 ? "pointer" : "default", fontSize: 11, opacity: embeddingStore && topics?.length > 0 ? 1 : 0.3 }}
+                          style={{ background: isSuggesting ? "#1e3a2f" : "transparent", cursor: embeddingStore && topics?.length > 0 ? "pointer" : "default", opacity: embeddingStore && topics?.length > 0 ? 1 : 0.3 }}
                           title="Find touchstone matches via embeddings"
                         >
                           Suggest
                         </button>
-                        <button
+                        <button className="notes-tab-33063f"
                           onClick={isEditing ? undefined : (e) => startEdit(e, note)}
-                          style={{ padding: "1px 6px", borderRadius: 4, border: "1px solid transparent", background: "transparent", color: "#38bdf8", cursor: isEditing ? "default" : "pointer", fontSize: 11, opacity: isEditing ? 0.3 : 1 }}
+                          style={{ cursor: isEditing ? "default" : "pointer", opacity: isEditing ? 0.3 : 1 }}
                         >
                           Edit
                         </button>
-                        <button
+                        <button className="notes-tab-ca7567"
                           onClick={matchedTs ? undefined : (e) => openPromote(e, note)}
-                          style={{ padding: "1px 6px", borderRadius: 4, border: "1px solid transparent", background: promotingNoteId === note.id ? "#422006" : "transparent", color: "#fbbf24", cursor: matchedTs ? "default" : "pointer", fontSize: 11, opacity: matchedTs ? 0.3 : 1 }}
+                          style={{ background: promotingNoteId === note.id ? "#422006" : "transparent", cursor: matchedTs ? "default" : "pointer", opacity: matchedTs ? 0.3 : 1 }}
                           title="Create bit + touchstone from this note"
                         >
                           Promote
                         </button>
-                        <button
+                        <button className="notes-tab-66bda8"
                           onClick={(e) => handleRemove(e, note.id)}
-                          style={{ padding: "1px 6px", borderRadius: 4, border: "1px solid transparent", background: "transparent", color: "#f87171", cursor: "pointer", fontSize: 11 }}
                         >
                           Remove
                         </button>
@@ -733,20 +644,19 @@ export default function NotesTab({
 
                   {/* Promote to touchstone */}
                   {promotingNoteId === note.id && !rearranging && (
-                    <div onClick={e => e.stopPropagation()} style={{ marginTop: 6, padding: 8, borderRadius: 6, background: "#1a1206", border: "1px solid #854d0e" }}>
-                      <div style={{ fontSize: 11, color: "#fbbf24", marginBottom: 4 }}>Name this touchstone:</div>
-                      <form onSubmit={(e) => { e.preventDefault(); confirmPromote(e); }} style={{ display: "flex", gap: 6 }}>
-                        <input
+                    <div className="notes-tab-74dff0" onClick={e => e.stopPropagation()}>
+                      <div className="notes-tab-228126">Name this touchstone:</div>
+                      <form className="notes-tab-a60257" onSubmit={(e) => { e.preventDefault(); confirmPromote(e); }}>
+                        <input className="notes-tab-e5ebf8"
                           ref={promoteInputRef}
                           value={promoteName}
                           onChange={e => setPromoteName(e.target.value)}
                           onKeyDown={e => { if (e.key === "Escape") setPromotingNoteId(null); }}
-                          style={{ flex: 1, padding: "4px 8px", borderRadius: 4, border: "1px solid #854d0e", background: "#0f172a", color: "#e2e8f0", fontSize: 12 }}
                         />
-                        <button type="submit" style={{ padding: "4px 10px", borderRadius: 4, border: "1px solid #854d0e", background: "#422006", color: "#fbbf24", cursor: "pointer", fontSize: 11 }}>
+                        <button className="notes-tab-4b8d6e" type="submit">
                           Create
                         </button>
-                        <button type="button" onClick={() => setPromotingNoteId(null)} style={{ padding: "4px 8px", borderRadius: 4, border: "1px solid #555", background: "transparent", color: "#94a3b8", cursor: "pointer", fontSize: 11 }}>
+                        <button className="notes-tab-f823a0" type="button" onClick={() => setPromotingNoteId(null)}>
                           Cancel
                         </button>
                       </form>
@@ -755,22 +665,21 @@ export default function NotesTab({
 
                   {/* List picker */}
                   {listPickerNoteId === note.id && !rearranging && (
-                    <div onClick={e => e.stopPropagation()} style={{ marginTop: 6, padding: 8, borderRadius: 6, background: "#1e293b", border: "1px solid #334155" }}>
+                    <div className="notes-tab-65faa8" onClick={e => e.stopPropagation()}>
                       {/* Current tags */}
                       {(note.tags || []).length > 0 && (
-                        <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginBottom: 6 }}>
+                        <div className="notes-tab-c22735">
                           {(note.tags || []).map((t, i) => (
-                            <span key={`${t}-${i}`} style={{ fontSize: 11, padding: "2px 8px", borderRadius: 8, background: "#334155", color: "#e2e8f0", display: "flex", alignItems: "center", gap: 4 }}>
+                            <span className="notes-tab-4d87e7" key={`${t}-${i}`}>
                               {t}
-                              <button
+                              <button className="notes-tab-166f55"
                                 onClick={(e) => removeFromList(e, note.id, t)}
-                                style={{ border: "none", background: "transparent", color: "#f87171", cursor: "pointer", fontSize: 11, padding: 0, lineHeight: 1 }}
                               >&times;</button>
                             </span>
                           ))}
                         </div>
                       )}
-                      <input
+                      <input className="notes-tab-810718"
                         ref={listInputRef}
                         type="text"
                         placeholder="Type to search or create list..."
@@ -783,14 +692,13 @@ export default function NotesTab({
                             setListPickerNoteId(null);
                           }
                         }}
-                        style={{ width: "100%", padding: "4px 8px", borderRadius: 4, border: "1px solid #555", background: "#0f172a", color: "#e2e8f0", fontSize: 12, marginBottom: listSuggestions.length ? 4 : 0 }}
+                        style={{ marginBottom: listSuggestions.length ? 4 : 0 }}
                       />
                       {listSuggestions.length > 0 && (
-                        <div style={{ maxHeight: 150, overflowY: "auto" }}>
+                        <div className="notes-tab-e86ee1">
                           {listPickerValue.trim() && !allTagNames.includes(listPickerValue.trim()) && (
-                            <div
+                            <div className="notes-tab-bbb541"
                               onClick={(e) => assignList(e, note.id, listPickerValue.trim())}
-                              style={{ padding: "4px 8px", borderRadius: 4, cursor: "pointer", fontSize: 12, color: "#6ee7b7", display: "flex", alignItems: "center", gap: 4 }}
                               onMouseEnter={e => e.currentTarget.style.background = "#334155"}
                               onMouseLeave={e => e.currentTarget.style.background = "transparent"}
                             >
@@ -800,20 +708,15 @@ export default function NotesTab({
                           {listSuggestions.map(tag => {
                             const already = (note.tags || []).includes(tag);
                             return (
-                              <div
+                              <div className="notes-tab-04939d"
                                 key={tag}
                                 onClick={already ? undefined : (e) => assignList(e, note.id, tag)}
-                                style={{
-                                  padding: "4px 8px", borderRadius: 4, fontSize: 12,
-                                  cursor: already ? "default" : "pointer",
-                                  color: already ? "#475569" : "#e2e8f0",
-                                  display: "flex", justifyContent: "space-between", alignItems: "center",
-                                }}
+                                style={{ cursor: already ? "default" : "pointer", color: already ? "#475569" : "#e2e8f0" }}
                                 onMouseEnter={e => { if (!already) e.currentTarget.style.background = "#334155"; }}
                                 onMouseLeave={e => e.currentTarget.style.background = "transparent"}
                               >
                                 <span>{tag}</span>
-                                {already && <span style={{ fontSize: 10, color: "#475569" }}>current</span>}
+                                {already && <span className="notes-tab-ba4338">current</span>}
                               </div>
                             );
                           })}
@@ -824,7 +727,7 @@ export default function NotesTab({
                 </div>
               </div>
               {showGapAfter && (
-                <div style={{ height: 3, background: "#6366f1", borderRadius: 2, marginTop: 2 }} />
+                <div className="notes-tab-78fbf8" />
               )}
             </div>
             );
@@ -834,63 +737,62 @@ export default function NotesTab({
 
       {/* Pagination */}
       {!rearranging && pageCount > 1 && (
-        <div style={{ display: "flex", gap: 8, justifyContent: "center", marginTop: 12 }}>
-          <button disabled={page === 0} onClick={() => setPage(p => p - 1)} style={{ padding: "4px 12px", borderRadius: 6, border: "1px solid #555", background: "transparent", color: "#ccc", cursor: page === 0 ? "default" : "pointer" }}>Prev</button>
-          <span style={{ color: "#94a3b8", fontSize: 13, lineHeight: "28px" }}>{page + 1} / {pageCount}</span>
-          <button disabled={page >= pageCount - 1} onClick={() => setPage(p => p + 1)} style={{ padding: "4px 12px", borderRadius: 6, border: "1px solid #555", background: "transparent", color: "#ccc", cursor: page >= pageCount - 1 ? "default" : "pointer" }}>Next</button>
+        <div className="notes-tab-a7f0fb">
+          <button className="notes-tab-63f7cc" disabled={page === 0} onClick={() => setPage(p => p - 1)} style={{ cursor: page === 0 ? "default" : "pointer" }}>Prev</button>
+          <span className="notes-tab-6fd35c">{page + 1} / {pageCount}</span>
+          <button className="notes-tab-63f7cc" disabled={page >= pageCount - 1} onClick={() => setPage(p => p + 1)} style={{ cursor: page >= pageCount - 1 ? "default" : "pointer" }}>Next</button>
         </div>
       )}
 
       {notes.length === 0 && !showImportBox && (
-        <div style={{ textAlign: "center", color: "#64748b", marginTop: 40, fontSize: 14 }}>
+        <div className="notes-tab-6ef69a">
           No notes imported yet. Open the import section below to get started.
         </div>
       )}
 
       {/* Import / Clear - collapsed box at bottom */}
-      <div style={{ marginTop: 24, borderTop: "1px solid #334155", paddingTop: 12 }}>
-        <button
+      <div className="notes-tab-dd714f">
+        <button className="notes-tab-9e0142"
           onClick={() => setShowImportBox(v => !v)}
-          style={{ padding: "4px 12px", borderRadius: 6, border: "1px solid #555", background: "transparent", color: "#94a3b8", cursor: "pointer", fontSize: 12, display: "flex", alignItems: "center", gap: 6 }}
         >
-          <span style={{ fontSize: 10 }}>{showImportBox ? "\u25BC" : "\u25B6"}</span>
+          <span className="notes-tab-cdc34a">{showImportBox ? "\u25BC" : "\u25B6"}</span>
           Import &amp; Manage
         </button>
         {showImportBox && (
-          <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8, flexWrap: "wrap" }}>
-            <button
+          <div className="notes-tab-fc4650">
+            <button className="notes-tab-9398fa"
               onClick={() => doImport("clickup", onImportClickUp)}
               disabled={!!importing}
-              style={{ padding: "6px 14px", borderRadius: 6, border: "1px solid #555", background: "#1e293b", color: "#e2e8f0", cursor: importing ? "wait" : "pointer" }}
+              style={{ cursor: importing ? "wait" : "pointer" }}
             >
               Import ClickUp
             </button>
-            <button
+            <button className="notes-tab-9398fa"
               onClick={() => doImport("keep", onImportKeep)}
               disabled={!!importing}
-              style={{ padding: "6px 14px", borderRadius: 6, border: "1px solid #555", background: "#1e293b", color: "#e2e8f0", cursor: importing ? "wait" : "pointer" }}
+              style={{ cursor: importing ? "wait" : "pointer" }}
             >
               Import Keep
             </button>
-            <button
+            <button className="notes-tab-9398fa"
               onClick={() => doImport("journal", onSyncJournals)}
               disabled={!!importing}
-              style={{ padding: "6px 14px", borderRadius: 6, border: "1px solid #555", background: "#1e293b", color: "#e2e8f0", cursor: importing ? "wait" : "pointer" }}
+              style={{ cursor: importing ? "wait" : "pointer" }}
             >
               Sync Journals
             </button>
             {!confirmClear ? (
-              <button
+              <button className="notes-tab-73b3d8"
                 onClick={() => setConfirmClear(true)}
                 disabled={!!importing || counts.clickup + counts.keep === 0}
-                style={{ padding: "6px 14px", borderRadius: 6, border: "1px solid #555", background: "#1e293b", color: "#f87171", cursor: importing || counts.clickup + counts.keep === 0 ? "default" : "pointer", marginLeft: "auto" }}
+                style={{ cursor: importing || counts.clickup + counts.keep === 0 ? "default" : "pointer" }}
               >
                 Clear Imports
               </button>
             ) : (
-              <span style={{ marginLeft: "auto", display: "flex", gap: 6, alignItems: "center" }}>
-                <span style={{ fontSize: 12, color: "#f87171" }}>Clear {counts.clickup + counts.keep} notes?</span>
-                <button
+              <span className="notes-tab-4f329d">
+                <span className="notes-tab-638f45">Clear {counts.clickup + counts.keep} notes?</span>
+                <button className="notes-tab-5063eb"
                   onClick={async () => {
                     setConfirmClear(false);
                     setImporting("clear");
@@ -904,19 +806,17 @@ export default function NotesTab({
                     }
                     setImporting(null);
                   }}
-                  style={{ padding: "4px 12px", borderRadius: 6, border: "1px solid #f87171", background: "#7f1d1d", color: "#fca5a5", cursor: "pointer", fontSize: 12 }}
                 >
                   Yes, clear
                 </button>
-                <button
+                <button className="notes-tab-01dcf6"
                   onClick={() => setConfirmClear(false)}
-                  style={{ padding: "4px 12px", borderRadius: 6, border: "1px solid #555", background: "transparent", color: "#ccc", cursor: "pointer", fontSize: 12 }}
                 >
                   Cancel
                 </button>
               </span>
             )}
-            {status && <span style={{ fontSize: 12, color: "#94a3b8", flexBasis: "100%" }}>{status}</span>}
+            {status && <span className="notes-tab-6f8897">{status}</span>}
           </div>
         )}
       </div>

@@ -1,5 +1,6 @@
 import { parseFilenameClient, ratingColor, RATING_FONT } from "../../shared/filenameUtils";
 import { usePlayTab } from "./usePlayTab";
+import "./PlayTab.css";
 
 
 const FILTERS = [
@@ -171,45 +172,34 @@ export function PlayTab({
         {/* Transcribe status */}
         {transcribeStatus !== null && (
           <div className="play-banner">
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <div className="play-tab-fb9057">
               {transcribeRunning && (
-                <span style={{ fontSize: 14, display: "inline-block" }}>🎤</span>
+                <span className="play-tab-d5b771">🎤</span>
               )}
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{
-                  fontSize: 12.5, fontWeight: 600,
-                  color: transcribeStatus.status?.startsWith("Error") ? "var(--danger)" : transcribeRunning ? "var(--success)" : "var(--text-secondary)",
-                  whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
-                }}>
+              <div className="play-tab-15fa32">
+                <div className="play-tab-3924ba" style={{ color: transcribeStatus.status?.startsWith("Error") ? "var(--danger)" : transcribeRunning ? "var(--success)" : "var(--text-secondary)" }}>
                   {transcribeStatus.status}
                 </div>
                 {transcribeStatus.lines?.length > 0 && (
-                  <div className="mono" style={{
-                    fontSize: 11.5, color: "var(--text-muted)", marginTop: 2,
-                    whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
-                  }}>
+                  <div className="mono play-tab-ce9c64">
                     {transcribeStatus.lines[0]}
                   </div>
                 )}
               </div>
               {transcribeStatus.filesTotal > 0 && transcribeRunning && (
-                <span className="mono" style={{ fontSize: 11.5, color: "var(--text-muted)", whiteSpace: "nowrap" }}>
+                <span className="mono play-tab-942a09">
                   {transcribeStatus.filesDone}/{transcribeStatus.filesTotal}
                 </span>
               )}
               {!transcribeRunning && (
                 <button
                   onClick={() => setTranscribeStatus(null)}
-                  className="btn-sm"
-                  style={{ padding: "2px 7px" }}
+                  className="btn-sm play-tab-7fea3f"
                 >✕</button>
               )}
             </div>
             {transcribeRunning && transcribeStatus.progress && (
-              <div className="mono" style={{
-                marginTop: 6, fontSize: 11.5, color: "var(--text-muted)",
-                whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
-              }}>
+              <div className="mono play-tab-2005c0">
                 {transcribeStatus.progress}
               </div>
             )}
@@ -219,7 +209,7 @@ export function PlayTab({
         {/* Sync bar */}
         {syncSummary && (
           <div className="play-banner sync">
-            <span style={{ fontSize: 12.5, fontWeight: 600, color: "var(--info)" }}>{syncSummary}</span>
+            <span className="play-tab-aa4ea8">{syncSummary}</span>
             <button
               onClick={handleApplySync}
               disabled={applying}
@@ -296,23 +286,23 @@ export function PlayTab({
       {/* Right panel — detail */}
       <div className="play-detail-pane">
         {!selectedDetail ? (
-          <div className="empty-state" style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <div className="empty-state play-tab-a34f90">
             Select a recording to listen, rate, trim, or inspect its transcript
           </div>
         ) : (
           <div className="play-detail-inner">
             {/* Header: title + duration */}
-            <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
+            <div className="play-tab-bbb5d4">
               <div className="play-detail-title">
                 {parseFilenameClient(selectedDetail.audio_filename)?.title || selectedDetail.audio_filename}
               </div>
-              <span className="mono" style={{ fontSize: 12.5, color: "var(--text-muted)", flexShrink: 0 }}>
+              <span className="mono play-tab-384996">
                 {selectedDetail.duration_formatted}
               </span>
             </div>
 
             {/* Rating slider */}
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <div className="play-tab-fb9057">
               <span style={{
                 ...RATING_FONT, fontSize: 15, fontWeight: 700, letterSpacing: 2,
                 color: ratingColor(editRating).fg, background: ratingColor(editRating).bg,
@@ -320,13 +310,12 @@ export function PlayTab({
               }}>
                 {editRating}
               </span>
-              <input
+              <input className="play-tab-a22957"
                 type="range"
                 min={0}
                 max={RATING_SCALE.length - 1}
                 value={RATING_SCALE.indexOf(editRating) >= 0 ? RATING_SCALE.indexOf(editRating) : 5}
                 onChange={(e) => setEditRating(RATING_SCALE[parseInt(e.target.value)])}
-                style={{ flex: 1, accentColor: "var(--accent)" }}
               />
             </div>
 
@@ -336,42 +325,37 @@ export function PlayTab({
               value={editTitle}
               onChange={(e) => setEditTitle(e.target.value)}
               placeholder="Recording title"
-              className="dark-input"
-              style={{ width: "100%" }}
+              className="dark-input play-tab-69d66e"
             />
 
             {/* Trim + Save/Delete */}
-            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <div className="play-tab-eba923">
               <input
                 type="text"
                 value={editTrimStart}
                 onChange={(e) => setEditTrimStart(e.target.value)}
                 placeholder="00:00"
-                className="dark-input mono"
-                style={{ width: 76, textAlign: "center" }}
+                className="dark-input mono play-tab-41c8f2"
               />
-              <span style={{ color: "var(--text-muted)", fontSize: 12 }}>to</span>
+              <span className="play-tab-bfc60b">to</span>
               <input
                 type="text"
                 value={editTrimEnd}
                 onChange={(e) => setEditTrimEnd(e.target.value)}
                 placeholder={selectedDetail.duration_formatted || ""}
-                className="dark-input mono"
-                style={{ width: 76, textAlign: "center" }}
+                className="dark-input mono play-tab-41c8f2"
               />
-              <div style={{ flex: 1 }} />
+              <div className="play-tab-ee3d55" />
               <button
                 onClick={handleSave}
                 disabled={saving}
-                className="btn btn-primary"
-                style={{ padding: "7px 18px", fontSize: 12.5 }}
+                className="btn btn-primary play-tab-df3b9f"
               >
                 {saving ? "Saving..." : "Save"}
               </button>
               <button
                 onClick={handleDelete}
-                className="btn-sm btn-red"
-                style={{ padding: "7px 12px" }}
+                className="btn-sm btn-red play-tab-cb8db6"
               >
                 Delete
               </button>
@@ -393,14 +377,13 @@ export function PlayTab({
                 );
               } else if (selectedDetail.has_transcript !== false) {
                 return (
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexShrink: 0 }}>
-                    <span style={{ fontSize: 12.5, color: "var(--text-muted)" }}>Not parsed yet</span>
+                  <div className="play-tab-783e97">
+                    <span className="play-tab-5a46e4">Not parsed yet</span>
                     {tr && (
                       <button
                         onClick={() => parseAll([tr])}
                         disabled={processing}
-                        className="play-pill parse"
-                        style={{ padding: "4px 12px", fontSize: 12 }}
+                        className="play-pill parse play-tab-e0e335"
                       >
                         Parse with {selectedModel}
                       </button>
@@ -413,45 +396,27 @@ export function PlayTab({
 
             {/* Laugh Detection / LPM Heatmap & Timed Breakdown */}
             {selectedDetail.has_audio && (
-              <div style={{
-                background: "var(--bg-input)",
-                border: "1px solid var(--border-subtle)",
-                borderRadius: "var(--radius-md)",
-                padding: "10px 12px",
-                display: "flex",
-                flexDirection: "column",
-                gap: 8,
-                flexShrink: 0,
-              }}>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+              <div className="play-tab-d681d6">
+                <div className="play-tab-9225d1">
+                  <div className="play-tab-c779fa">
+                    <span className="play-tab-8c5ad5">
                       Laughs &amp; Timing
                     </span>
                     {timelineData && (
                       <span
-                        className="pill"
-                        style={{
-                          fontSize: 10,
-                          background: timelineData.exactTiming ? "var(--success-soft)" : "var(--bg-elevated)",
-                          color: timelineData.exactTiming ? "var(--success)" : "var(--text-muted)",
-                        }}
+                        className="pill play-tab-cdc34a"
+                        style={{ background: timelineData.exactTiming ? "var(--success-soft)" : "var(--bg-elevated)", color: timelineData.exactTiming ? "var(--success)" : "var(--text-muted)" }}
                         title={timelineData.exactTiming ? "Exact Whisper line-level timestamps" : "Estimated from character offsets — click Timed Transcribe for exact line timing"}
                       >
                         {timelineData.exactTiming ? "Exact Timing" : "Est. Timing"}
                       </span>
                     )}
                   </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <div className="play-tab-c779fa">
                     <button
                       onClick={() => setAutoScroll((v) => !v)}
-                      className="btn-sm"
-                      style={{
-                        padding: "2px 7px",
-                        fontSize: 10,
-                        color: autoScroll ? "var(--teal)" : "var(--text-muted)",
-                        borderColor: autoScroll ? "var(--teal)" : "var(--border-subtle)",
-                      }}
+                      className="btn-sm play-tab-ca04d2"
+                      style={{ color: autoScroll ? "var(--teal)" : "var(--text-muted)", borderColor: autoScroll ? "var(--teal)" : "var(--border-subtle)" }}
                       title="Automatically scroll transcript and highlight the active bit while audio plays"
                     >
                       {autoScroll ? "Auto-scroll ON" : "Auto-scroll OFF"}
@@ -459,25 +424,23 @@ export function PlayTab({
                     <button
                       onClick={() => startTranscribe(selectedDetail.audio_filename)}
                       disabled={transcribeRunning}
-                      className="btn-sm"
-                      style={{ padding: "2px 8px", fontSize: 10, color: "var(--info)", borderColor: "var(--info)" }}
+                      className="btn-sm play-tab-00d8fe"
                       title="Transcribe with faster-whisper for exact per-line timestamps + YAMNet laughs (clears existing bits/touchstones for this set)"
                     >
                       {transcribeRunning ? "Transcribing..." : timelineData?.exactTiming ? "Re-transcribe" : "Timed Transcribe"}
                     </button>
                     {laughData ? (
                       <>
-                        <span className="pill" style={{ background: "var(--success-soft)", color: "var(--success)", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
+                        <span className="pill play-tab-d335ac">
                           {laughData.lpm} LPM
                         </span>
-                        <span style={{ fontSize: 11, color: "var(--text-muted)", fontVariantNumeric: "tabular-nums" }}>
+                        <span className="play-tab-97cc1c">
                           {laughData.laughCount} hits · {laughData.laughDensityPct}%
                         </span>
                         <button
                           onClick={() => handleAnalyzeLaughs(true)}
                           disabled={analyzingLaughs}
-                          className="btn-sm"
-                          style={{ padding: "2px 7px", fontSize: 10 }}
+                          className="btn-sm play-tab-ca04d2"
                           title="Re-run YAMNet laugh analysis"
                         >
                           {analyzingLaughs ? "..." : "↻"}
@@ -487,8 +450,7 @@ export function PlayTab({
                       <button
                         onClick={() => handleAnalyzeLaughs(false)}
                         disabled={analyzingLaughs}
-                        className="btn-sm"
-                        style={{ padding: "3px 10px", fontSize: 11, color: "var(--teal)", borderColor: "var(--teal)" }}
+                        className="btn-sm play-tab-caceaa"
                       >
                         {analyzingLaughs ? "Analyzing audio..." : "Analyze Laughs"}
                       </button>
@@ -496,8 +458,7 @@ export function PlayTab({
                   </div>
                 </div>
                 {laughData?.timelineBins && (
-                  <div
-                    style={{ display: "flex", alignItems: "flex-end", gap: 2, height: 28 }}
+                  <div className="play-tab-06124e"
                     title="Click any bar to jump audio to that moment"
                   >
                     {laughData.timelineBins.map((val, idx) => {
@@ -505,19 +466,11 @@ export function PlayTab({
                       const hot = val >= 0.55;
                       const binSec = ((idx + 0.5) / laughData.timelineBins.length) * (selectedDetail.duration_seconds || laughData.durationSec || 0);
                       return (
-                        <div
+                        <div className="play-tab-b6ab79"
                           key={idx}
                           onClick={() => seekAudioTo(binSec)}
                           title={`${fmtTime(binSec)} · laugh intensity ${Math.round(val * 100)}%`}
-                          style={{
-                            flex: 1,
-                            height: `${pct}%`,
-                            borderRadius: 2,
-                            background: hot ? "var(--success)" : val >= 0.30 ? "var(--warning)" : "var(--border-strong)",
-                            opacity: hot ? 0.95 : 0.65,
-                            cursor: "pointer",
-                            transition: "height 0.2s",
-                          }}
+                          style={{ height: `${pct}%`, background: hot ? "var(--success)" : val >= 0.30 ? "var(--warning)" : "var(--border-strong)", opacity: hot ? 0.95 : 0.65 }}
                         />
                       );
                     })}
@@ -525,68 +478,57 @@ export function PlayTab({
                 )}
                 {/* Per-bit stage timing & laugh breakdown — chronological & expandable */}
                 {timelineData?.bits?.length > 0 && (
-                  <div ref={bitsBoxRef} style={{ display: "flex", flexDirection: "column", gap: 4, maxHeight: 220, overflowY: "auto", paddingTop: 4, borderTop: "1px solid var(--border-subtle)" }}>
+                  <div className="play-tab-e176e0" ref={bitsBoxRef}>
                     {timelineData.bits.map((b, idx) => {
                       const fullBit = topics.find((t) => t.id === b.id);
                       const isExpanded = expandedBitId === b.id;
                       const isPlayingHere = playingBitId === b.id;
                       const isActive = isPlayingHere || activeBitId === b.id;
                       return (
-                        <div
+                        <div className="play-tab-9e7cc8"
                           key={b.id}
                           data-top-bit={b.id}
-                          style={{
-                            borderRadius: 6,
-                            background: isPlayingHere ? "var(--teal-soft)" : isActive ? "var(--bg-elevated)" : "var(--bg-surface)",
-                            border: `1px solid ${isPlayingHere ? "var(--teal)" : isActive ? "var(--accent)" : "var(--border-subtle)"}`,
-                            overflow: "hidden",
-                          }}
+                          style={{ borderRadius: 6, background: isPlayingHere ? "var(--teal-soft)" : isActive ? "var(--bg-elevated)" : "var(--bg-surface)", border: `1px solid ${isPlayingHere ? "var(--teal)" : isActive ? "var(--accent)" : "var(--border-subtle)"}` }}
                         >
-                          <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "4px 8px", fontSize: 11.5 }}>
-                            <button
+                          <div className="play-tab-7da575">
+                            <button className="play-tab-6a3a65"
                               onClick={() => setExpandedBitId(isExpanded ? null : b.id)}
-                              style={{
-                                background: "none", border: "none", color: "var(--text-muted)",
-                                cursor: "pointer", padding: "0 2px", fontSize: 11, flexShrink: 0,
-                              }}
                               title={isExpanded ? "Collapse bit" : "Expand bit text"}
                             >
                               {isExpanded ? "▾" : "▸"}
                             </button>
-                            <div
+                            <div className="play-tab-8165b3"
                               onClick={() => jumpToBit(b)}
-                              style={{ display: "flex", alignItems: "center", gap: 7, flex: 1, minWidth: 0, cursor: "pointer" }}
                               title={`Scroll transcript & jump audio to ${fmtTime(b.startSec)}`}
                             >
-                              <span className="mono" style={{ fontSize: 10, color: isPlayingHere ? "var(--teal)" : "var(--text-muted)", width: 16, textAlign: "right", flexShrink: 0, fontWeight: isPlayingHere ? 700 : 400 }}>
+                              <span className="mono play-tab-67211c" style={{ fontSize: 10, color: isPlayingHere ? "var(--teal)" : "var(--text-muted)", fontWeight: isPlayingHere ? 700 : 400 }}>
                                 {isPlayingHere ? "▶" : `${idx + 1}.`}
                               </span>
-                              <span className="mono" style={{ fontSize: 10.5, color: "var(--teal)", flexShrink: 0 }}>{fmtTime(b.startSec)}</span>
-                              <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: 600, color: "var(--text-primary)" }}>{b.title}</span>
-                              <span className="mono" style={{ fontSize: 10, color: "var(--text-muted)", flexShrink: 0 }}>{Math.round(b.durationSec)}s</span>
+                              <span className="mono play-tab-42356b">{fmtTime(b.startSec)}</span>
+                              <span className="play-tab-a9c5dd">{b.title}</span>
+                              <span className="mono play-tab-3901b9">{Math.round(b.durationSec)}s</span>
                               {b.laughCount > 0 && (
-                                <span className="mono" style={{ fontSize: 10, color: "var(--success)", fontWeight: 700, flexShrink: 0 }}>
+                                <span className="mono play-tab-ee0575">
                                   {b.laughCount} · {b.lpm} LPM
                                 </span>
                               )}
                             </div>
                           </div>
                           {isExpanded && fullBit && (
-                            <div style={{ padding: "8px 10px 10px 28px", borderTop: "1px solid var(--border-subtle)", background: "var(--bg-input)", fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.55 }}>
+                            <div className="play-tab-6c6519">
                               {fullBit.summary && (
-                                <div style={{ fontSize: 11, color: "var(--text-muted)", marginBottom: 6, fontStyle: "italic" }}>{fullBit.summary}</div>
+                                <div className="play-tab-c56e65">{fullBit.summary}</div>
                               )}
-                              <div style={{ whiteSpace: "pre-wrap", maxHeight: 140, overflowY: "auto" }}>{fullBit.fullText}</div>
-                              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 8 }}>
-                                <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                              <div className="play-tab-22ccb5">{fullBit.fullText}</div>
+                              <div className="play-tab-b82e53">
+                                <div className="play-tab-f7aba4">
                                   {(fullBit.tags || []).slice(0, 6).map((tag) => (
-                                    <span key={tag} className="pill" style={{ fontSize: 10, background: "var(--bg-elevated)", color: "var(--text-muted)" }}>#{tag}</span>
+                                    <span key={tag} className="pill play-tab-4f5821">#{tag}</span>
                                   ))}
                                 </div>
                                 <button
                                   onClick={() => jumpToBit(b)}
-                                  className="btn-sm"
-                                  style={{ padding: "2px 8px", fontSize: 10, color: "var(--teal)", borderColor: "var(--teal)", flexShrink: 0 }}
+                                  className="btn-sm play-tab-fc626f"
                                 >
                                   Scroll &amp; Play {fmtTime(b.startSec)}
                                 </button>
@@ -603,7 +545,7 @@ export function PlayTab({
 
             {/* Transcript text — interactive timed lines with laugh volume meters */}
             {timelineData?.lines?.length > 0 ? (
-              <div ref={transcriptBoxRef} className="play-transcript-box" style={{ display: "flex", flexDirection: "column", gap: 3, whiteSpace: "normal" }}>
+              <div ref={transcriptBoxRef} className="play-transcript-box play-tab-00965a">
                 {(() => {
                   const bitById = new Map((timelineData.bits || []).map((b) => [b.id, b]));
                   let prevBitId = null;
@@ -617,75 +559,38 @@ export function PlayTab({
                     return (
                       <div key={line.idx} data-line-idx={line.idx} data-line-sec={line.startSec}>
                         {showBitHeader && bitMeta && (
-                          <div
+                          <div className="play-tab-9f9f3d"
                             data-bit-anchor={bitMeta.id}
                             onClick={() => jumpToBit(bitMeta)}
-                            style={{
-                              display: "flex",
-                              alignItems: "center",
-                              justifyContent: "space-between",
-                              gap: 8,
-                              marginTop: 8,
-                              marginBottom: 4,
-                              padding: "5px 8px",
-                              borderRadius: 6,
-                              background: isBitActive ? "var(--accent-soft)" : "var(--bg-elevated)",
-                              borderLeft: `3px solid ${isBitActive ? "var(--teal)" : "var(--accent)"}`,
-                              cursor: "pointer",
-                              fontSize: 11,
-                            }}
+                            style={{ borderRadius: 6, background: isBitActive ? "var(--accent-soft)" : "var(--bg-elevated)", borderLeft: `3px solid ${isBitActive ? "var(--teal)" : "var(--accent)"}` }}
                           >
-                            <span style={{ fontWeight: 700, color: "var(--text-primary)" }}>{bitMeta.title}</span>
-                            <span className="mono" style={{ color: "var(--text-muted)", fontSize: 10 }}>
+                            <span className="play-tab-6a399a">{bitMeta.title}</span>
+                            <span className="mono play-tab-647426">
                               {fmtTime(bitMeta.startSec)}–{fmtTime(bitMeta.endSec)} ({Math.round(bitMeta.durationSec)}s)
                               {bitMeta.laughCount > 0 && (
-                                <span style={{ color: "var(--success)", marginLeft: 8, fontWeight: 700 }}>
+                                <span className="play-tab-78f05b">
                                   {bitMeta.laughCount} laughs · {bitMeta.lpm} LPM
                                 </span>
                               )}
                             </span>
                           </div>
                         )}
-                        <div
+                        <div className="play-tab-1e7c2d"
                           onClick={() => seekAudioTo(line.startSec)}
-                          style={{
-                            display: "flex",
-                            alignItems: "baseline",
-                            gap: 8,
-                            padding: "3px 6px",
-                            borderRadius: 4,
-                            cursor: "pointer",
-                            borderLeft: isLinePlaying ? "3px solid var(--teal)" : "3px solid transparent",
-                            background: isLinePlaying ? "var(--teal-soft)" : line.laughHit ? "var(--success-soft)" : isBitActive ? "var(--bg-elevated)" : "transparent",
-                          }}
+                          style={{ borderRadius: 4, borderLeft: isLinePlaying ? "3px solid var(--teal)" : "3px solid transparent", background: isLinePlaying ? "var(--teal-soft)" : line.laughHit ? "var(--success-soft)" : isBitActive ? "var(--bg-elevated)" : "transparent" }}
                           title={`Jump to ${fmtTime(line.startSec)}${line.laughHit ? ` · laugh intensity ${Math.round(line.laughIntensity * 100)}%` : ""}`}
                         >
-                          <span className="mono" style={{ fontSize: 10, color: "var(--teal)", flexShrink: 0, width: 34 }}>
+                          <span className="mono play-tab-2e5594">
                             {fmtTime(line.startSec)}
                           </span>
-                          <span style={{ flex: 1, color: "var(--text-primary)", fontSize: 12.5, lineHeight: 1.5 }}>
+                          <span className="play-tab-c67641">
                             {line.text}
                           </span>
                           {line.laughHit && (
-                            <span
-                              style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: 4,
-                                flexShrink: 0,
-                                fontSize: 10,
-                                color: "var(--success)",
-                                fontWeight: 700,
-                              }}
+                            <span className="play-tab-4455ef"
                             >
-                              <span
-                                style={{
-                                  display: "inline-block",
-                                  width: Math.max(12, Math.round(laughPct * 0.42)),
-                                  height: 6,
-                                  borderRadius: 3,
-                                  background: "var(--success)",
-                                }}
+                              <span className="play-tab-e9f442"
+                                style={{ width: Math.max(12, Math.round(laughPct * 0.42)) }}
                               />
                               <span className="mono">{Math.round(line.laughIntensity * 100)}%</span>
                             </span>

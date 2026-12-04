@@ -1,4 +1,5 @@
 import { useTriageModal } from "./useTriageModal";
+import "./TriageModal.css";
 
 
 /**
@@ -43,41 +44,19 @@ export function TriageModal({
   const memberBits = current ? (current.bitIds || []).map((id) => bitMap.get(id)).filter(Boolean) : [];
 
   return (
-    <div
+    <div className="triage-modal-56516a"
       onClick={handleClose}
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "rgba(0,0,0,0.68)",
-        backdropFilter: "blur(6px)",
-        zIndex: 9998,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: 20,
-      }}
     >
-      <div
+      <div className="triage-modal-4a91a6"
         onClick={(e) => e.stopPropagation()}
-        style={{
-          width: "min(960px, 96vw)",
-          maxHeight: "88vh",
-          background: "var(--bg-surface)",
-          border: "1px solid var(--border-strong)",
-          borderRadius: "var(--radius-lg)",
-          display: "flex",
-          flexDirection: "column",
-          overflow: "hidden",
-          boxShadow: "0 24px 64px rgba(0,0,0,0.5)",
-        }}
       >
         {/* Header */}
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "14px 20px", borderBottom: "1px solid var(--border-subtle)" }}>
+        <div className="triage-modal-f565db">
           <div>
-            <div style={{ fontSize: 15, fontWeight: 700, color: "var(--text-primary)" }}>
+            <div className="triage-modal-294022">
               Touchstone Triage Queue
             </div>
-            <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2 }}>
+            <div className="triage-modal-db5bb2">
               {queue.length} pending · {decisionsCount} reviewed this session · Rename, remove bad bits, or star core anchors before confirming
             </div>
           </div>
@@ -87,23 +66,23 @@ export function TriageModal({
         </div>
 
         {/* Body */}
-        <div style={{ flex: 1, overflowY: "auto", padding: "18px 20px" }}>
+        <div className="triage-modal-d24187">
           {!current ? (
-            <div style={{ textAlign: "center", padding: "48px 20px", color: "var(--text-muted)" }}>
-              <div style={{ fontSize: 28, marginBottom: 8 }}>✓</div>
-              <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>
+            <div className="triage-modal-f95d60">
+              <div className="triage-modal-2b405e">✓</div>
+              <div className="triage-modal-89b4fe">
                 Queue clear!
               </div>
-              <div style={{ fontSize: 12, marginTop: 4 }}>
+              <div className="triage-modal-281aa6">
                 All possible touchstones have been triaged.
               </div>
             </div>
           ) : (
             <>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 14, flexWrap: "wrap" }}>
-                <div style={{ flex: 1, minWidth: 260 }}>
+              <div className="triage-modal-c47a14">
+                <div className="triage-modal-4a7c91">
                   {editingName ? (
-                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <div className="triage-modal-c779fa">
                       <input
                         type="text"
                         value={editName}
@@ -113,20 +92,18 @@ export function TriageModal({
                           if (e.key === "Escape") { setEditName(current.name); setEditingName(false); }
                         }}
                         autoFocus
-                        className="dark-input"
-                        style={{ flex: 1, fontSize: 16, fontWeight: 700, padding: "5px 10px" }}
+                        className="dark-input triage-modal-1898b2"
                       />
                       <button onClick={commitRename} className="btn-sm btn-green">Save</button>
                       <button onClick={() => { setEditName(current.name); setEditingName(false); }} className="btn-sm">Cancel</button>
                     </div>
                   ) : (
-                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                      <h3 style={{ margin: 0, fontSize: 18, color: "var(--text-primary)" }}>{current.name}</h3>
+                    <div className="triage-modal-3088da">
+                      <h3 className="triage-modal-97dcae">{current.name}</h3>
                       {onRename && (
                         <button
                           onClick={() => setEditingName(true)}
-                          className="btn-sm"
-                          style={{ padding: "2px 8px", fontSize: 10 }}
+                          className="btn-sm triage-modal-e776c1"
                           title="Rename this touchstone before confirming"
                         >
                           Rename
@@ -134,15 +111,15 @@ export function TriageModal({
                       )}
                     </div>
                   )}
-                  <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
+                  <div className="triage-modal-a45ce3">
                     {memberBits.length} bit{memberBits.length !== 1 ? "s" : ""} · {current.sourceCount || "?"} sets · {coreSet.size} core anchor{coreSet.size !== 1 ? "s" : ""}
                     {current.matchInfo?.avgMatchPercentage ? ` · avg ${current.matchInfo.avgMatchPercentage}% match` : ""}
                   </div>
                 </div>
                 {current.tags?.length > 0 && (
-                  <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                  <div className="triage-modal-f7aba4">
                     {current.tags.slice(0, 6).map((tag) => (
-                      <span key={tag} className="pill" style={{ background: "var(--bg-elevated)", color: "var(--text-secondary)" }}>
+                      <span key={tag} className="pill triage-modal-144101">
                         #{tag}
                       </span>
                     ))}
@@ -150,44 +127,31 @@ export function TriageModal({
                 )}
               </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: 12 }}>
+              <div className="triage-modal-73b1ce">
                 {memberBits.map((b) => {
                   const isCore = coreSet.has(b.id);
                   const isExp = expandedBits.has(b.id);
                   const text = b.fullText || "";
                   return (
-                    <div
+                    <div className="triage-modal-e2d243"
                       key={b.id}
-                      style={{
-                        background: "var(--bg-input)",
-                        border: `1px solid ${isCore ? "var(--warning)" : "var(--border-subtle)"}`,
-                        borderRadius: "var(--radius-md)",
-                        padding: "12px 14px",
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: 6,
-                      }}
+                      style={{ border: `1px solid ${isCore ? "var(--warning)" : "var(--border-subtle)"}`, borderRadius: "var(--radius-md)" }}
                     >
-                      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
-                        <div style={{ minWidth: 0, flex: 1 }}>
-                          <div style={{ fontSize: 13, fontWeight: 700, color: "var(--text-primary)" }}>
+                      <div className="triage-modal-1ba814">
+                        <div className="triage-modal-62b2fc">
+                          <div className="triage-modal-3d4350">
                             {b.title}
                           </div>
-                          <div style={{ fontSize: 10.5, color: "var(--info)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginTop: 2 }}>
+                          <div className="triage-modal-d344ec">
                             {b.sourceFile}
                           </div>
                         </div>
-                        <div style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
+                        <div className="triage-modal-bbab1f">
                           {onToggleCoreBit && (
                             <button
                               onClick={() => onToggleCoreBit(current.id, b.id)}
-                              className="btn-sm"
-                              style={{
-                                padding: "2px 7px",
-                                fontSize: 10,
-                                color: isCore ? "var(--warning)" : "var(--text-muted)",
-                                borderColor: isCore ? "var(--warning)" : "var(--border-subtle)",
-                              }}
+                              className="btn-sm triage-modal-ca04d2"
+                              style={{ color: isCore ? "var(--warning)" : "var(--text-muted)", borderColor: isCore ? "var(--warning)" : "var(--border-subtle)" }}
                               title={isCore ? "Unmark as core anchor bit" : "Mark as core anchor bit (defines this touchstone's true premise)"}
                             >
                               {isCore ? "★ Core" : "☆ Core"}
@@ -199,8 +163,7 @@ export function TriageModal({
                                 onRemoveBit(current.id, b.id);
                                 setDecisionsCount((c) => c + 1);
                               }}
-                              className="btn-sm btn-red"
-                              style={{ padding: "2px 7px", fontSize: 10 }}
+                              className="btn-sm btn-red triage-modal-ca04d2"
                               title="Remove this bit from the touchstone (teaches the match calibrator it doesn't belong)"
                             >
                               ✕ Remove
@@ -208,13 +171,12 @@ export function TriageModal({
                           )}
                         </div>
                       </div>
-                      <div style={{ fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.55, maxHeight: isExp ? 360 : 140, overflowY: "auto", whiteSpace: "pre-wrap" }}>
+                      <div className="triage-modal-e58c5d" style={{ maxHeight: isExp ? 360 : 140 }}>
                         {isExp ? text : `${text.slice(0, 380)}${text.length > 380 ? "…" : ""}`}
                       </div>
                       {text.length > 380 && (
-                        <button
+                        <button className="triage-modal-5d7b41"
                           onClick={() => toggleExpand(b.id)}
-                          style={{ alignSelf: "flex-start", background: "none", border: "none", color: "var(--teal)", fontSize: 11, cursor: "pointer", padding: 0, fontWeight: 600 }}
                         >
                           {isExp ? "Show less" : "Show full bit"}
                         </button>
@@ -229,27 +191,24 @@ export function TriageModal({
 
         {/* Action footer */}
         {current && (
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 12, padding: "14px 20px", borderTop: "1px solid var(--border-subtle)", background: "var(--bg-elevated)" }}>
+          <div className="triage-modal-005e6b">
             <button
               onClick={handleReject}
-              className="btn-sm btn-red"
-              style={{ padding: "8px 20px", fontSize: 13, fontWeight: 700 }}
+              className="btn-sm btn-red triage-modal-b1f70c"
               title="Reject this candidate touchstone (keyboard: R)"
             >
               ✕ Reject (R)
             </button>
             <button
               onClick={handleSkip}
-              className="btn-sm"
-              style={{ padding: "8px 18px", fontSize: 13 }}
+              className="btn-sm triage-modal-dfcd5e"
               title="Skip for now and review later (keyboard: S or Right Arrow)"
             >
               → Skip (S)
             </button>
             <button
               onClick={handleApprove}
-              className="btn-sm btn-green"
-              style={{ padding: "8px 22px", fontSize: 13, fontWeight: 700 }}
+              className="btn-sm btn-green triage-modal-c6f1bc"
               title="Confirm as a real recurring touchstone (keyboard: A)"
             >
               ✓ Confirm Touchstone (A)

@@ -4,6 +4,7 @@ import { onQueueChange, getQueueSnapshot, cancelPendingGenerations } from "../..
 import { KeywordBadge, StyledFilename, COMMUNION_STATUS_CONFIG, pctColor } from "./touchstoneShared";
 import { TouchstoneDetail } from "./TouchstoneDetail";
 import { useTouchstonePanel } from "./useTouchstonePanel";
+import "./TouchstonePanel.css";
 
 
 
@@ -12,15 +13,15 @@ function LLMQueueStatus() {
   useEffect(() => onQueueChange(setQueue), []);
   if (queue.total === 0) return null;
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "4px 10px", background: "#0a0a14", borderRadius: 5, border: "1px solid #1a1a2a", fontSize: 10, color: "#888" }}>
-      <span style={{ color: "#ffa94d", fontWeight: 600 }}>
+    <div className="touchstone-panel-f7f3e4">
+      <span className="touchstone-panel-e2e290">
         {queue.active ? queue.active.label : "waiting"}
       </span>
       {queue.pending.length > 0 && (
-        <span style={{ color: "#666" }}>+ {queue.pending.length} queued</span>
+        <span className="touchstone-panel-e5e678">+ {queue.pending.length} queued</span>
       )}
       {queue.pending.length > 0 && (
-        <button onClick={cancelPendingGenerations} style={{ background: "none", border: "1px solid #ff6b6b33", color: "#ff6b6b", padding: "1px 5px", borderRadius: 3, cursor: "pointer", fontSize: 9 }}>
+        <button className="touchstone-panel-d459e2" onClick={cancelPendingGenerations}>
           cancel
         </button>
       )}
@@ -72,9 +73,9 @@ export function TouchstonePanel({
     const transcriptCount = new Set((bits || []).map((b) => b.sourceFile)).size;
 
     return (
-      <div style={{ textAlign: "center", padding: 60, color: "#555" }}>
-        <div style={{ fontSize: 32, marginBottom: 12 }}>{"🔄"}</div>
-        <div style={{ fontSize: 14, color: "#888", marginBottom: 8 }}>No recurring touchstones detected yet.</div>
+      <div className="touchstone-panel-681c5e">
+        <div className="touchstone-panel-c57416">{"🔄"}</div>
+        <div className="touchstone-panel-303c51">No recurring touchstones detected yet.</div>
 
         {transcriptCount >= 2 && onHunt && (
           <HuntButton onHunt={onHunt} huntProgress={huntProgress} processing={processing} />
@@ -88,15 +89,15 @@ export function TouchstonePanel({
   if (creatingFrom) {
     return (
       <div>
-        <button onClick={() => { setCreatingFrom(null); setNewTouchstoneName(""); }} style={{ background: "none", border: "none", color: "#ffa94d", fontSize: 14, cursor: "pointer", marginBottom: 16, fontWeight: 600 }}>
+        <button className="touchstone-panel-5f3eb6" onClick={() => { setCreatingFrom(null); setNewTouchstoneName(""); }}>
           &larr; Cancel
         </button>
-        <h3 style={{ color: "#eee", marginBottom: 12 }}>Create Touchstone from "{creatingFrom.title}"</h3>
-        <p style={{ fontSize: 12, color: "#888", marginBottom: 16 }}>
+        <h3 className="touchstone-panel-138a94">Create Touchstone from "{creatingFrom.title}"</h3>
+        <p className="touchstone-panel-cc00b5">
           This creates a new touchstone seeded with this bit. Future matching will find other instances across transcripts.
         </p>
-        <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
-          <input
+        <div className="touchstone-panel-06dbe6">
+          <input className="touchstone-panel-eb6a21"
             type="text"
             value={newTouchstoneName}
             onChange={(e) => setNewTouchstoneName(e.target.value)}
@@ -109,9 +110,8 @@ export function TouchstonePanel({
             }}
             placeholder="Touchstone name (e.g. the punchline or topic)"
             autoFocus
-            style={{ flex: 1, padding: "8px 12px", background: "#0a0a14", border: "1px solid #333", borderRadius: 6, color: "#ddd", fontSize: 13, fontFamily: "inherit" }}
           />
-          <button
+          <button className="touchstone-panel-43fbb6"
             onClick={() => {
               if (newTouchstoneName.trim()) {
                 onCreateTouchstone(newTouchstoneName.trim(), creatingFrom.id);
@@ -120,13 +120,13 @@ export function TouchstonePanel({
               }
             }}
             disabled={!newTouchstoneName.trim()}
-            style={{ padding: "8px 16px", background: newTouchstoneName.trim() ? "#51cf66" : "#333", color: newTouchstoneName.trim() ? "#000" : "#666", border: "none", borderRadius: 6, fontWeight: 600, fontSize: 13, cursor: newTouchstoneName.trim() ? "pointer" : "default" }}
+            style={{ background: newTouchstoneName.trim() ? "#51cf66" : "#333", color: newTouchstoneName.trim() ? "#000" : "#666", cursor: newTouchstoneName.trim() ? "pointer" : "default" }}
           >
             Create
           </button>
         </div>
         {creatingFrom.fullText && (
-          <div style={{ padding: 12, background: "#0a0a14", borderRadius: 6, border: "1px solid #1a1a2a", fontSize: 12, color: "#bbb", lineHeight: 1.6, whiteSpace: "pre-wrap", maxHeight: 300, overflowY: "auto" }}>
+          <div className="touchstone-panel-95cc18">
             {creatingFrom.fullText}
           </div>
         )}
@@ -180,115 +180,82 @@ export function TouchstonePanel({
   return (
     <div>
       {/* Hunt / Rectify / Commune — single row */}
-      <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap", alignItems: "center" }}>
+      <div className="touchstone-panel-1b698f">
         {onHunt && (
-          <button onClick={onHunt} disabled={processing} title="Scan all bits across transcripts using hybrid retrieval + LLM to find matching jokes and group touchstones" style={{
-            padding: "6px 14px", background: processing ? "#33333a" : "#4ecdc4", color: processing ? "#888" : "#000",
-            border: "none", borderRadius: 6, fontWeight: 700, fontSize: 12, cursor: processing ? "default" : "pointer",
-          }}>
+          <button className="touchstone-panel-a64083" onClick={onHunt} disabled={processing} title="Scan all bits across transcripts using hybrid retrieval + LLM to find matching jokes and group touchstones" style={{ background: processing ? "#33333a" : "#4ecdc4", color: processing ? "#888" : "#000", cursor: processing ? "default" : "pointer" }}>
             {processing && huntProgress && huntProgress.current < huntProgress.total
               ? `Finding Matches... ${huntProgress.current}/${huntProgress.total}`
               : "Find Matches"}
           </button>
         )}
         {onRectifyOverlaps && possible.length > 0 && (
-          <button onClick={onRectifyOverlaps} disabled={processing} title="Resolve overlapping candidate touchstones — merge groups that share bits, keeping the strongest matches" style={{
-            padding: "6px 12px", background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#ffa94d",
-            border: "1px solid #ffa94d40", borderRadius: 6, fontWeight: 600, fontSize: 11, cursor: processing ? "default" : "pointer",
-          }}>
+          <button className="touchstone-panel-eb07ea" onClick={onRectifyOverlaps} disabled={processing} title="Resolve overlapping candidate touchstones — merge groups that share bits, keeping the strongest matches" style={{ background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#ffa94d", cursor: processing ? "default" : "pointer" }}>
             Merge Overlaps
           </button>
         )}
         {onRecalcScores && (
-          <button onClick={onRecalcScores} disabled={processing} style={{
-            padding: "6px 12px", background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#ffd43b",
-            border: "1px solid #ffd43b40", borderRadius: 6, fontWeight: 600, fontSize: 11, cursor: processing ? "default" : "pointer",
-          }}
+          <button className="touchstone-panel-c715d3" onClick={onRecalcScores} disabled={processing} style={{ background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#ffd43b", cursor: processing ? "default" : "pointer" }}
             title="Cap inflated LLM match scores using actual text similarity — instant, no LLM calls">
             Recalc Scores
           </button>
         )}
         {onCullWeakMatches && (
-          <button
+          <button className="touchstone-panel-e8c5ef"
             onClick={() => {
               if (!confirm("Remove weak false-positive bridge matches (calibrator score < 45%) and re-run Leiden clustering?")) return;
               onCullWeakMatches();
             }}
             disabled={processing}
-            style={{
-              padding: "6px 12px", background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#ff8787",
-              border: "1px solid #ff878740", borderRadius: 6, fontWeight: 600, fontSize: 11, cursor: processing ? "default" : "pointer",
-            }}
+            style={{ background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#ff8787", cursor: processing ? "default" : "pointer" }}
             title="Use your trained active-learning calibrator to strip noisy v1 bridge matches (<45%) that cause bloated clusters — instant, no LLM calls"
           >
             Cull Weak Matches
           </button>
         )}
         {onMassPrune && (confirmed.length + possible.length + rejected.length) > 0 && (
-          <button onClick={onMassPrune} disabled={processing} title="LLM-verify every bit in every touchstone and remove bits that don't actually match the joke" style={{
-            padding: "6px 12px", background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#ff6b6b",
-            border: "1px solid #ff6b6b40", borderRadius: 6, fontWeight: 600, fontSize: 11, cursor: processing ? "default" : "pointer",
-          }}>
+          <button className="touchstone-panel-10ca02" onClick={onMassPrune} disabled={processing} title="LLM-verify every bit in every touchstone and remove bits that don't actually match the joke" style={{ background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#ff6b6b", cursor: processing ? "default" : "pointer" }}>
             Prune Bad Fits
           </button>
         )}
         {onMassTouchstoneCommunion && (confirmed.length + possible.length + rejected.length) > 0 && (
-          <button onClick={onMassTouchstoneCommunion} disabled={processing} title="LLM-score every bit against its touchstone's premise — grade each as Sainted, Blessed, Purgatory, or Damned" style={{
-            padding: "6px 12px", background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#c4b5fd",
-            border: "1px solid #c4b5fd40", borderRadius: 6, fontWeight: 600, fontSize: 11, cursor: processing ? "default" : "pointer",
-          }}>
+          <button className="touchstone-panel-4016dc" onClick={onMassTouchstoneCommunion} disabled={processing} title="LLM-score every bit against its touchstone's premise — grade each as Sainted, Blessed, Purgatory, or Damned" style={{ background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#c4b5fd", cursor: processing ? "default" : "pointer" }}>
             {processing ? "Scoring Fits..." : `Score All Fits (${confirmed.length + possible.length + rejected.length})`}
           </button>
         )}
         {onAutoRelateAll && (confirmed.length + possible.length) >= 2 && (
-          <button onClick={() => {
+          <button className="touchstone-panel-0589a4" onClick={() => {
             const changed = onAutoRelateAll();
             if (!changed) alert("No new flow relations found (need 3+ adjacent appearances across setlists).");
-          }} disabled={processing} title="Automatically link touchstones that frequently appear back-to-back in your setlists" style={{
-            padding: "6px 12px", background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#e599f7",
-            border: "1px solid #e599f740", borderRadius: 6, fontWeight: 600, fontSize: 11, cursor: processing ? "default" : "pointer",
-          }}>
+          }} disabled={processing} title="Automatically link touchstones that frequently appear back-to-back in your setlists" style={{ background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#e599f7", cursor: processing ? "default" : "pointer" }}>
             Link Set Neighbors
           </button>
         )}
         {onRejectCoreless && (confirmed.length + possible.length) > 0 && (
-          <button onClick={() => {
+          <button className="touchstone-panel-10ca02" onClick={() => {
             const count = onRejectCoreless();
             if (!count) alert("All touchstones have core or sainted bits.");
-          }} disabled={processing} title="Reject touchstones that have no starred core or sainted anchor bits (unverified groups that may drift)" style={{
-            padding: "6px 12px", background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#ff6b6b",
-            border: "1px solid #ff6b6b40", borderRadius: 6, fontWeight: 600, fontSize: 11, cursor: processing ? "default" : "pointer",
-          }}>
+          }} disabled={processing} title="Reject touchstones that have no starred core or sainted anchor bits (unverified groups that may drift)" style={{ background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#ff6b6b", cursor: processing ? "default" : "pointer" }}>
             Reject Unanchored
           </button>
         )}
         {onAbsorbUnmatched && (
-          <button onClick={() => {
+          <button className="touchstone-panel-6d156c" onClick={() => {
             const count = onAbsorbUnmatched();
             if (!count) alert("No unmatched bits to assign — all strong matches are already in touchstones.");
-          }} disabled={processing} title="Automatically assign unassigned bits into touchstones they strongly match (85%+ single match, or 90%+ to 2+ members)" style={{
-            padding: "6px 12px", background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#63e6be",
-            border: "1px solid #63e6be40", borderRadius: 6, fontWeight: 600, fontSize: 11, cursor: processing ? "default" : "pointer",
-          }}>
+          }} disabled={processing} title="Automatically assign unassigned bits into touchstones they strongly match (85%+ single match, or 90%+ to 2+ members)" style={{ background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#63e6be", cursor: processing ? "default" : "pointer" }}>
             Auto-Assign Matches
           </button>
         )}
         {onGenerateAllTags && (confirmed.length + possible.length) > 0 && (
-          <button onClick={async () => {
+          <button className="touchstone-panel-117192" onClick={async () => {
             const count = await onGenerateAllTags();
             if (!count) alert("All touchstones already have tags.");
-          }} disabled={processing} title="Auto-generate thematic tags for all untagged touchstones using local Ollama (qwen3.5:9b)" style={{
-            padding: "6px 12px", background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#4ecdc4",
-            border: "1px solid #4ecdc440", borderRadius: 6, fontWeight: 600, fontSize: 11, cursor: processing ? "default" : "pointer",
-          }}>
+          }} disabled={processing} title="Auto-generate thematic tags for all untagged touchstones using local Ollama (qwen3.5:9b)" style={{ background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#4ecdc4", cursor: processing ? "default" : "pointer" }}>
             Auto Tag
           </button>
         )}
         {onRedetect && (
-          <button onClick={onRedetect} disabled={processing} title="Re-run touchstone detection from scratch using current matches — rebuilds all possible groupings" style={{
-            padding: "6px 12px", background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#74c0fc",
-            border: "1px solid #74c0fc40", borderRadius: 6, fontWeight: 600, fontSize: 11, cursor: processing ? "default" : "pointer",
-          }}>
+          <button className="touchstone-panel-d7e26a" onClick={onRedetect} disabled={processing} title="Re-run touchstone detection from scratch using current matches — rebuilds all possible groupings" style={{ background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#74c0fc", cursor: processing ? "default" : "pointer" }}>
             Re-detect
           </button>
         )}
@@ -296,17 +263,14 @@ export function TouchstonePanel({
           const autoCount = [...confirmed, ...possible, ...rejected].filter(t => t.name && !t.manualName).length;
           if (autoCount === 0) return null;
           return (
-            <button
+            <button className="touchstone-panel-4016dc"
               onClick={async () => {
                 if (!confirm(`Modernize ${autoCount} auto-generated title${autoCount !== 1 ? "s" : ""} via local Ollama? This will not affect manually-edited titles.`)) return;
                 await onModernizeTitles();
               }}
               disabled={processing}
               title="One-time: rename every auto-generated title (skips manually-edited ones) via local Ollama, using ideal text + why-matched reasons. New titles will not show as 'edited'."
-              style={{
-                padding: "6px 12px", background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#c4b5fd",
-                border: "1px solid #c4b5fd40", borderRadius: 6, fontWeight: 600, fontSize: 11, cursor: processing ? "default" : "pointer",
-              }}>
+              style={{ background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#c4b5fd", cursor: processing ? "default" : "pointer" }}>
               Modernize Titles ({autoCount})
             </button>
           );
@@ -318,19 +282,19 @@ export function TouchstonePanel({
 
       {/* Hunt progress bar */}
       {huntProgress && huntProgress.total > 0 && (
-        <div style={{ marginBottom: 12 }}>
-          <div style={{ background: "#0a0a14", borderRadius: 4, height: 6, overflow: "hidden", marginBottom: 4 }}>
-            <div style={{ height: "100%", borderRadius: 4, transition: "width 0.3s", width: `${(huntProgress.current / huntProgress.total) * 100}%`, background: huntProgress.current === huntProgress.total ? "#51cf66" : "#4ecdc4" }} />
+        <div className="touchstone-panel-72d6c3">
+          <div className="touchstone-panel-4b7ac8">
+            <div className="touchstone-panel-e6f518" style={{ width: `${(huntProgress.current / huntProgress.total) * 100}%`, background: huntProgress.current === huntProgress.total ? "#51cf66" : "#4ecdc4" }} />
           </div>
-          <div style={{ fontSize: 11, color: "#888", display: "flex", justifyContent: "space-between" }}>
-            <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{huntProgress.status}</span>
-            {huntProgress.found > 0 && <span style={{ color: "#4ecdc4", fontWeight: 600, marginLeft: 8, flexShrink: 0 }}>{huntProgress.found} found</span>}
+          <div className="touchstone-panel-be4915">
+            <span className="touchstone-panel-f59598">{huntProgress.status}</span>
+            {huntProgress.found > 0 && <span className="touchstone-panel-b1d018">{huntProgress.found} found</span>}
           </div>
         </div>
       )}
 
       {/* Search filter */}
-      <div style={{ marginBottom: 12, position: "relative" }}>
+      <div className="touchstone-panel-561eb1">
         <input
           type="text"
           value={touchstoneFilter}
@@ -377,13 +341,13 @@ export function TouchstonePanel({
           <>
             {/* Stats bar with duration */}
             <div className="ts-stats-bar">
-              <span><strong style={{ color: "var(--text-primary)" }}>{confirmed.length + possible.length}</strong> touchstones</span>
-              <span style={{ color: "var(--success)", fontWeight: 600 }}>{confirmed.length} confirmed</span>
-              <span style={{ color: "var(--warning)", fontWeight: 600 }}>{possible.length} possible</span>
-              {rejected.length > 0 && <span style={{ color: "var(--text-dim)" }}>{rejected.length} rejected</span>}
+              <span><strong className="touchstone-panel-29dc4c">{confirmed.length + possible.length}</strong> touchstones</span>
+              <span className="touchstone-panel-2b84b5">{confirmed.length} confirmed</span>
+              <span className="touchstone-panel-da1c1b">{possible.length} possible</span>
+              {rejected.length > 0 && <span className="touchstone-panel-527cd5">{rejected.length} rejected</span>}
               <span>{(bits || []).length} total bits</span>
               {totalDurationSecs > 0 && (
-                <span style={{ color: "var(--info)", fontWeight: 700, marginLeft: "auto" }}>
+                <span className="touchstone-panel-7a1b61">
                   {formatDuration(totalDurationSecs)}{isFiltered ? ` (${displayedTs.length} shown)` : ''}
                 </span>
               )}
@@ -400,15 +364,14 @@ export function TouchstonePanel({
                       onClick={() => setSelectedTag(active ? "" : tag)}
                       className={`bits-tag-chip ${active ? "active" : ""}`}
                     >
-                      {tag} <span className="mono" style={{ marginLeft: 4, opacity: 0.75 }}>{count}</span>
+                      {tag} <span className="mono touchstone-panel-70e5ef">{count}</span>
                     </button>
                   );
                 })}
                 {selectedTag && (
                   <button
                     onClick={() => setSelectedTag("")}
-                    className="btn-sm btn-red"
-                    style={{ padding: "2px 8px", fontSize: 11 }}
+                    className="btn-sm btn-red touchstone-panel-2ad7a3"
                   >
                     Clear
                   </button>
@@ -417,16 +380,15 @@ export function TouchstonePanel({
             )}
 
             {fConfirmed.length > 0 && (
-              <div style={{ marginBottom: 24 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 10 }}>
-                  <h3 className="ts-section-heading" style={{ color: "var(--success)" }}>
+              <div className="touchstone-panel-8d7033">
+                <div className="touchstone-panel-c0068f">
+                  <h3 className="ts-section-heading touchstone-panel-2ab631">
                     Confirmed Touchstones ({fConfirmed.length})
                   </h3>
                   {fPossible.length > 0 && (
                     <button
                       onClick={() => document.getElementById("touchstone-possible-section")?.scrollIntoView({ behavior: "smooth", block: "start" })}
-                      className="btn-sm"
-                      style={{ color: "var(--warning)", borderColor: "var(--warning-border)", background: "var(--warning-soft)", padding: "2px 9px", fontSize: 11 }}
+                      className="btn-sm touchstone-panel-ec64a9"
                     >
                       {fPossible.length} possible ↓
                     </button>
@@ -441,8 +403,8 @@ export function TouchstonePanel({
             )}
 
             {fPossible.length > 0 && (
-              <div id="touchstone-possible-section" style={{ marginBottom: 24 }}>
-                <h3 className="ts-section-heading" style={{ color: "var(--warning)", marginBottom: 10 }}>
+              <div className="touchstone-panel-8d7033" id="touchstone-possible-section">
+                <h3 className="ts-section-heading touchstone-panel-e6a631">
                   Possible Matches ({fPossible.length})
                 </h3>
                 <div className="ts-grid">
@@ -455,7 +417,7 @@ export function TouchstonePanel({
 
             {fRejected.length > 0 && (
               <div>
-                <h3 className="ts-section-heading" style={{ color: "var(--text-muted)", marginBottom: 10 }}>
+                <h3 className="ts-section-heading touchstone-panel-a312e8">
                   Rejected ({fRejected.length})
                 </h3>
                 <div className="ts-grid">
@@ -493,41 +455,34 @@ function CreateTouchstoneFromBit({ bits, onSelect, onCreateTouchstone, allTouchs
     : bits.slice(0, 20);
 
   return (
-    <div style={{ marginBottom: 16 }}>
-      <button
+    <div className="touchstone-panel-045aac">
+      <button className="touchstone-panel-f9a7e9"
         onClick={() => setOpen(!open)}
-        style={{ background: "none", border: "1px solid #333", color: "#c4b5fd", borderRadius: 6, padding: "6px 14px", fontSize: 12, cursor: "pointer", fontWeight: 600 }}
       >
         {open ? "Cancel" : "+ New Touchstone from Bit"}
       </button>
       {open && (
-        <div style={{ marginTop: 8, padding: 12, background: "#0d0d16", borderRadius: 8, border: "1px solid #1a1a2a" }}>
-          <input
+        <div className="touchstone-panel-e991ee">
+          <input className="touchstone-panel-664c94"
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search bits..."
             autoFocus
-            style={{ width: "100%", padding: "6px 10px", background: "#0a0a14", border: "1px solid #252538", borderRadius: 4, color: "#ddd", fontSize: 12, fontFamily: "inherit", marginBottom: 8, boxSizing: "border-box" }}
           />
-          <div style={{ maxHeight: 200, overflowY: "auto" }}>
+          <div className="touchstone-panel-c271af">
             {filtered.map((bit) => (
-              <div
+              <div className="touchstone-panel-5b1423"
                 key={bit.id}
                 onClick={() => handleSelect(bit)}
-                style={{ padding: "6px 8px", cursor: "pointer", fontSize: 12, color: "#bbb", borderBottom: "1px solid #1a1a2a" }}
                 onMouseEnter={(e) => { e.currentTarget.style.background = "#1a1a2a"; }}
                 onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
               >
-                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                  <span style={{ fontWeight: 600, color: "#ddd" }}>{bit.title}</span>
+                <div className="touchstone-panel-f6cfca">
+                  <span className="touchstone-panel-695e97">{bit.title}</span>
                   <StyledFilename sourceFile={bit.sourceFile} />
                   {(allTouchstones || []).filter(t => t.bitIds?.includes(bit.id)).map(t => (
-                    <span key={t.id} style={{
-                      fontSize: 9, padding: "1px 5px", borderRadius: 3, fontWeight: 600,
-                      background: t.category === "confirmed" ? "#51cf6618" : t.category === "rejected" ? "#44444418" : "#ffa94d18",
-                      color: t.category === "confirmed" ? "#51cf66" : t.category === "rejected" ? "#666" : "#ffa94d",
-                    }}>
+                    <span className="touchstone-panel-7e9260" key={t.id} style={{ background: t.category === "confirmed" ? "#51cf6618" : t.category === "rejected" ? "#44444418" : "#ffa94d18", color: t.category === "confirmed" ? "#51cf66" : t.category === "rejected" ? "#666" : "#ffa94d" }}>
                       {t.keyword ? `${t.keyword} · ` : ""}{t.name}
                     </span>
                   ))}
@@ -545,7 +500,7 @@ function CommunionStatusBadge({ instance }) {
   const status = instance.communionStatus || (typeof instance.communionScore === 'number' ? (instance.communionScore >= 70 ? 'blessed' : 'damned') : 'purgatory');
   const cfg = COMMUNION_STATUS_CONFIG[status] || COMMUNION_STATUS_CONFIG.purgatory;
   return (
-    <span style={{ fontSize: 9, fontWeight: 600, padding: "1px 5px", borderRadius: 3, background: cfg.bg, color: cfg.color, border: `1px solid ${cfg.border}` }}>
+    <span className="touchstone-panel-0dbf0a" style={{ borderRadius: 3, background: cfg.bg, color: cfg.color, border: `1px solid ${cfg.border}` }}>
       {cfg.icon} {cfg.label}{typeof instance.communionScore === 'number' ? ` ${instance.communionScore}%` : ''}
     </span>
   );
@@ -612,19 +567,19 @@ function TouchstoneCard({ touchstone, onClick, onRemove, onConfirm, onRestore, o
 
   return (
     <div className={`card ts-card ${cardStateClass}`} onClick={onClick}>
-      <div style={{ display: "flex", gap: 14 }}>
+      <div className="touchstone-panel-839c9e">
         {/* Left column: content */}
-        <div style={{ flex: 1, minWidth: 0 }}>
+        <div className="touchstone-panel-15fa32">
           {/* Title */}
           <div className="ts-card-title">
             <KeywordBadge keyword={touchstone.keyword} />
             <span>{touchstone.name}</span>
-            {touchstone.manualName && <span style={{ fontSize: 10, color: "var(--info)", marginLeft: 4, fontWeight: 500 }}>edited</span>}
-            {!isRejected && !hasCore && !hasSainted && <span title="No core bit — may drift" style={{ fontSize: 10, color: "var(--danger)", marginLeft: 4, fontWeight: 600 }}>no core</span>}
+            {touchstone.manualName && <span className="touchstone-panel-6ceb54">edited</span>}
+            {!isRejected && !hasCore && !hasSainted && <span className="touchstone-panel-73430a" title="No core bit — may drift">no core</span>}
           </div>
           {/* Tags */}
           {(touchstone.themeTags || []).length > 0 && (
-            <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginBottom: 4 }}>
+            <div className="touchstone-panel-f7d863">
               {touchstone.themeTags.map(tag => (
                 <span key={tag} className="ts-theme-pill">{tag}</span>
               ))}
@@ -634,7 +589,7 @@ function TouchstoneCard({ touchstone, onClick, onRemove, onConfirm, onRestore, o
           {/* Ideal text preview */}
           {touchstone.idealText ? (
             <div className="ts-ideal-preview">
-              <span style={{ fontSize: 10, color: touchstone.manualIdealText ? "var(--accent)" : "var(--info)", fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.5 }}>
+              <span className="touchstone-panel-d871e4" style={{ color: touchstone.manualIdealText ? "var(--accent)" : "var(--info)" }}>
                 {touchstone.manualIdealText ? "Edited" : "Synth"}{" \u2014 "}
               </span>
               {touchstone.idealText.slice(0, 400)}{touchstone.idealText.length > 400 ? "..." : ""}
@@ -648,7 +603,7 @@ function TouchstoneCard({ touchstone, onClick, onRemove, onConfirm, onRestore, o
 
           {/* Communion badges */}
           {hasCommunionData && (
-            <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginTop: 6 }}>
+            <div className="touchstone-panel-e9cc02">
               {saintedCount > 0 && <Badge bg={COMMUNION_STATUS_CONFIG.sainted.bg} color={COMMUNION_STATUS_CONFIG.sainted.color}>{COMMUNION_STATUS_CONFIG.sainted.icon} {saintedCount} sainted</Badge>}
               {blessedCount > 0 && <Badge bg={COMMUNION_STATUS_CONFIG.blessed.bg} color={COMMUNION_STATUS_CONFIG.blessed.color}>{COMMUNION_STATUS_CONFIG.blessed.icon} {blessedCount} blessed</Badge>}
               {purgatoryCount > 0 && <Badge bg={COMMUNION_STATUS_CONFIG.purgatory.bg} color={COMMUNION_STATUS_CONFIG.purgatory.color}>{COMMUNION_STATUS_CONFIG.purgatory.icon} {purgatoryCount} purgatory</Badge>}
@@ -658,29 +613,29 @@ function TouchstoneCard({ touchstone, onClick, onRemove, onConfirm, onRestore, o
         </div>
 
         {/* Right column: stats + actions */}
-        <div style={{ flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4, minWidth: 82 }}>
+        <div className="touchstone-panel-a6736a">
           {/* Rating — top right */}
-          <div className="mono" style={{ background: matchColor, color: "#09090b", padding: "2px 8px", borderRadius: 5, fontWeight: 700, fontSize: 12 }}>
+          <div className="mono touchstone-panel-7fa272" style={{ background: matchColor }}>
             {avgPct}%
           </div>
           {/* Time estimate */}
-          {avgDuration && <span className="mono" style={{ fontSize: 10.5, color: "var(--info)" }}>{formatDuration(avgDuration)}</span>}
+          {avgDuration && <span className="mono touchstone-panel-a37d7e">{formatDuration(avgDuration)}</span>}
           {/* Bit counts */}
-          <div className="mono" style={{ fontSize: 10.5, color: "var(--text-muted)" }}>
-            {sameBitCount > 0 && <span style={{ color: "var(--success)" }}>{sameBitCount} same</span>}
+          <div className="mono touchstone-panel-0c1f38">
+            {sameBitCount > 0 && <span className="touchstone-panel-2ab631">{sameBitCount} same</span>}
             {sameBitCount > 0 && evolvedCount > 0 && " · "}
-            {evolvedCount > 0 && <span style={{ color: "var(--warning)" }}>{evolvedCount} evol</span>}
+            {evolvedCount > 0 && <span className="touchstone-panel-7e65b6">{evolvedCount} evol</span>}
           </div>
           {(noteCount > 0 || (touchstone.relatedTouchstoneIds || []).length > 0) && (
-            <div className="mono" style={{ fontSize: 10.5, color: "var(--text-muted)" }}>
-              {noteCount > 0 && <span style={{ color: "var(--info)" }}>{noteCount} note{noteCount !== 1 ? "s" : ""}</span>}
+            <div className="mono touchstone-panel-0c1f38">
+              {noteCount > 0 && <span className="touchstone-panel-62e782">{noteCount} note{noteCount !== 1 ? "s" : ""}</span>}
               {noteCount > 0 && (touchstone.relatedTouchstoneIds || []).length > 0 && " · "}
-              {(touchstone.relatedTouchstoneIds || []).length > 0 && <span style={{ color: "var(--accent)" }}>{(touchstone.relatedTouchstoneIds || []).length} flow</span>}
+              {(touchstone.relatedTouchstoneIds || []).length > 0 && <span className="touchstone-panel-91b434">{(touchstone.relatedTouchstoneIds || []).length} flow</span>}
             </div>
           )}
 
           {/* Action buttons — single column */}
-          <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 4, width: "100%" }}>
+          <div className="touchstone-panel-2ccff5">
             {onConfirm && (
               <button onClick={(e) => { e.stopPropagation(); onConfirm(touchstone.id); }}
                 style={cardBtn("var(--success-soft)", "var(--success-border)", "var(--success)")}>Confirm</button>
@@ -709,7 +664,7 @@ function TouchstoneCard({ touchstone, onClick, onRemove, onConfirm, onRestore, o
 }
 
 function Badge({ bg, color, children }) {
-  return <span style={{ fontSize: 10, padding: "2px 6px", borderRadius: 4, background: bg, color }}>{children}</span>;
+  return <span className="touchstone-panel-be065e" style={{ background: bg, color }}>{children}</span>;
 }
 
 
@@ -718,38 +673,26 @@ function HuntButton({ onHunt, huntProgress, processing }) {
   const isDone = huntProgress && huntProgress.current === huntProgress.total && huntProgress.total > 0;
 
   return (
-    <div style={{ marginBottom: 16 }}>
-      <button onClick={onHunt} disabled={processing} style={{ width: "100%", padding: "6px 12px", background: processing ? "#33333a" : "#4ecdc4", color: processing ? "#888" : "#000", border: "none", borderRadius: 6, fontWeight: 700, fontSize: 12, cursor: processing ? "default" : "pointer", transition: "all 0.2s" }}>
+    <div className="touchstone-panel-045aac">
+      <button className="touchstone-panel-9dd3a1" onClick={onHunt} disabled={processing} style={{ background: processing ? "#33333a" : "#4ecdc4", color: processing ? "#888" : "#000", cursor: processing ? "default" : "pointer" }}>
         {isHunting ? `Hunting... ${huntProgress.current}/${huntProgress.total}` : "Hunt for Touchstones"}
       </button>
       {huntProgress && (
-        <div style={{ marginTop: 8 }}>
+        <div className="touchstone-panel-36ca0a">
           {huntProgress.total > 0 && (
-            <div style={{ background: "#0a0a14", borderRadius: 4, height: 6, overflow: "hidden", marginBottom: 6 }}>
-              <div style={{ height: "100%", borderRadius: 4, transition: "width 0.3s", width: `${(huntProgress.current / huntProgress.total) * 100}%`, background: isDone ? "#51cf66" : "#4ecdc4" }} />
+            <div className="touchstone-panel-3f5617">
+              <div className="touchstone-panel-e6f518" style={{ width: `${(huntProgress.current / huntProgress.total) * 100}%`, background: isDone ? "#51cf66" : "#4ecdc4" }} />
             </div>
           )}
-          <div style={{ fontSize: 11, color: "#888", display: "flex", justifyContent: "space-between" }}>
-            <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: isDone ? "#51cf66" : "#888" }}>{huntProgress.status}</span>
-            {huntProgress.found > 0 && <span style={{ color: "#4ecdc4", fontWeight: 600, marginLeft: 8, flexShrink: 0 }}>{huntProgress.found} found</span>}
+          <div className="touchstone-panel-be4915">
+            <span className="touchstone-panel-f59598" style={{ color: isDone ? "#51cf66" : "#888" }}>{huntProgress.status}</span>
+            {huntProgress.found > 0 && <span className="touchstone-panel-b1d018">{huntProgress.found} found</span>}
           </div>
 
           {/* Current query — what's being compared right now */}
           {isHunting && huntProgress.lastPrompt && (
-            <div style={{
-              marginTop: 8,
-              padding: "8px 10px",
-              background: "#0a0a14",
-              borderRadius: 6,
-              borderLeft: "3px solid #da77f2",
-              fontSize: 10,
-              color: "#da77f2",
-              maxHeight: 80,
-              overflowY: "auto",
-              whiteSpace: "pre-wrap",
-              wordBreak: "break-word",
-            }}>
-              <div style={{ fontWeight: 700, textTransform: "uppercase", marginBottom: 4, color: "#888", fontSize: 9 }}>
+            <div className="touchstone-panel-f02fdc">
+              <div className="touchstone-panel-23d0f6">
                 Currently Comparing (Batch {huntProgress.current}/{huntProgress.total})
               </div>
               {(() => {
@@ -760,8 +703,8 @@ function HuntButton({ onHunt, huntProgress, processing }) {
                 const candTitles = candidateMatches.map(m => m[1]);
                 return (
                   <>
-                    <div style={{ color: "#ddd", fontWeight: 600 }}>"{sourceTitle}"</div>
-                    <div style={{ color: "#999", marginTop: 2 }}>
+                    <div className="touchstone-panel-c373d7">"{sourceTitle}"</div>
+                    <div className="touchstone-panel-204225">
                       vs {candTitles.length} candidate{candTitles.length !== 1 ? "s" : ""}: {candTitles.map((t, i) => (
                         <span key={i}>{i > 0 ? ", " : ""}"{t}"</span>
                       ))}
@@ -774,20 +717,11 @@ function HuntButton({ onHunt, huntProgress, processing }) {
 
           {/* LLM response for current batch */}
           {huntProgress.lastResponse && (
-            <div style={{
-              marginTop: 6,
-              padding: "8px 10px",
-              background: "#0a0a14",
-              borderRadius: 6,
-              borderLeft: "3px solid #4ecdc4",
-              fontSize: 10,
-              maxHeight: 100,
-              overflowY: "auto",
-            }}>
-              <div style={{ fontWeight: 700, textTransform: "uppercase", marginBottom: 4, color: "#888", fontSize: 9 }}>
+            <div className="touchstone-panel-29619f">
+              <div className="touchstone-panel-23d0f6">
                 LLM Response
               </div>
-              <pre style={{ margin: 0, whiteSpace: "pre-wrap", wordBreak: "break-word", color: "#aaa", fontFamily: "'JetBrains Mono', monospace", fontSize: 9, lineHeight: 1.3 }}>
+              <pre className="touchstone-panel-0902c3">
                 {huntProgress.lastResponse}
               </pre>
             </div>
@@ -795,36 +729,22 @@ function HuntButton({ onHunt, huntProgress, processing }) {
 
           {/* Matches found so far */}
           {huntProgress.recentMatches && huntProgress.recentMatches.length > 0 && (
-            <div style={{
-              marginTop: 6,
-              padding: "8px 10px",
-              background: "#0a0a14",
-              borderRadius: 6,
-              borderLeft: "3px solid #51cf66",
-              fontSize: 10,
-              maxHeight: 200,
-              overflowY: "auto",
-            }}>
-              <div style={{ fontWeight: 700, textTransform: "uppercase", marginBottom: 4, color: "#888", fontSize: 9 }}>
+            <div className="touchstone-panel-968de2">
+              <div className="touchstone-panel-23d0f6">
                 Matches Found ({huntProgress.recentMatches.length})
               </div>
               {huntProgress.recentMatches.map((m, idx) => (
-                <div key={idx} style={{ marginBottom: 4, paddingBottom: 4, borderBottom: "1px solid #1a1a2a" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <span style={{ color: "#ddd", fontWeight: 600 }}>
+                <div className="touchstone-panel-44b44b" key={idx}>
+                  <div className="touchstone-panel-c2bcea">
+                    <span className="touchstone-panel-c373d7">
                       "{m.sourceTitle}" ↔ "{m.candidateTitle}"
                     </span>
-                    <span style={{
-                      color: m.relationship === "same_bit" ? "#ff6b6b" : "#ffa94d",
-                      fontWeight: 700,
-                      marginLeft: 8,
-                      flexShrink: 0,
-                    }}>
+                    <span className="touchstone-panel-6e4777" style={{ color: m.relationship === "same_bit" ? "#ff6b6b" : "#ffa94d" }}>
                       {m.percentage}% {m.relationship}
                     </span>
                   </div>
                   {m.reason && (
-                    <div style={{ color: "#888", marginTop: 1, fontStyle: "italic", fontSize: 9 }}>
+                    <div className="touchstone-panel-7d7c84">
                       {m.reason}
                     </div>
                   )}
@@ -840,9 +760,9 @@ function HuntButton({ onHunt, huntProgress, processing }) {
 
 function StatBox({ label, value, color }) {
   return (
-    <div className="card" style={{ flex: 1, padding: 12, textAlign: "center", cursor: "default" }}>
-      <div style={{ fontSize: 24, fontWeight: 700, color }}>{value}</div>
-      <div style={{ fontSize: 11, color: "#888" }}>{label}</div>
+    <div className="card touchstone-panel-3044b1">
+      <div className="touchstone-panel-21ee2a" style={{ color }}>{value}</div>
+      <div className="touchstone-panel-a02ee9">{label}</div>
     </div>
   );
 }

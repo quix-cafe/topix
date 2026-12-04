@@ -1,6 +1,7 @@
 import LLMConfigPanel from "./LLMConfigPanel";
 import { ExportTab } from "./ExportTab";
 import { SKINS } from "../../shared/themes";
+import "./SettingsTab.css";
 
 export function SettingsTab({
   availableModels,
@@ -51,7 +52,7 @@ export function SettingsTab({
       </div>
 
       {/* Full-Width Responsive Settings Grid */}
-      <div className="settings-grid" style={{ marginTop: 24 }}>
+      <div className="settings-grid settings-tab-ef7a9d">
         <div>
           {/* Model Selection */}
           <h2 className="section-heading">Models</h2>

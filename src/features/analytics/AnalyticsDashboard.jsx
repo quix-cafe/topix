@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { getSimilarityStats } from "../../engine/similaritySearch";
+import "./AnalyticsDashboard.css";
 
 const TOUCHSTONE_PALETTE = [
   "#ff6b6b", "#ffa94d", "#ffd43b", "#51cf66",
@@ -57,9 +58,9 @@ export function AnalyticsDashboard({ topics, matches, touchstones, transcripts, 
   );
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+    <div className="analytics-dashboard-8ef476">
       {/* Overview KPI Strip */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 14 }}>
+      <div className="analytics-dashboard-2e5566">
         <StatCard label="Total Bits" value={stats.totalBits} color="var(--accent)" icon="🎯" />
         <StatCard label="Connections" value={stats.totalMatches} color="var(--teal)" icon="🔗" />
         <StatCard label="Touchstones" value={stats.totalTouchstones} color="var(--success)" icon="🌳" />
@@ -69,42 +70,36 @@ export function AnalyticsDashboard({ topics, matches, touchstones, transcripts, 
       </div>
 
       {/* Main 2-column responsive analytics grid */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(460px, 1fr))", gap: 16, alignItems: "start" }}>
+      <div className="analytics-dashboard-0b558f">
       {/* Bit Distribution — tags with 2+, scrollable */}
       {stats.filteredTags.length > 0 && (
         <div style={FULL_CARD_STYLE}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
-            <h3 style={{ ...SECTION_HEADER, marginBottom: 0 }}>Bit Distribution <span style={{ fontWeight: 500, fontSize: 11, color: "var(--text-muted)", textTransform: "none", marginLeft: 6 }}>{stats.filteredTags.length} tags</span></h3>
+          <div className="analytics-dashboard-725c2a">
+            <h3 style={{ ...SECTION_HEADER, marginBottom: 0 }}>Bit Distribution <span className="analytics-dashboard-0041ef">{stats.filteredTags.length} tags</span></h3>
             {onMergeTags && (
               <button
                 onClick={onMergeTags}
                 disabled={processing}
-                className="btn-sm"
-                style={{
-                  padding: "5px 12px",
-                  background: processing ? "var(--bg-elevated)" : "var(--teal-soft)",
-                  border: `1px solid ${processing ? "var(--border-subtle)" : "var(--teal)"}`,
-                  color: processing ? "var(--text-muted)" : "var(--teal)",
-                  fontSize: 11, fontWeight: 600, cursor: processing ? "default" : "pointer",
-                }}
+                className="btn-sm analytics-dashboard-a690ad"
+                style={{ background: processing ? "var(--bg-elevated)" : "var(--teal-soft)", border: `1px solid ${processing ? "var(--border-subtle)" : "var(--teal)"}`, color: processing ? "var(--text-muted)" : "var(--teal)", cursor: processing ? "default" : "pointer" }}
               >
                 {processing ? "Merging..." : "Merge Similar Tags"}
               </button>
             )}
           </div>
-          <div style={{ maxHeight: 300, overflowY: "auto", paddingRight: 6 }}>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: "6px 20px" }}>
+          <div className="analytics-dashboard-e8ddc6">
+            <div className="analytics-dashboard-61c289">
               {stats.filteredTags.map(([tag, count]) => {
                 const maxCount = stats.filteredTags[0]?.[1] || 1;
                 const pct = (count / maxCount) * 100;
                 const color = TOUCHSTONE_PALETTE[hashStr(tag) % TOUCHSTONE_PALETTE.length];
                 return (
-                  <div key={tag} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12 }}>
-                    <span style={{ color: "var(--text-secondary)", width: 110, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flexShrink: 0, textAlign: "right" }}>{tag}</span>
-                    <div style={{ flex: 1, background: "var(--bg-input)", border: "1px solid var(--border-subtle)", borderRadius: 4, height: 14, overflow: "hidden" }}>
-                      <div style={{ height: "100%", width: `${pct}%`, background: color, opacity: 0.85, borderRadius: 3, minWidth: 3 }} />
+                  <div className="analytics-dashboard-c78e82" key={tag}>
+                    <span className="analytics-dashboard-620b5b">{tag}</span>
+                    <div className="analytics-dashboard-4893a9">
+                      <div className="analytics-dashboard-e902df" style={{ width: `${pct}%`, background: color }} />
                     </div>
-                    <span style={{ color: "var(--text-primary)", fontWeight: 600, fontSize: 11, minWidth: 28, textAlign: "right", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{count}</span>
+                    <span className="analytics-dashboard-cd7948">{count}</span>
                   </div>
                 );
               })}
@@ -118,12 +113,12 @@ export function AnalyticsDashboard({ topics, matches, touchstones, transcripts, 
             }
             const groupArr = [...groups.entries()].sort((a, b) => b[1].length - a[1].length);
             return (
-              <div style={{ marginTop: 12, padding: "12px 14px", background: "var(--bg-input)", border: "1px solid var(--warning)", borderRadius: "var(--radius-md)" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, gap: 8, flexWrap: "wrap" }}>
-                  <span style={{ fontSize: 11, fontWeight: 700, color: "var(--warning)", textTransform: "uppercase", letterSpacing: 0.5 }}>
+              <div className="analytics-dashboard-741823">
+                <div className="analytics-dashboard-241252">
+                  <span className="analytics-dashboard-533242">
                     Dry-run preview · {tagMergePreview.proposals.length} merge{tagMergePreview.proposals.length !== 1 ? "s" : ""} → {groups.size} canonical · {tagMergePreview.unchanged} unchanged · {tagMergePreview.masterCount} master tags
                   </span>
-                  <span style={{ display: "flex", gap: 6 }}>
+                  <span className="analytics-dashboard-a60257">
                     <button
                       onClick={onConfirmMergePreview}
                       disabled={processing}
@@ -140,10 +135,10 @@ export function AnalyticsDashboard({ topics, matches, touchstones, transcripts, 
                     </button>
                   </span>
                 </div>
-                <div style={{ maxHeight: 280, overflowY: "auto", display: "flex", flexDirection: "column", gap: 4 }}>
+                <div className="analytics-dashboard-9b1340">
                   {groupArr.map(([into, props]) => (
-                    <div key={into} style={{ fontSize: 12, color: "var(--text-primary)", lineHeight: 1.5 }}>
-                      <span style={{ color: "var(--text-secondary)" }}>
+                    <div className="analytics-dashboard-e971b7" key={into}>
+                      <span className="analytics-dashboard-0f6b1e">
                         {props.map((p, i) => (
                           <span key={p.from} title={`${p.source}${p.score != null ? ` · ${(p.score * 100).toFixed(0)}%` : ""}`}>
                             {i > 0 && ", "}
@@ -151,23 +146,23 @@ export function AnalyticsDashboard({ topics, matches, touchstones, transcripts, 
                           </span>
                         ))}
                       </span>
-                      <span style={{ color: "var(--text-muted)" }}> → </span>
-                      <span style={{ color: "var(--warning)", fontWeight: 600 }}>{into}</span>
+                      <span className="analytics-dashboard-bf4b67"> → </span>
+                      <span className="analytics-dashboard-da1c1b">{into}</span>
                     </div>
                   ))}
                 </div>
-                <div style={{ marginTop: 8, fontSize: 11, color: "var(--text-muted)", display: "flex", gap: 12 }}>
-                  <span><span style={{ color: "var(--info)" }}>■</span> lexical</span>
-                  <span><span style={{ color: "var(--success)" }}>■</span> master-exact</span>
-                  <span><span style={{ color: "var(--text-primary)" }}>■</span> embedding-assigned</span>
+                <div className="analytics-dashboard-e2e540">
+                  <span><span className="analytics-dashboard-62e782">■</span> lexical</span>
+                  <span><span className="analytics-dashboard-2ab631">■</span> master-exact</span>
+                  <span><span className="analytics-dashboard-29dc4c">■</span> embedding-assigned</span>
                 </div>
               </div>
             );
           })()}
           {tagMergeResult && tagMergeResult.length > 0 && (
-            <div style={{ marginTop: 12, padding: "10px 12px", background: "var(--success-soft)", border: "1px solid var(--success)", borderRadius: "var(--radius-md)" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-                <span style={{ fontSize: 11, fontWeight: 700, color: "var(--success)", textTransform: "uppercase", letterSpacing: 0.5 }}>
+            <div className="analytics-dashboard-b7f60a">
+              <div className="analytics-dashboard-8d7976">
+                <span className="analytics-dashboard-e115b1">
                   Merged {tagMergeResult.length} tag group{tagMergeResult.length !== 1 ? "s" : ""}
                 </span>
                 <button
@@ -177,9 +172,9 @@ export function AnalyticsDashboard({ topics, matches, touchstones, transcripts, 
                   dismiss
                 </button>
               </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+              <div className="analytics-dashboard-5c5eae">
                 {tagMergeResult.map((desc, i) => (
-                  <div key={i} style={{ fontSize: 11, color: "var(--text-secondary)", fontFamily: "var(--font-mono)" }}>
+                  <div className="analytics-dashboard-81947f" key={i}>
                     {desc}
                   </div>
                 ))}
@@ -192,13 +187,13 @@ export function AnalyticsDashboard({ topics, matches, touchstones, transcripts, 
       {/* Connection Analysis */}
       <div style={CARD_STYLE}>
         <h3 style={SECTION_HEADER}>Connection Analysis</h3>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: 12 }}>
+        <div className="analytics-dashboard-6301ff">
           {Object.entries(stats.relationshipDistribution).map(([relationship, count]) => (
-            <div key={relationship} style={{ textAlign: "center", padding: "10px 8px", background: "var(--bg-input)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)" }}>
-              <div style={{ fontSize: 11, color: "var(--text-muted)", marginBottom: 4, textTransform: "capitalize" }}>
+            <div className="analytics-dashboard-e37f60" key={relationship}>
+              <div className="analytics-dashboard-3bcf56">
                 {relationship.replace(/_/g, " ")}
               </div>
-              <div style={{ fontSize: 22, fontWeight: 700, color: "var(--teal)", fontVariantNumeric: "tabular-nums" }}>{count}</div>
+              <div className="analytics-dashboard-95e50a">{count}</div>
             </div>
           ))}
         </div>
@@ -207,7 +202,7 @@ export function AnalyticsDashboard({ topics, matches, touchstones, transcripts, 
       {/* Vault Health */}
       <div style={CARD_STYLE}>
         <h3 style={SECTION_HEADER}>Vault Health</h3>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+        <div className="analytics-dashboard-f78060">
           <HealthMetric label="Connection Density" value={stats.connectionDensity} description="% of bits with matches" />
           <HealthMetric label="Merge Potential" value={stats.mergePotential} description="% of bits could be merged" />
           <HealthMetric label="Coverage" value={stats.coverage} description="% bits in positions/analysis" />
@@ -219,24 +214,19 @@ export function AnalyticsDashboard({ topics, matches, touchstones, transcripts, 
       {stats.commonTransitions.length > 0 && (
         <div style={FULL_CARD_STYLE}>
           <h3 style={SECTION_HEADER}>Set Flow</h3>
-          <div style={{ fontSize: 11, color: "var(--text-muted)", marginBottom: 10 }}>
+          <div className="analytics-dashboard-be1075">
             Directed touchstone transitions across sets — bar fill = frequency
           </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <div className="analytics-dashboard-ef1f3a">
             {stats.commonTransitions.map((t, idx) => (
-              <div key={idx} style={{ position: "relative", borderRadius: 6, overflow: "hidden", background: "var(--bg-input)", border: "1px solid var(--border-subtle)" }}>
-                <div style={{
-                  position: "absolute", inset: 0,
-                  width: `${t.percentage}%`,
-                  background: "var(--warning-soft)",
-                  borderRadius: 6,
-                }} />
-                <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 8, fontSize: 12, padding: "7px 12px" }}>
-                  <span style={{ color: "var(--text-primary)", fontWeight: 600, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.fromName}</span>
-                  <span style={{ color: "var(--warning)", flexShrink: 0, fontWeight: 700 }}>→</span>
-                  <span style={{ color: "var(--text-primary)", fontWeight: 600, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.toName}</span>
-                  <span style={{ color: "var(--info)", fontWeight: 700, flexShrink: 0, fontSize: 11, fontVariantNumeric: "tabular-nums" }}>{t.count}x</span>
-                  <span style={{ color: "var(--warning)", fontWeight: 700, fontSize: 11, flexShrink: 0, minWidth: 36, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{t.percentage}%</span>
+              <div className="analytics-dashboard-03c102" key={idx}>
+                <div className="analytics-dashboard-f26160" style={{ width: `${t.percentage}%` }} />
+                <div className="analytics-dashboard-58fe67">
+                  <span className="analytics-dashboard-af9755">{t.fromName}</span>
+                  <span className="analytics-dashboard-8d0d0c">→</span>
+                  <span className="analytics-dashboard-af9755">{t.toName}</span>
+                  <span className="analytics-dashboard-bdf324">{t.count}x</span>
+                  <span className="analytics-dashboard-61aa44">{t.percentage}%</span>
                 </div>
               </div>
             ))}
@@ -253,10 +243,10 @@ export function AnalyticsDashboard({ topics, matches, touchstones, transcripts, 
  */
 function StatCard({ label, value, color, icon }) {
   return (
-    <div style={{ background: "var(--bg-surface)", border: "1px solid var(--border-subtle)", borderRadius: "var(--radius-lg)", padding: "16px 18px", textAlign: "center" }}>
-      <div style={{ fontSize: 24, marginBottom: 6 }}>{icon}</div>
-      <div style={{ fontSize: 28, fontWeight: 800, color, marginBottom: 4, fontVariantNumeric: "tabular-nums" }}>{value}</div>
-      <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.6px" }}>{label}</div>
+    <div className="analytics-dashboard-aab608">
+      <div className="analytics-dashboard-70e6ec">{icon}</div>
+      <div className="analytics-dashboard-fa3d71" style={{ color }}>{value}</div>
+      <div className="analytics-dashboard-18bc28">{label}</div>
     </div>
   );
 }
@@ -268,14 +258,14 @@ function HealthMetric({ label, value, description }) {
   const getColor = (v) => v >= 75 ? "var(--success)" : v >= 50 ? "var(--warning)" : "var(--danger)";
   return (
     <div>
-      <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text-primary)", marginBottom: 6 }}>{label}</div>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
-        <div style={{ flex: 1, background: "var(--bg-input)", border: "1px solid var(--border-subtle)", borderRadius: 4, height: 8, overflow: "hidden" }}>
-          <div style={{ height: "100%", width: `${Math.min(100, value)}%`, background: getColor(value), transition: "all 0.3s" }} />
+      <div className="analytics-dashboard-9a722b">{label}</div>
+      <div className="analytics-dashboard-7cd7e0">
+        <div className="analytics-dashboard-e324a2">
+          <div className="analytics-dashboard-89e4b9" style={{ width: `${Math.min(100, value)}%`, background: getColor(value) }} />
         </div>
-        <div style={{ fontSize: 12, fontWeight: 700, color: getColor(value), minWidth: 34, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{Math.round(value)}%</div>
+        <div className="analytics-dashboard-2bec2b" style={{ color: getColor(value) }}>{Math.round(value)}%</div>
       </div>
-      <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{description}</div>
+      <div className="analytics-dashboard-5b26bf">{description}</div>
     </div>
   );
 }

@@ -263,6 +263,59 @@ async def parse_transcript_indexed(
     return utts, extracted
 
 
+MIN_GAP_CHARS = 40  # ignore slivers between bits (applause, "thank you", whitespace)
+# Transcript scaffolding that is never comedy: the "# title" heading and the "[[audio.m4a]]" link
+_SCAFFOLD_LINE_RE = re.compile(r"(?m)^[ \t]*(?:#.*|\[\[.*\]\])[ \t]*$")
+
+
+def uncovered_gaps(text: str, covered: list[tuple[int, int]], min_chars: int = MIN_GAP_CHARS) -> list[tuple[int, int]]:
+    """Character spans of `text` not covered by any (start, end) range, trimmed of
+    surrounding whitespace, keeping only spans with at least `min_chars` of content."""
+    n = len(text)
+    gaps, pos = [], 0
+    for a, b in sorted((max(0, a), min(n, b)) for a, b in covered if b > a):
+        if a > pos:
+            gaps.append((pos, a))
+        pos = max(pos, b)
+    if pos < n:
+        gaps.append((pos, n))
+    out = []
+    for a, b in gaps:
+        seg = text[a:b]
+        lead = len(seg) - len(seg.lstrip())
+        trail = len(seg) - len(seg.rstrip())
+        if len(_SCAFFOLD_LINE_RE.sub("", seg).strip()) >= min_chars:
+            out.append((a + lead, b - trail))
+    return out
+
+
+async def parse_transcript_gaps(
+    transcript_text: str,
+    transcript_id: str,
+    source_file: str,
+    covered: list[tuple[int, int]],
+    model: str | None = None,
+    granularity: str = "standard",
+) -> list[dict]:
+    """Parse only the uncovered gaps of a partly parsed transcript; offsets are mapped
+    back onto the full text, so new bits never overlap existing ones."""
+    extracted: list[dict] = []
+    for start, end in uncovered_gaps(transcript_text, covered):
+        _, bits = await parse_transcript_indexed(
+            transcript_text=transcript_text[start:end],
+            transcript_id=transcript_id,
+            source_file=source_file,
+            model=model,
+            granularity=granularity,
+        )
+        for b in bits:
+            b["start_char"] += start
+            b["end_char"] += start
+            b["full_text"] = transcript_text[b["start_char"] : b["end_char"]]
+            extracted.append(b)
+    return extracted
+
+
 def save_parsed_transcript(
     conn: sqlite3.Connection,
     transcript_id: str,

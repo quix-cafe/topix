@@ -20,7 +20,7 @@ from app.config import settings
 from app.db.connection import get_conn, rebuild_bit_fts
 from app.ml.clustering import edge_score
 from app.ml.embeddings import sync_bit_embeddings
-from app.ml.parser import parse_transcript_indexed
+from app.ml.parser import parse_transcript_gaps, parse_transcript_indexed
 from app.ml.retrieval import find_hybrid_bit_candidates, find_nearest_touchstones
 
 router = APIRouter(tags=["engine"])
@@ -29,23 +29,38 @@ router = APIRouter(tags=["engine"])
 # ─── 1. Single-Pass Sentence-Indexed Parser (v1 bit shape) ────────────────────
 
 
+class CharRange(BaseModel):
+    startChar: int
+    endChar: int
+
+
 class V2ParseRequest(BaseModel):
     transcriptId: str
     sourceFile: str
     text: str
-    model: str | None = None
+    model: str | None = None  # Ollama model, or claude / gemini[:model-effort] via passthru
     granularity: str = "fine"
+    # Already-parsed spans: when given, only the uncovered gaps are parsed
+    coveredRanges: list[CharRange] | None = None
 
 
 @router.post("/parse")
 async def v2_parse_transcript(req: V2ParseRequest) -> dict:
-    utts, bits = await parse_transcript_indexed(
-        transcript_text=req.text,
-        transcript_id=req.transcriptId,
-        source_file=req.sourceFile,
-        model=req.model,
-        granularity=req.granularity,
-    )
+    covered = [(r.startChar, r.endChar) for r in (req.coveredRanges or [])]
+    if covered:
+        bits = await parse_transcript_gaps(
+            req.text, req.transcriptId, req.sourceFile, covered, model=req.model, granularity=req.granularity
+        )
+        utterance_count = None
+    else:
+        utts, bits = await parse_transcript_indexed(
+            transcript_text=req.text,
+            transcript_id=req.transcriptId,
+            source_file=req.sourceFile,
+            model=req.model,
+            granularity=req.granularity,
+        )
+        utterance_count = len(utts)
     v1_bits = [
         {
             "id": b["id"],
@@ -66,12 +81,19 @@ async def v2_parse_transcript(req: V2ParseRequest) -> dict:
         }
         for b in bits
     ]
-    covered = sum(b["end_char"] - b["start_char"] for b in bits)
-    coverage_pct = min(100, round((covered / max(1, len(req.text))) * 100))
+    spans = sorted(covered + [(b["start_char"], b["end_char"]) for b in bits])
+    covered_chars, pos = 0, 0
+    for a, b in spans:  # union length
+        a = max(a, pos)
+        if b > a:
+            covered_chars += b - a
+            pos = b
+    coverage_pct = min(100, round((covered_chars / max(1, len(req.text))) * 100))
     return {
         "bits": v1_bits,
-        "utterances": len(utts),
+        "utterances": utterance_count,
         "coveragePercent": coverage_pct,
+        "gapParse": bool(covered),
     }
 
 

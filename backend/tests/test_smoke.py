@@ -15,6 +15,21 @@ from app.ml.parser import parse_transcript_indexed
 from app.ml.retrieval import find_hybrid_bit_candidates
 
 
+def run_unit_checks() -> None:
+    from app.ml.llm import extract_json_object, parse_passthru_model
+    from app.ml.parser import uncovered_gaps
+
+    assert parse_passthru_model("qwen3.5:9b") is None
+    assert parse_passthru_model("gemini:neon-high") == ("gemini", "neon", "high")
+    assert parse_passthru_model("claude") == ("claude", None, None)
+    assert extract_json_object('<think>x</think>```json\n{"a": 1}\n``` ok') == '{"a": 1}'
+    text = "# heading line\n\n" + "joke " * 20 + "\n\n[[audio.m4a]]\n"
+    start = text.index("joke")
+    assert uncovered_gaps(text, [(start, start + 100)]) == []          # only scaffolding left
+    assert uncovered_gaps(text, []) == [(0, len(text.rstrip()))]
+    print("UNIT CHECKS: ok")
+
+
 async def run_offline_smoke() -> str:
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
@@ -129,6 +144,7 @@ async def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--live", action="store_true", help="Also run live Ollama structured parse & match test")
     args = parser.parse_args()
+    run_unit_checks()
     sample_bit_id = await run_offline_smoke()
     if args.live:
         await run_live_ollama_smoke(sample_bit_id)

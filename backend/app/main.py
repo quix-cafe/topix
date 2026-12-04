@@ -21,6 +21,7 @@ from app.routes import (
     llm,
     notes_import,
     obsidian,
+    ollama_proxy,
     search,
     state,
     system,
@@ -66,7 +67,7 @@ async def service_error_handler(_request: Request, exc: ServiceError) -> JSONRes
 
 
 # Local machine endpoints under `/api/*` (ported from the legacy Node server.js contract)
-for local_router in (audio_files.router, notes_import.router, llm.router, obsidian.router):
+for local_router in (audio_files.router, notes_import.router, llm.router, obsidian.router, ollama_proxy.router):
     app.include_router(local_router, prefix="/api")
 
 # v2 engine + SQLite API under `/api/v2/*`

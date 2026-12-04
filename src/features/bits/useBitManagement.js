@@ -1,5 +1,6 @@
 import { useCallback } from "react";
-import { callOllama, callOllamaStream, uid } from "../../llm/ollama";
+import { callOllama, uid } from "../../llm/ollama";
+import { parseTranscriptV2 } from "../../api/engine";
 import { SYSTEM_PARSE_V3 } from "../../llm/prompts";
 import { saveVaultState } from "../../storage/database";
 
@@ -77,118 +78,48 @@ export function useBitManagement(ctx, matchBitLiveRef, setApprovedGaps, embeddin
     set('streamingProgress', { status: "parsing", currentBit: 0, totalBits: 0, streamedText: "", transcriptName: sourceFile });
     update('foundBits', () => []);
 
-    // Get the full transcript text for position reconciliation
+    // Server-side gap parse: everything outside [startChar, endChar] is marked covered,
+    // so the server parses exactly this gap and returns bits at exact, verbatim offsets.
     const transcript = s.transcripts.find((tr) => tr.name === sourceFile || tr.id === transcriptId);
-    const cleanTranscript = transcript ? transcript.text.replace(/\n/g, " ") : "";
-
+    const MIN_REMAINING_CHARS = 40; // leftovers smaller than this aren't reported as uncovered
     const allFoundBits = [];
     let error = null;
-    let totalBitCount = 0;
-
-    // Parse in a loop: after each LLM call, check for remaining uncovered gap text
-    // and re-parse until the entire gap is covered (or no progress is made)
     let remainingStart = startChar;
-    const MAX_PASSES = 5;
-    const MIN_REMAINING_CHARS = 40; // Don't re-parse tiny leftover fragments
-
-    for (let pass = 0; pass < MAX_PASSES; pass++) {
-      if (remainingStart >= endChar - MIN_REMAINING_CHARS) break;
-
-      const currentGapText = cleanTranscript
-        ? cleanTranscript.substring(remainingStart, endChar)
-        : (pass === 0 ? fullText : fullText.substring(remainingStart - startChar));
-
-      if (currentGapText.trim().length < MIN_REMAINING_CHARS) break;
-
-      const passLabel = pass > 0 ? ` (pass ${pass + 1}, remaining ${endChar - remainingStart} chars)` : "";
-      set('status', `Re-parsing gap (${gapSize} chars) in "${sourceFile}"${passLabel}...`);
-
-      const passBits = [];
-
-      await new Promise((resolve) => {
-        callOllamaStream(
-          SYSTEM_PARSE_V3,
-          `Parse this comedy transcript excerpt:\n\n${currentGapText}`,
-          {
-            onChunk: (fullAccumulatedText) => {
-              update('streamingProgress', (prev) => ({ ...prev, streamedText: fullAccumulatedText.slice(-1600) }));
-            },
-            onBitFound: (bit, count) => {
-              totalBitCount++;
-              update('streamingProgress', (prev) => ({ ...prev, currentBit: totalBitCount }));
-              const llmStart = remainingStart + (bit.textPosition?.startChar || 0);
-              const llmEnd = remainingStart + (bit.textPosition?.endChar || (bit.fullText?.length || 0));
-              const llmText = (bit.fullText || "").trim();
-
-              // Reconcile: LLM's fullText and position are both approximate.
-              let finalStart = llmStart, finalEnd = llmEnd, finalText = bit.fullText;
-
-              if (cleanTranscript && llmText) {
-                // Try exact match within the current gap region first (most constrained)
-                const gapExact = currentGapText.indexOf(llmText);
-                if (gapExact !== -1) {
-                  finalStart = remainingStart + gapExact;
-                  finalEnd = finalStart + llmText.length;
-                  finalText = llmText;
-                } else {
-                  // Try exact match anywhere in transcript
-                  const exactPos = cleanTranscript.indexOf(llmText);
-                  if (exactPos !== -1 && exactPos >= remainingStart && exactPos < endChar) {
-                    finalStart = exactPos;
-                    finalEnd = exactPos + llmText.length;
-                    finalText = llmText;
-                  } else {
-                    // LLM text doesn't match transcript exactly — use transcript text at LLM's position
-                    // Clamp to gap bounds
-                    finalStart = Math.max(remainingStart, Math.min(llmStart, endChar));
-                    finalEnd = Math.max(finalStart, Math.min(llmEnd, endChar));
-                    if (finalEnd > finalStart) {
-                      finalText = cleanTranscript.substring(finalStart, finalEnd);
-                    }
-                  }
-                }
-              }
-
-              const newBit = {
-                id: uid(),
-                title: bit.title || `Untitled bit ${totalBitCount}`,
-                summary: bit.summary || "",
-                fullText: finalText,
-                tags: bit.tags || [],
-                keywords: bit.keywords || [],
-                textPosition: { startChar: finalStart, endChar: finalEnd },
-                sourceFile,
-                transcriptId,
-                editHistory: [{ timestamp: Date.now(), action: "reparse_gap", details: { startChar: finalStart, endChar: finalEnd } }],
-              };
-              passBits.push(newBit);
-              allFoundBits.push(newBit);
-              update('foundBits', (prev) => [...prev, newBit]);
-
-              const latest = stateRef.current;
-              const updatedTopics = [...latest.topics, newBit];
-              dispatch({ type: 'MERGE', payload: { topics: updatedTopics } });
-              saveVaultState({ topics: updatedTopics, matches: latest.matches, transcripts: latest.transcripts, touchstones: latest.touchstones }).catch(console.error);
-            },
-            onFrozen: () => resolve(),
-            onError: (err) => { error = err; resolve(); },
-            onDebug: s.debugMode ? addDebugEntry : null,
-          },
-          s.selectedModel,
-          null,
-          30000,
-        ).then(() => resolve()).catch((err) => { error = err; resolve(); });
+    try {
+      const text = transcript ? transcript.text : fullText;
+      const offset = transcript ? 0 : startChar;
+      const covered = transcript
+        ? [{ startChar: 0, endChar: startChar }, { startChar: endChar, endChar: text.length }].filter((r) => r.endChar > r.startChar)
+        : [];
+      const res = await parseTranscriptV2({
+        transcriptId: transcriptId || transcript?.id || "",
+        sourceFile,
+        text,
+        model: s.selectedModel,
+        coveredRanges: covered,
       });
-
-      if (error) break;
-      if (passBits.length === 0) break; // LLM found nothing — stop
-
-      // Advance remainingStart past all bits found in this pass
-      const maxEndFound = Math.max(...passBits.map(b => b.textPosition.endChar));
-      if (maxEndFound <= remainingStart) break; // No progress — stop
-      remainingStart = maxEndFound;
-
-      console.log(`[ReParseGap] Pass ${pass + 1}: found ${passBits.length} bit(s), covered up to ${remainingStart}/${endChar}`);
+      for (const bit of res?.bits || []) {
+        const startPos = bit.textPosition.startChar + offset;
+        const endPos = bit.textPosition.endChar + offset;
+        allFoundBits.push({
+          ...bit,
+          id: uid(),
+          textPosition: { startChar: startPos, endChar: endPos },
+          sourceFile,
+          transcriptId,
+          editHistory: [{ timestamp: Date.now(), action: "reparse_gap", details: { startChar: startPos, endChar: endPos } }],
+        });
+      }
+      if (allFoundBits.length > 0) {
+        update('foundBits', () => allFoundBits);
+        const latest = stateRef.current;
+        const updatedTopics = [...latest.topics, ...allFoundBits];
+        dispatch({ type: 'MERGE', payload: { topics: updatedTopics } });
+        saveVaultState({ topics: updatedTopics, matches: latest.matches, transcripts: latest.transcripts, touchstones: latest.touchstones }).catch(console.error);
+        remainingStart = Math.max(startChar, ...allFoundBits.map((b) => b.textPosition.endChar));
+      }
+    } catch (err) {
+      error = err;
     }
 
     set('streamingProgress', null);

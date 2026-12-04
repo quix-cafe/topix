@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef } from "react";
-import { detectTouchstones } from "../../engine/touchstoneDetector";
 import { detectTouchstonesLeidenV2 } from "../../api/engine";
 import { assembleAndMergeTouchstones } from "../../engine/touchstoneAssembler";
 import { autoRelateTouchstones } from "../../engine/flowRelations";
@@ -43,26 +42,22 @@ export function useTouchstoneDetection(ctx, { topics, matches, processing }) {
     if (!s.topics || s.topics.length < 2) return;
     const keyOf = (ts) => [...ts.bitIds].sort().join(",");
 
+    // Server-side Leiden clustering. If the backend can't answer, keep the current
+    // touchstones rather than re-clustering with a different algorithm.
+    const engineLabel = "Leiden v2";
     let detected = null;
-    let engineLabel = "Union-Find";
-    try {
-      detected = await detectTouchstonesLeidenV2({ topics: s.topics, matches: s.matches || [], minFrequency: 2 });
-      if (detected) engineLabel = "Leiden v2";
-    } catch (err) {
-      // Retry once in case uvicorn was mid-reload
+    let lastErr = null;
+    for (let attempt = 0; attempt < 2 && !detected; attempt++) {
+      if (attempt > 0) await new Promise((r) => setTimeout(r, 1200)); // uvicorn may be mid-reload
       try {
-        await new Promise((r) => setTimeout(r, 1200));
         detected = await detectTouchstonesLeidenV2({ topics: s.topics, matches: s.matches || [], minFrequency: 2 });
-        if (detected) engineLabel = "Leiden v2";
-      } catch (err2) {
-        console.warn("[Touchstones v2] Leiden unavailable, falling back to Union-Find:", err2.message);
+      } catch (err) {
+        lastErr = err;
       }
     }
     if (!detected) {
-      detected = detectTouchstones(s.topics, s.matches || [], 2);
-      if (detected?.possible) {
-        detected.possible = detected.possible.filter((ts) => (ts.bitIds?.length || 0) <= 60);
-      }
+      set('status', `Touchstone detection unavailable (${lastErr?.message || "backend offline"}) — existing touchstones kept.`);
+      return;
     }
 
     const latest = stateRef.current;
@@ -127,20 +122,14 @@ export function useTouchstoneDetection(ctx, { topics, matches, processing }) {
 
       const keyOf = (ts) => [...ts.bitIds].sort().join(",");
 
-      // ── Detection (Leiden v2 with automatic Union-Find fallback) + assembly ──
+      // ── Detection (server-side Leiden) + assembly; on failure keep current touchstones ──
       let detected = null;
       try {
         detected = await detectTouchstonesLeidenV2({ topics, matches, minFrequency: 2 });
       } catch (err) {
-        console.warn("[Touchstones v2] Auto-detect falling back to Union-Find:", err.message);
+        console.warn("[Touchstones] Auto-detect skipped (backend unavailable):", err.message);
       }
-      if (cancelled) return;
-      if (!detected) {
-        detected = detectTouchstones(topics, matches, 2);
-        if (detected?.possible) {
-          detected.possible = detected.possible.filter((ts) => (ts.bitIds?.length || 0) <= 60);
-        }
-      }
+      if (cancelled || !detected) return;
       const prev = stateRef.current.touchstones || {};
       const assembled = assembleAndMergeTouchstones({ detected, previousTouchstones: prev, topics, matches, findCachedName });
       assembled._unlinkedPairs = prev._unlinkedPairs || [];

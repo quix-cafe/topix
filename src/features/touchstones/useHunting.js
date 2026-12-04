@@ -2,14 +2,12 @@ import { useCallback } from "react";
 import { callOllama, uid } from "../../llm/ollama";
 import { SYSTEM_HUNT_BATCH } from "../../llm/prompts";
 
-import { findSimilarBits } from "../../engine/similaritySearch";
-import { embedText } from "../../engine/embeddings";
 import { runHuntBatches } from "../../engine/huntRunner";
 import { recalcMatchScores } from "../../engine/touchstoneDetector";
 import { getHybridCandidatesV2 } from "../../api/engine";
 
 export function useHunting(ctx) {
-  const { dispatch, stateRef, addDebugEntry, embeddingStore, huntControllerRef } = ctx;
+  const { dispatch, stateRef, addDebugEntry, huntControllerRef } = ctx;
   const set = (field, value) => dispatch({ type: 'SET', field, value });
   const update = (field, fn) => dispatch({ type: 'UPDATE', field, fn });
 
@@ -235,7 +233,6 @@ export function useHunting(ctx) {
 
     const existingPairs = new Set(s.matches.map((m) => [m.sourceId, m.targetId].sort().join(':')));
 
-    let useEmbeddings = false;
     let hybridCandidatesByBitId = null;
     const embModel = stateRef.current.embeddingModel || "qwen3-embedding:0.6b";
 
@@ -257,21 +254,12 @@ export function useHunting(ctx) {
         });
       }
     } catch (err) {
-      console.warn("[Hunt v2] Hybrid retrieval unavailable, falling back to browser embeddings:", err.message);
+      console.warn("[Hunt] Hybrid retrieval failed:", err.message);
     }
-
     if (!hybridCandidatesByBitId) {
-      try {
-        set('status', `Embedding ${s.topics.length} bits...`);
-        await embeddingStore.ensureEmbeddings(s.topics, embModel, ({ done, total, status }) => {
-          set('status', status);
-          set('embeddingStatus', { cached: done, total });
-        });
-        useEmbeddings = true;
-      } catch (err) {
-        console.warn("[Hunt] Embedding failed, falling back to text search:", err.message);
-        set('status', "Embeddings unavailable, using text-based search...");
-      }
+      set('huntProgress', { current: 0, total: 0, found: 0, status: 'Hunt needs the backend (hybrid retrieval unavailable) — try again once it is running.' });
+      set('status', 'Hunt stopped: hybrid retrieval unavailable.');
+      return;
     }
 
     const bitsById = new Map(s.topics.map(b => [b.id, b]));
@@ -280,26 +268,11 @@ export function useHunting(ctx) {
       const crossTranscript = s.topics.filter((b) => b.sourceFile !== bit.sourceFile);
       if (crossTranscript.length === 0) continue;
 
-      let candidates;
-      if (hybridCandidatesByBitId) {
-        const crossIds = new Set(crossTranscript.map(b => b.id));
-        candidates = (hybridCandidatesByBitId[bit.id] || [])
-          .filter(n => crossIds.has(n.bitId))
-          .filter(n => !existingPairs.has([bit.id, n.bitId].sort().join(':')))
-          .map(n => bitsById.get(n.bitId)).filter(Boolean);
-      } else if (useEmbeddings) {
-        const excludeIds = new Set(s.topics.filter(b => b.sourceFile === bit.sourceFile).map(b => b.id));
-        const crossIds = new Set(crossTranscript.map(b => b.id));
-        const neighbors = embeddingStore.findNearest(bit.id, 16, excludeIds);
-        candidates = neighbors
-          .filter(n => n.score >= 0.6 && crossIds.has(n.bitId))
-          .filter(n => !existingPairs.has([bit.id, n.bitId].sort().join(':')))
-          .map(n => bitsById.get(n.bitId)).filter(Boolean);
-      } else {
-        candidates = findSimilarBits(bit, crossTranscript, 0.05)
-          .filter((r) => !existingPairs.has([bit.id, r.bit.id].sort().join(':')))
-          .map(r => r.bit);
-      }
+      const crossIds = new Set(crossTranscript.map(b => b.id));
+      const candidates = (hybridCandidatesByBitId[bit.id] || [])
+        .filter(n => crossIds.has(n.bitId))
+        .filter(n => !existingPairs.has([bit.id, n.bitId].sort().join(':')))
+        .map(n => bitsById.get(n.bitId)).filter(Boolean);
 
       for (let i = 0; i < candidates.length; i += 5) {
         const chunk = candidates.slice(i, i + 5);
@@ -356,7 +329,6 @@ export function useHunting(ctx) {
 
     const existingPairs = new Set(s.matches.map((m) => [m.sourceId, m.targetId].sort().join(':')));
 
-    let useEmbeddings = false;
     let hybridCandidatesByBitId = null;
     const embModel = stateRef.current.embeddingModel || "qwen3-embedding:0.6b";
     const allBits = [...trBits, ...otherBits];
@@ -375,42 +347,22 @@ export function useHunting(ctx) {
         set('embeddingStatus', { cached: allBits.length, total: allBits.length });
       }
     } catch (err) {
-      console.warn("[HuntTranscript v2] Falling back to browser embeddings:", err.message);
+      console.warn("[HuntTranscript] Hybrid retrieval failed:", err.message);
     }
-
     if (!hybridCandidatesByBitId) {
-      try {
-        set('status', `Embedding ${allBits.length} bits...`);
-        await embeddingStore.ensureEmbeddings(allBits, embModel, ({ done, total, status }) => {
-          set('status', status);
-          set('embeddingStatus', { cached: done, total });
-        });
-        useEmbeddings = true;
-      } catch (err) { console.warn("[HuntTranscript] Embedding failed, falling back to text search:", err.message); }
+      set('huntProgress', { current: 0, total: 0, found: 0, status: 'Hunt needs the backend (hybrid retrieval unavailable) — try again once it is running.' });
+      set('status', 'Hunt stopped: hybrid retrieval unavailable.');
+      return;
     }
 
     const bitsById = new Map(s.topics.map(b => [b.id, b]));
     const batches = [];
     for (const bit of trBits) {
-      let candidates;
-      if (hybridCandidatesByBitId) {
-        const sameFileIds = new Set(trBits.map(b => b.id));
-        candidates = (hybridCandidatesByBitId[bit.id] || [])
-          .filter(n => !sameFileIds.has(n.bitId))
-          .filter(n => !existingPairs.has([bit.id, n.bitId].sort().join(':')))
-          .map(n => bitsById.get(n.bitId)).filter(Boolean);
-      } else if (useEmbeddings) {
-        const sameFileIds = new Set(trBits.map(b => b.id));
-        const neighbors = embeddingStore.findNearest(bit.id, 8, sameFileIds);
-        candidates = neighbors
-          .filter(n => n.score >= 0.55)
-          .filter(n => !existingPairs.has([bit.id, n.bitId].sort().join(':')))
-          .map(n => bitsById.get(n.bitId)).filter(Boolean);
-      } else {
-        candidates = findSimilarBits(bit, otherBits, 0.05)
-          .filter((r) => !existingPairs.has([bit.id, r.bit.id].sort().join(':')))
-          .map(r => r.bit);
-      }
+      const sameFileIds = new Set(trBits.map(b => b.id));
+      const candidates = (hybridCandidatesByBitId[bit.id] || [])
+        .filter(n => !sameFileIds.has(n.bitId))
+        .filter(n => !existingPairs.has([bit.id, n.bitId].sort().join(':')))
+        .map(n => bitsById.get(n.bitId)).filter(Boolean);
 
       for (let i = 0; i < candidates.length; i += 5) {
         const chunk = candidates.slice(i, i + 5);
@@ -462,22 +414,25 @@ export function useHunting(ctx) {
       const newBitWords = (newBit.fullText || "").split(/\s+/).length;
       if (newBitWords < 15) return;
 
+      // Server hybrid retrieval (dense + BM25) over the mirrored corpus; the new bit is
+      // embedded server-side on the way in.
       let candidates;
       try {
-        set('status', `Matching "${newBit.title}" — computing embeddings...`);
-        const embModel = stateRef.current.embeddingModel;
-        const embedStr = `Title: ${newBit.title || ""}\nSummary: ${newBit.summary || ""}\nText: ${(newBit.fullText || "").slice(0, 1600)}`;
-        const vec = await embedText(embedStr, embModel);
-        embeddingStore.set(newBit.id, vec, embModel);
-        const sameFileIds = new Set(existingTopics.filter(b => b.sourceFile === newBit.sourceFile).map(b => b.id));
-        sameFileIds.add(newBit.id);
-        const neighbors = embeddingStore.findNearestByVector(vec, 10, sameFileIds);
-        candidates = neighbors.filter(n => n.score >= 0.65).map(n => existingTopics.find(b => b.id === n.bitId)).filter(Boolean);
-        set('status', `Matching "${newBit.title}" — ${candidates.length} embedding candidates found`);
-      } catch {
-        const preFilterThreshold = newBitWords < 40 ? 0.3 : 0.15;
-        candidates = findSimilarBits(newBit, crossTranscript, preFilterThreshold).slice(0, 10).map((r) => r.bit);
-        set('status', `Matching "${newBit.title}" — ${candidates.length} text-similarity candidates`);
+        set('status', `Matching "${newBit.title}" — finding candidates...`);
+        const res = await getHybridCandidatesV2({
+          bits: [newBit],
+          queryBitIds: [newBit.id],
+          topK: 10,
+          crossTranscriptOnly: true,
+          embedModel: stateRef.current.embeddingModel || "qwen3-embedding:0.6b",
+          signal,
+        });
+        const byId = new Map(crossTranscript.map((b) => [b.id, b]));
+        candidates = (res?.candidatesByBitId?.[newBit.id] || []).map((n) => byId.get(n.bitId)).filter(Boolean);
+        set('status', `Matching "${newBit.title}" — ${candidates.length} candidates`);
+      } catch (err) {
+        if (err.name !== "AbortError") console.warn("[MatchLive] Candidate retrieval failed; skipping live match:", err.message);
+        return;
       }
 
       // Filter out very short candidates

@@ -18,6 +18,42 @@ T = TypeVar("T", bound=BaseModel)
 _gpu_lock = asyncio.Lock()
 
 
+PASSTHRU_MODEL_RE = re.compile(r"^(claude|gemini)(?:[:/](.+))?$", re.IGNORECASE)
+
+
+def parse_passthru_model(model: str | None) -> tuple[str, str | None, str | None] | None:
+    """'gemini:neon-high' → ('gemini', 'neon', 'high'); 'claude' → ('claude', None, None); Ollama names → None."""
+    m = PASSTHRU_MODEL_RE.match((model or "").strip())
+    if not m:
+        return None
+    provider, variant = m.group(1).lower(), m.group(2)
+    if provider != "gemini" or not variant:
+        return provider, None, None
+    gemini_model, _, effort = variant.partition("-")
+    return provider, gemini_model or None, effort or None
+
+
+def extract_json_object(raw: str) -> str:
+    """Pull the JSON object out of a chat reply (think blocks, markdown fences, prose)."""
+    text = re.sub(r"<think>[\s\S]*?</think>", "", raw or "").strip()
+    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text).strip()
+    start, end = text.find("{"), text.rfind("}")
+    return text[start : end + 1] if start != -1 and end > start else text
+
+
+async def _passthru_structured(spec: tuple[str, str | None, str | None], system: str, user: str, schema: type[T]) -> T:
+    from app.services import llm_proxy  # local import: services → ml is the normal direction
+
+    provider, gemini_model, effort = spec
+    schema_json = json.dumps(schema.model_json_schema())
+    system_with_schema = (
+        f"{system}\n\nRespond with ONLY a single JSON object that validates against this JSON Schema "
+        f"(no prose, no markdown fences):\n{schema_json}"
+    )
+    raw = await llm_proxy.call(provider, system_with_schema, user, gemini_model=gemini_model, thinking_level=effort)
+    return schema.model_validate_json(extract_json_object(raw))
+
+
 class OllamaClient:
     def __init__(
         self,
@@ -51,9 +87,15 @@ class OllamaClient:
         temperature: float = 0.1,
     ) -> T:
         """
-        Call Ollama /api/chat with native JSON Schema grammar enforcement (`format`).
-        Returns a validated Pydantic model instance.
+        Structured completion validated against `schema`.
+
+        Ollama models use native JSON Schema grammar enforcement (`format`). Passthru
+        models (`claude`, `gemini`, `gemini:<model>-<effort>`, e.g. `gemini:neon-high`) go
+        through the web-UI passthru with the schema embedded in the prompt.
         """
+        spec = parse_passthru_model(model)
+        if spec:
+            return await _passthru_structured(spec, system, user, schema)
         payload = {
             "model": model or self.default_model,
             "messages": [

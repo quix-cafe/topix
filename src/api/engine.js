@@ -23,8 +23,9 @@ export async function isV2EngineAvailable() {
 }
 
 /**
- * Single-pass sentence-indexed structured parse via FastAPI + Ollama JSON Schema.
- * Returns { bits, utterances, coveragePercent } in exact v1 bit shape, or null if unavailable.
+ * Server-side single-pass structured parse (Ollama, or Claude/Gemini via the passthru).
+ * With `coveredRanges` ([{startChar, endChar}]) only the uncovered gaps are parsed.
+ * Resolves to { bits, utterances, coveragePercent, gapParse }; throws if the backend fails.
  */
 export async function parseTranscriptV2({
   transcriptId,
@@ -32,10 +33,14 @@ export async function parseTranscriptV2({
   text,
   model,
   granularity = "fine",
+  coveredRanges,
   signal,
 }) {
-  if (!(await isV2EngineAvailable())) return null;
-  return postJson("/api/v2/parse", { transcriptId, sourceFile, text, model, granularity }, { signal });
+  return postJson(
+    "/api/v2/parse",
+    { transcriptId, sourceFile, text, model, granularity, ...(coveredRanges?.length ? { coveredRanges } : {}) },
+    { signal },
+  );
 }
 
 /**

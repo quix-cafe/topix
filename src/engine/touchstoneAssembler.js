@@ -26,7 +26,7 @@ function hasAbsorptionEvidence(bitId, existingBitSet, matches) {
  * handling confirmed/possible/rejected categories, absorptions, and removed bits.
  *
  * @param {Object} options
- * @param {Object} options.detected - output of detectTouchstones()
+ * @param {Object} options.detected - server Leiden detection result (api/engine.js detectTouchstonesLeidenV2)
  * @param {Object} options.previousTouchstones - { confirmed, possible, rejected }
  * @param {Array} options.topics - current topics array
  * @param {Array} options.matches - current matches array

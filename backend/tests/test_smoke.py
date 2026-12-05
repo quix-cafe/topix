@@ -69,24 +69,20 @@ async def run_offline_smoke() -> str:
             ],
         )
 
+        # Read-only: POST /touchstones/detect now writes the result, so call the clustering
+        # step directly instead of the endpoint.
+        from app.db.connection import get_conn
+        from app.services.touchstone_detection import leiden_detect
+        from app.services.vault_model import read_vault
+
+        with get_conn() as conn:
+            vault = read_vault(conn)
         t0 = time.perf_counter()
-        det = (await client.post("/api/v2/touchstones/detect", json={"persist_possible": False})).json()
+        det = leiden_detect(vault["topics"], vault["matches"])
         dt_ms = (time.perf_counter() - t0) * 1000
-        print(
-            f"LEIDEN DETECT ({dt_ms:.1f}ms): "
-            f"{len(det['confirmed_additions'])} confirmed_additions, "
-            f"{len(det['possible_clusters'])} possible_clusters"
-        )
-        for a in det["confirmed_additions"][:3]:
-            print(
-                f"  + confirmed addition: {a['bit_title']!r} -> {a['touchstone_name']!r} "
-                f"(edges={a['supporting_edges']}, best={a['best_score']})"
-            )
-        for c in det["possible_clusters"][:3]:
-            print(
-                f"  + possible cluster: {c['suggested_name']!r} "
-                f"(size={c['size']}, sources={c['source_count']}, avg_conf={c['avg_confidence']})"
-            )
+        print(f"LEIDEN DETECT ({dt_ms:.1f}ms): {len(det['possible'])} clusters")
+        for c in det["possible"][:3]:
+            print(f"  + cluster: {c['name']!r} (size={c['frequency']}, sources={c['sourceCount']})")
         return sample_bit_id
 
 

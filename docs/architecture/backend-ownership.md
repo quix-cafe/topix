@@ -171,10 +171,17 @@ synthesis; parsing becomes a job that writes bits. Browser generation queue remo
   apply as a command (`POST /tags/merge`). The browser version could no longer run at all
   (`callOllama` was called with the model in the status-callback slot → "onStatus is not a
   function").
-- Next: **touchstone detection + naming** together — detection (Leiden on the server, but
-  assembly/relations/naming in the browser on every topics/matches change) must move as one
-  piece: naming keyed by bit sets races browser-side re-assembly otherwise.
-- Still in the browser: detection assembly + naming, reason refresh, "Send to…" helpers.
+- ✅ **Touchstone detection + naming** (`services/touchstone_detection.py`, `POST /touchstones/detect`):
+  Leiden → assembly with the existing touchstones → flow relations in one short transaction
+  (~0.3 s, worker thread), writing only touchstones that changed (idempotent: a repeat pass
+  writes nothing); auto-naming follows as its own job, cancelled by the next detection. The
+  name cache lives in `metadata` (`touchstones:nameCache`) instead of browser memory.
+  Requests from several tabs coalesce. The browser keeps the trigger (debounced, on bit/match
+  count changes) and the reason-refresh bookkeeping (fed from the job's summary).
+  The assembler/relations port is checked against the JS originals by
+  `tests/test_touchstone_detection.py` (reference copy in `tests/reference/`).
+- Still in the browser: reason refresh ("why matched"), "Send to…" helpers, and non-LLM
+  touchstone edits (confirm/reject/merge/membership/prune/recalc — they persist as entity diffs).
 
 **P4 — Cleanup:** delete `src/engine/*` (logic now in `backend/app/services`), IndexedDB
 vault writes, unsynced-key tracking, `/state/*`; reducer holds UI state only.

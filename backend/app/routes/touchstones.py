@@ -8,15 +8,14 @@ import time
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from app.config import settings
 from app.db.connection import get_conn
 from app.jobs.queue import job_manager
 from app.services import vault_events
 from app.services.errors import BadRequest, Conflict
 from app.services.communion import run_commune_bits, run_commune_touchstones, run_revalidate, run_synthesize
 from app.services.tags import apply_and_publish, run_tag_merge_proposals
+from app.services.touchstone_detection import detector, save_name_cache
 from app.services.hunt import absorb_unmatched, run_hunt, run_match_bits
-from app.ml.clustering import detect_touchstone_clusters_leiden, persist_possible_touchstones
 from app.ml.embeddings import rebuild_touchstone_centroids
 
 router = APIRouter(tags=["touchstones_and_hunt"])
@@ -313,27 +312,25 @@ async def remove_bit_from_touchstone(touchstone_id: str, bit_id: str) -> dict:
 
 
 class DetectRequest(BaseModel):
-    resolution: float = settings.leiden_resolution
-    min_edge_score: float = settings.leiden_min_edge_score
-    persist_possible: bool = False
-    include_confirmed_bits: bool = False
+    model: str | None = None  # for auto-naming new touchstones
+    naming: bool = True  # false right after a split/join (the browser's naming cooldown)
+    rename_grown: bool = True  # also re-name auto-named touchstones that grew ≥ 25 %
 
 
 @router.post("/touchstones/detect")
 async def detect_touchstones(req: DetectRequest) -> dict:
-    """Run Phase-0-validated Leiden community detection on the match graph."""
+    """Leiden detection + assembly with the existing touchstones + flow relations, written
+    through the vault model; then auto-naming as a follow-up job. Concurrent requests
+    coalesce into one more pass."""
+    return detector.request(job_manager, req.model, req.naming, req.rename_grown)
+
+
+@router.delete("/touchstones/name-cache")
+def clear_name_cache() -> dict:
+    """Forget learned auto-names (the browser calls this when touchstones are reset)."""
     with get_conn() as conn:
-        result = detect_touchstone_clusters_leiden(
-            conn,
-            resolution=req.resolution,
-            min_edge_score=req.min_edge_score,
-            include_confirmed_bits=req.include_confirmed_bits,
-        )
-        if req.persist_possible and not req.include_confirmed_bits:
-            result["persisted_possible"] = persist_possible_touchstones(
-                conn, result["possible_clusters"], replace_existing_possible=True
-            )
-    return result
+        save_name_cache(conn, {})
+    return {"cleared": True}
 
 
 class HuntTranscript(BaseModel):

@@ -123,6 +123,41 @@ class OllamaClient:
         cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned).strip()
         return schema.model_validate_json(cleaned)
 
+    async def chat_text(
+        self,
+        system: str,
+        user: str,
+        model: str | None = None,
+        num_ctx: int | None = None,
+        num_predict: int | None = None,
+        temperature: float = 0.1,
+    ) -> str:
+        """Plain-text completion (Ollama, or a passthru model). <think> blocks are stripped."""
+        spec = parse_passthru_model(model)
+        if spec:
+            from app.services import llm_proxy
+
+            provider, gemini_model, effort = spec
+            raw = await llm_proxy.call(provider, system, user, gemini_model=gemini_model, thinking_level=effort)
+        else:
+            payload = {
+                "model": model or self.default_model,
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+                "stream": False,
+                "think": False,
+                "options": {
+                    "temperature": temperature,
+                    "num_ctx": num_ctx or settings.llm_num_ctx,
+                    "num_predict": num_predict or settings.llm_num_predict,
+                },
+            }
+            async with _gpu_lock:
+                async with httpx.AsyncClient(timeout=self.timeout_sec) as client:
+                    resp = await client.post(f"{self.base_url}/api/chat", json=payload)
+                    resp.raise_for_status()
+                    raw = (resp.json().get("message") or {}).get("content") or ""
+        return re.sub(r"<think>[\s\S]*?</think>", "", raw or "").strip()
+
     async def embed_batch(
         self,
         texts: list[str],

@@ -43,21 +43,3 @@ export async function parseTranscriptV2({
   );
 }
 
-/**
- * Leiden community detection (res=6.0, 72.9% Pair F1) returning exact v1 detectTouchstones shape.
- * Returns { confirmed, possible, rejected } or null if v2 engine is unavailable.
- */
-export async function detectTouchstonesLeidenV2({
-  topics,
-  matches,
-  minFrequency = 2,
-  resolution,
-  minEdgeScore,
-}) {
-  if (!(await isV2EngineAvailable())) return null;
-  return postJson(
-    "/api/v2/leiden-detect",
-    { topics, matches, minFrequency, resolution, minEdgeScore },
-    { timeout: 15_000 },
-  );
-}

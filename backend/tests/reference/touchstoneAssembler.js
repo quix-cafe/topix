@@ -1,3 +1,5 @@
+// Reference copy of the browser's touchstone assembler (formerly src/engine/touchstoneAssembler.js),
+// kept as the oracle for tests/test_touchstone_detection.py until the parity check is retired.
 // deduplicateBitOwnership removed — bits can now belong to multiple touchstones
 
 /**

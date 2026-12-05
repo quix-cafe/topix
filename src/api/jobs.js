@@ -1,5 +1,5 @@
 /** Server jobs (long LLM work that runs on the backend and survives closing the tab). */
-import { getJson, postJson } from "./http";
+import { getJson, postJson, request } from "./http";
 
 const V2 = "/api/v2";
 
@@ -56,3 +56,8 @@ export const revalidateMatches = (body) => postJson(`${V2}/matches/revalidate`, 
 export const proposeTagMerges = (body) => postJson(`${V2}/tags/merge-proposals`, body);
 /** Apply reviewed merges {mapping: {from: to}} → {bits, descriptions, status}. */
 export const applyTagMerges = (mapping) => postJson(`${V2}/tags/merge`, { mapping });
+
+/** Touchstone detection (+ follow-up naming job) → job; coalesces with a running one. */
+export const detectTouchstones = (body) => postJson(`${V2}/touchstones/detect`, body);
+/** Forget learned auto-names (after resetting touchstones). */
+export const clearTouchstoneNameCache = () => request("DELETE", `${V2}/touchstones/name-cache`);

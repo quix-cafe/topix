@@ -1,4 +1,5 @@
 import { pruneAudioRegistry } from "../../api/audioFiles";
+import { clearTouchstoneNameCache } from "../../api/jobs";
 import { getVaultState, previewVaultExport, undoVaultExport, writeVaultExport } from "../../api/obsidian";
 import { useCallback } from "react";
 import { uid, requestOllamaRestart } from "../../llm/ollama";
@@ -386,6 +387,7 @@ export function useTranscriptOps(ctx, loadSavedData) {
     if (!window.confirm("Clear all touchstone data and matches? Bits and transcripts will be kept. Touchstones will be re-detected from scratch.")) return;
     dispatch({ type: 'MERGE', payload: { touchstones: { confirmed: [], possible: [], rejected: [] }, matches: [] } });
     touchstoneNameCache.current.clear();
+    clearTouchstoneNameCache().catch((err) => console.warn("[Reset] Name cache not cleared:", err.message));
     try {
       const s = stateRef.current;
       await saveVaultState({ topics: s.topics, matches: [], transcripts: s.transcripts, touchstones: { confirmed: [], possible: [], rejected: [] } });

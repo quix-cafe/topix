@@ -30,6 +30,7 @@ from app.routes import (
     vault_commands,
     workspace,
 )
+from app.jobs.queue import job_manager
 from app.services import vault_events
 from app.services.errors import ServiceError
 from app.services.vault_migration import migrate_blob_to_tables
@@ -40,6 +41,7 @@ async def lifespan(_app: FastAPI):
     vault_events.bind_loop(asyncio.get_running_loop())
     conn = init_db()
     migrate_blob_to_tables(conn)  # one-time: legacy snapshot blob → relational tables
+    job_manager.mark_interrupted()
     # Restore any user-saved runtime settings from SQLite metadata
     row = conn.execute("SELECT value_json FROM metadata WHERE key = 'runtime_settings'").fetchone()
     if row:

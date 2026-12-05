@@ -12,13 +12,37 @@ from typing import Any
 
 from app.db.connection import get_conn
 
-JobRunner = Callable[[Callable[[int, int, str], None]], Awaitable[dict[str, Any]]]
+# The runner gets on_progress(current, total, message, detail=None); `detail` (a dict) is
+# merged into the live event — e.g. the hunt's last prompt/response — and kept in memory so
+# a reconnecting watcher sees the latest one.
+JobRunner = Callable[[Callable[..., None]], Awaitable[dict[str, Any]]]
+STREAM_LIFETIME_S = 25.0  # bounded SSE (EventSource reconnects) so open tabs never block a reload
+TERMINAL = ("completed", "failed", "cancelled", "interrupted")
 
 
 class JobManager:
     def __init__(self) -> None:
         self._tasks: dict[str, asyncio.Task] = {}
         self._subscribers: dict[str, list[asyncio.Queue[dict]]] = defaultdict(list)
+        self._detail: dict[str, dict] = {}
+
+    def mark_interrupted(self) -> int:
+        """At startup: jobs left queued/running by a previous process will never finish."""
+        with get_conn() as conn:
+            return conn.execute(
+                "UPDATE jobs SET status = 'interrupted', message = 'Interrupted by a server restart', "
+                "updated_at = ? WHERE status IN ('queued', 'running')",
+                (int(time.time() * 1000),),
+            ).rowcount
+
+    def active(self, job_type: str) -> dict | None:
+        """The running job of this type in this process, if any."""
+        for job_id, task in self._tasks.items():
+            if not task.done():
+                job = self.get_job(job_id)
+                if job and job["type"] == job_type:
+                    return {**job, **self._detail.get(job_id, {})}
+        return None
 
     def _emit(self, job_id: str, snapshot: dict) -> None:
         for q in list(self._subscribers.get(job_id, [])):
@@ -64,7 +88,7 @@ class JobManager:
             conn.commit()
 
         async def _execute() -> None:
-            def _update_progress(current: int, total: int, message: str) -> None:
+            def _update_progress(current: int, total: int, message: str, detail: dict | None = None) -> None:
                 ts = int(time.time() * 1000)
                 with get_conn() as conn:
                     conn.execute(
@@ -77,6 +101,8 @@ class JobManager:
                         (current, total, message, ts, job_id),
                     )
                     conn.commit()
+                if detail:
+                    self._detail[job_id] = {**self._detail.get(job_id, {}), **detail}
                 self._emit(
                     job_id,
                     {
@@ -87,6 +113,7 @@ class JobManager:
                         "progress_total": total,
                         "message": message,
                         "updated_at": ts,
+                        **(detail or {}),
                     },
                 )
 
@@ -124,7 +151,7 @@ class JobManager:
                         (ts, job_id),
                     )
                     conn.commit()
-                self._emit(job_id, {"id": job_id, "status": "cancelled", "updated_at": ts})
+                self._emit(job_id, {"id": job_id, "type": job_type, "status": "cancelled", "updated_at": ts})
             except Exception as exc:
                 ts = int(time.time() * 1000)
                 with get_conn() as conn:
@@ -149,6 +176,7 @@ class JobManager:
                 )
             finally:
                 self._tasks.pop(job_id, None)
+                self._detail.pop(job_id, None)
 
         task = asyncio.create_task(_execute())
         self._tasks[job_id] = task
@@ -168,18 +196,21 @@ class JobManager:
             yield f"data: {json.dumps({'error': 'Job not found'})}\n\n"
             return
 
-        yield f"data: {json.dumps(current)}\n\n"
-        if current["status"] in ("completed", "failed", "cancelled"):
+        yield "retry: 1000\n"
+        yield f"data: {json.dumps({**current, **self._detail.get(job_id, {})})}\n\n"
+        if current["status"] in TERMINAL:
             return
 
         queue: asyncio.Queue[dict] = asyncio.Queue(maxsize=100)
         self._subscribers[job_id].append(queue)
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + STREAM_LIFETIME_S
         try:
-            while True:
+            while (left := deadline - loop.time()) > 0:
                 try:
-                    event = await asyncio.wait_for(queue.get(), timeout=15.0)
+                    event = await asyncio.wait_for(queue.get(), timeout=min(15.0, left))
                     yield f"data: {json.dumps(event)}\n\n"
-                    if event.get("status") in ("completed", "failed", "cancelled"):
+                    if event.get("status") in TERMINAL:
                         break
                 except asyncio.TimeoutError:
                     yield ": keep-alive\n\n"

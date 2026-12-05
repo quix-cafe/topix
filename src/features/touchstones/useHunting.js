@@ -1,10 +1,10 @@
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 import { callOllama, uid } from "../../llm/ollama";
 import { SYSTEM_HUNT_BATCH } from "../../llm/prompts";
 
-import { runHuntBatches } from "../../engine/huntRunner";
 import { recalcMatchScores } from "../../engine/touchstoneDetector";
 import { getHybridCandidatesV2 } from "../../api/engine";
+import { cancelJob, getActiveHunt, jobEventsUrl, startHunt, TERMINAL_JOB_STATES } from "../../api/jobs";
 
 export function useHunting(ctx) {
   const { dispatch, stateRef, addDebugEntry, huntControllerRef } = ctx;
@@ -60,49 +60,6 @@ export function useHunting(ctx) {
           };
         });
         console.log(`[Absorb] "${bit.title}" into ${category} "${touchstone.name}" (${mp}% ${rel})`);
-      }
-    }
-  }, []);
-
-  /**
-   * Restricted absorption: only into confirmed touchstones during mass-hunt.
-   * Possible touchstones are left for post-hunt detection to handle properly.
-   */
-  const absorbIntoConfirmed = useCallback((bit, strongMatchTargets) => {
-    if (strongMatchTargets.length === 0) return;
-    const ts = stateRef.current.touchstones || {};
-    const confirmed = ts.confirmed || [];
-    for (const { targetId, mp, rel } of strongMatchTargets) {
-      for (const touchstone of confirmed) {
-        if (!touchstone.bitIds.includes(targetId)) continue;
-        if (touchstone.bitIds.includes(bit.id)) continue;
-        const removedSet = new Set(touchstone.removedBitIds || []);
-        if (removedSet.has(bit.id)) continue;
-        const coreSet = new Set(touchstone.coreBitIds || []);
-        const saintedIds = new Set((touchstone.instances || []).filter(i => i.communionStatus === 'sainted').map(i => i.bitId));
-        const blessedIds = new Set((touchstone.instances || []).filter(i => i.communionStatus === 'blessed').map(i => i.bitId));
-        if (!coreSet.has(targetId) && !saintedIds.has(targetId) && !blessedIds.has(targetId)) continue;
-
-        const newInstance = {
-          bitId: bit.id, sourceFile: bit.sourceFile, title: bit.title,
-          instanceNumber: touchstone.instances.length + 1,
-          confidence: mp / 100, relationship: rel,
-        };
-        update('touchstones', (prev) => {
-          const list = prev.confirmed || [];
-          const existing = list.find(t => t.id === touchstone.id);
-          if (!existing || existing.bitIds.includes(bit.id)) return prev;
-          return {
-            ...prev,
-            confirmed: list.map(t => t.id !== touchstone.id ? t : {
-              ...t,
-              bitIds: [...t.bitIds, bit.id],
-              instances: [...t.instances, newInstance],
-              frequency: t.instances.length + 1,
-            }),
-          };
-        });
-        console.log(`[Absorb] "${bit.title}" into confirmed "${touchstone.name}" (${mp}% ${rel})`);
       }
     }
   }, []);
@@ -190,220 +147,94 @@ export function useHunting(ctx) {
   }, [absorbIntoTouchstones]);
 
   /**
-   * Process hunt batch matches: save matches and immediately absorb into touchstones.
-   * Shared by huntTouchstones and huntTranscript.
+   * Hunting runs as a server job (backend/app/services/hunt.py — same prompt, candidates,
+   * score validation and absorption rules as the old browser loop). The job writes matches and
+   * touchstone absorptions to the vault, which reach this tab through live sync; here we only
+   * start it, mirror its progress into `huntProgress`, and cancel it on Stop / Hard stop.
+   * It keeps running if the tab closes; a reloaded tab re-attaches (resumeHunt).
    */
-  const handleBatchMatches = useCallback((batchMatches, bitsById) => {
-    // Validate LLM scores against actual text overlap before storing
-    const bits = [...bitsById.values()];
-    const { updated: validated, stats } = recalcMatchScores(batchMatches, bits);
-    if (stats.capped > 0 || stats.removed > 0) {
-      console.log(`[Hunt] Score validation: ${stats.capped} capped, ${stats.removed} removed, ${stats.unchanged} unchanged`);
-    }
+  const watching = useRef(null);
 
-    update('matches', (prev) => [...prev, ...validated]);
-
-    // During mass-hunt, skip immediate absorption — let post-hunt detection
-    // build proper clusters instead of greedily inflating existing touchstones.
-    // Only absorb into CONFIRMED touchstones (user-validated, won't run away).
-    for (const m of validated) {
-      if (m.matchPercentage < 90) continue;
-      const rel = m.relationship;
-      if (rel !== 'same_bit') continue;
-
-      const srcBit = bitsById.get(m.sourceId);
-      const tgtBit = bitsById.get(m.targetId);
-      if (srcBit) absorbIntoConfirmed(srcBit, [{ targetId: m.targetId, mp: m.matchPercentage, rel }]);
-      if (tgtBit) absorbIntoConfirmed(tgtBit, [{ targetId: m.sourceId, mp: m.matchPercentage, rel }]);
-    }
-
-    // Auto-absorb orphans with convergent 90%+ matches to 2+ bits in same touchstone
-    autoAbsorbConvergent();
-  }, [absorbIntoTouchstones, autoAbsorbConvergent]);
-
-  const huntTouchstones = useCallback(async () => {
-    const s = stateRef.current;
-    if (s.processing) return;
-
-    const transcriptFiles = new Set(s.topics.map((t) => t.sourceFile));
-    if (transcriptFiles.size < 2) {
-      set('huntProgress', { current: 0, total: 0, found: 0, status: 'Need bits from at least 2 transcripts.' });
-      return;
-    }
-
-    const existingPairs = new Set(s.matches.map((m) => [m.sourceId, m.targetId].sort().join(':')));
-
-    let hybridCandidatesByBitId = null;
-    const embModel = stateRef.current.embeddingModel || "qwen3-embedding:0.6b";
-
-    // Prefer v2 Hybrid Retrieval (qwen3-embedding:0.6b + SQLite FTS5 BM25)
-    try {
-      set('status', `Running v2 Hybrid Retrieval (qwen3 + FTS5) across ${s.topics.length} bits...`);
-      const v2Res = await getHybridCandidatesV2({
-        bits: s.topics,
-        queryBitIds: s.topics.map((b) => b.id),
-        topK: 16,
-        crossTranscriptOnly: true,
-        embedModel: embModel,
-      });
-      if (v2Res?.candidatesByBitId) {
-        hybridCandidatesByBitId = v2Res.candidatesByBitId;
-        set('embeddingStatus', {
-          cached: v2Res.embedStats?.total ?? s.topics.length,
-          total: s.topics.length,
-        });
-      }
-    } catch (err) {
-      console.warn("[Hunt] Hybrid retrieval failed:", err.message);
-    }
-    if (!hybridCandidatesByBitId) {
-      set('huntProgress', { current: 0, total: 0, found: 0, status: 'Hunt needs the backend (hybrid retrieval unavailable) — try again once it is running.' });
-      set('status', 'Hunt stopped: hybrid retrieval unavailable.');
-      return;
-    }
-
-    const bitsById = new Map(s.topics.map(b => [b.id, b]));
-    const batches = [];
-    for (const bit of s.topics) {
-      const crossTranscript = s.topics.filter((b) => b.sourceFile !== bit.sourceFile);
-      if (crossTranscript.length === 0) continue;
-
-      const crossIds = new Set(crossTranscript.map(b => b.id));
-      const candidates = (hybridCandidatesByBitId[bit.id] || [])
-        .filter(n => crossIds.has(n.bitId))
-        .filter(n => !existingPairs.has([bit.id, n.bitId].sort().join(':')))
-        .map(n => bitsById.get(n.bitId)).filter(Boolean);
-
-      for (let i = 0; i < candidates.length; i += 5) {
-        const chunk = candidates.slice(i, i + 5);
-        batches.push({ source: bit, candidates: chunk });
-        for (const c of chunk) existingPairs.add([bit.id, c.id].sort().join(':'));
-      }
-    }
-
-    if (batches.length === 0) {
-      set('huntProgress', { current: 0, total: 0, found: 0, status: 'All cross-transcript pairs already compared.' });
-      return;
-    }
-
+  const watchHunt = useCallback((job) => {
+    if (watching.current === job.id) return;
+    watching.current = job.id;
+    let stopping = false;
+    const stop = () => {
+      if (stopping) return;
+      stopping = true;
+      cancelJob(job.id).catch((err) => console.warn("[Hunt] Cancel failed:", err.message));
+    };
     set('processing', true);
-    const huntController = new AbortController();
-    huntControllerRef.current = huntController;
-    const totalCandidates = batches.reduce((sum, b) => sum + b.candidates.length, 0);
-    set('huntProgress', { current: 0, total: batches.length, found: 0, recentMatches: [], lastPrompt: null, lastResponse: null, status: `${batches.length} batches, ${totalCandidates} candidate pairs` });
-
-    const { allMatches } = await runHuntBatches({
-      batches, callOllama, systemPrompt: SYSTEM_HUNT_BATCH,
-      getSelectedModel: () => stateRef.current.selectedModel,
-      abortSignal: huntController.signal,
-      shouldStopFn: () => stateRef.current.shouldStop,
-      onProgress: (p) => {
-        update('huntProgress', (prev) => ({
-          ...prev,
-          ...(p.current !== undefined ? { current: p.current } : {}),
-          ...(p.total !== undefined ? { total: p.total } : {}),
-          ...(p.found !== undefined ? { found: p.found } : {}),
-          ...(p.status !== undefined ? { status: p.status } : {}),
-          ...(p.lastPrompt !== undefined ? { lastPrompt: p.lastPrompt } : {}),
-          ...(p.lastResponse !== undefined ? { lastResponse: p.lastResponse } : {}),
-          ...(p.recentMatches ? { recentMatches: [...(prev.recentMatches || []), p.recentMatches].slice(-20) } : {}),
-        }));
-      },
-      onBatchMatches: (batchMatches) => handleBatchMatches(batchMatches, bitsById),
-      debugLogger: addDebugEntry,
+    huntControllerRef.current = { abort: stop };
+    set('huntProgress', {
+      current: job.progress_current || 0, total: job.progress_total || 0, found: job.found || 0,
+      recentMatches: [], lastPrompt: null, lastResponse: null, status: job.message || 'Starting hunt…',
     });
 
-    huntControllerRef.current = null;
-    set('processing', false);
-    update('huntProgress', (prev) => ({ ...prev, current: batches.length, total: batches.length, found: allMatches.length, status: `Done. Found ${allMatches.length} new match${allMatches.length !== 1 ? 'es' : ''}.` }));
-  }, [handleBatchMatches]);
+    const es = new EventSource(jobEventsUrl(job.id));
+    const finish = (status) => {
+      es.close();
+      if (watching.current === job.id) watching.current = null;
+      if (huntControllerRef.current?.abort === stop) huntControllerRef.current = null;
+      set('processing', false);
+      update('huntProgress', (prev) => prev && ({ ...prev, status }));
+    };
+    es.onmessage = (ev) => {
+      let e;
+      try { e = JSON.parse(ev.data); } catch { return; }
+      if (e.error && !e.status) { finish(`Hunt: ${e.error}`); return; }
+      if (stateRef.current.shouldStop) stop();
+      update('huntProgress', (prev) => {
+        const p = prev || {};
+        const seen = new Set((p.recentMatches || []).map((m) => `${m.sourceTitle}|${m.candidateTitle}`));
+        const fresh = (e.recentMatches || []).filter((m) => !seen.has(`${m.sourceTitle}|${m.candidateTitle}`));
+        return {
+          ...p,
+          current: e.progress_current ?? p.current,
+          total: e.progress_total ?? p.total,
+          found: e.found ?? e.result?.found ?? p.found,
+          status: e.status === 'running' && e.message ? e.message : p.status,
+          ...(e.lastPrompt !== undefined ? { lastPrompt: e.lastPrompt } : {}),
+          ...(e.lastResponse !== undefined ? { lastResponse: e.lastResponse } : {}),
+          recentMatches: fresh.length ? [...(p.recentMatches || []), ...fresh].slice(-20) : p.recentMatches,
+        };
+      });
+      if (!TERMINAL_JOB_STATES.includes(e.status)) return;
+      if (e.status === 'completed') {
+        update('huntProgress', (prev) => prev && ({ ...prev, current: prev.total, found: e.result?.found ?? prev.found }));
+        finish(e.result?.status || 'Done.');
+      } else if (e.status === 'cancelled') finish('Stopped.');
+      else if (e.status === 'interrupted') finish('Hunt interrupted (server restarted).');
+      else finish(`Hunt failed: ${e.error || 'unknown error'}`);
+    };
+  }, []);
 
-  const huntTranscript = useCallback(async (transcript) => {
+  const runServerHunt = useCallback(async (transcript) => {
     const s = stateRef.current;
     if (s.processing) return;
-
-    const trBits = s.topics.filter((t) => t.sourceFile === transcript.name || t.transcriptId === transcript.id);
-    if (trBits.length === 0) { set('huntProgress', { current: 0, total: 0, found: 0, status: `No bits found for "${transcript.name}".` }); return; }
-    const otherBits = s.topics.filter((t) => t.sourceFile !== transcript.name && t.transcriptId !== transcript.id);
-    if (otherBits.length === 0) { set('huntProgress', { current: 0, total: 0, found: 0, status: 'Need bits from at least 1 other transcript.' }); return; }
-
-    const existingPairs = new Set(s.matches.map((m) => [m.sourceId, m.targetId].sort().join(':')));
-
-    let hybridCandidatesByBitId = null;
-    const embModel = stateRef.current.embeddingModel || "qwen3-embedding:0.6b";
-    const allBits = [...trBits, ...otherBits];
-
     try {
-      set('status', `Running v2 Hybrid Retrieval for "${transcript.name}"...`);
-      const v2Res = await getHybridCandidatesV2({
-        bits: allBits,
-        queryBitIds: trBits.map((b) => b.id),
-        topK: 15,
-        crossTranscriptOnly: true,
-        embedModel: embModel,
+      const job = await startHunt({
+        model: s.selectedModel,
+        ...(transcript ? { transcript: { id: transcript.id, name: transcript.name } } : {}),
       });
-      if (v2Res?.candidatesByBitId) {
-        hybridCandidatesByBitId = v2Res.candidatesByBitId;
-        set('embeddingStatus', { cached: allBits.length, total: allBits.length });
-      }
+      watchHunt(job);
     } catch (err) {
-      console.warn("[HuntTranscript] Hybrid retrieval failed:", err.message);
-    }
-    if (!hybridCandidatesByBitId) {
-      set('huntProgress', { current: 0, total: 0, found: 0, status: 'Hunt needs the backend (hybrid retrieval unavailable) — try again once it is running.' });
-      set('status', 'Hunt stopped: hybrid retrieval unavailable.');
-      return;
-    }
-
-    const bitsById = new Map(s.topics.map(b => [b.id, b]));
-    const batches = [];
-    for (const bit of trBits) {
-      const sameFileIds = new Set(trBits.map(b => b.id));
-      const candidates = (hybridCandidatesByBitId[bit.id] || [])
-        .filter(n => !sameFileIds.has(n.bitId))
-        .filter(n => !existingPairs.has([bit.id, n.bitId].sort().join(':')))
-        .map(n => bitsById.get(n.bitId)).filter(Boolean);
-
-      for (let i = 0; i < candidates.length; i += 5) {
-        const chunk = candidates.slice(i, i + 5);
-        batches.push({ source: bit, candidates: chunk });
-        for (const c of chunk) existingPairs.add([bit.id, c.id].sort().join(':'));
+      if (err.status === 409) {
+        const active = await getActiveHunt().catch(() => null);
+        if (active) { watchHunt(active); return; }
       }
+      set('huntProgress', { current: 0, total: 0, found: 0, status: `Couldn't start hunt: ${err.message}` });
     }
+  }, [watchHunt]);
 
-    if (batches.length === 0) { set('huntProgress', { current: 0, total: 0, found: 0, status: `All pairs for "${transcript.name}" already compared.` }); return; }
+  const huntTouchstones = useCallback(() => runServerHunt(null), [runServerHunt]);
+  const huntTranscript = useCallback((transcript) => runServerHunt(transcript), [runServerHunt]);
 
-    set('processing', true);
-    const huntController = new AbortController();
-    huntControllerRef.current = huntController;
-    const totalCandidates = batches.reduce((sum, b) => sum + b.candidates.length, 0);
-    set('huntProgress', { current: 0, total: batches.length, found: 0, recentMatches: [], lastPrompt: null, lastResponse: null, status: `"${transcript.name}": ${batches.length} batches, ${totalCandidates} candidate pairs` });
-
-    const { allMatches } = await runHuntBatches({
-      batches, callOllama, systemPrompt: SYSTEM_HUNT_BATCH,
-      getSelectedModel: () => stateRef.current.selectedModel,
-      abortSignal: huntController.signal,
-      shouldStopFn: () => stateRef.current.shouldStop,
-      onProgress: (p) => {
-        update('huntProgress', (prev) => ({
-          ...prev,
-          ...(p.current !== undefined ? { current: p.current } : {}),
-          ...(p.total !== undefined ? { total: p.total } : {}),
-          ...(p.found !== undefined ? { found: p.found } : {}),
-          ...(p.status !== undefined ? { status: p.status } : {}),
-          ...(p.lastPrompt !== undefined ? { lastPrompt: p.lastPrompt } : {}),
-          ...(p.lastResponse !== undefined ? { lastResponse: p.lastResponse } : {}),
-          ...(p.recentMatches ? { recentMatches: [...(prev.recentMatches || []), p.recentMatches].slice(-20) } : {}),
-        }));
-      },
-      onBatchMatches: (batchMatches) => handleBatchMatches(batchMatches, bitsById),
-      debugLogger: addDebugEntry,
-    });
-
-    huntControllerRef.current = null;
-    set('processing', false);
-    update('huntProgress', (prev) => ({ ...prev, current: batches.length, total: batches.length, found: allMatches.length, status: `Done "${transcript.name}". Found ${allMatches.length} new match${allMatches.length !== 1 ? 'es' : ''}.` }));
-  }, [handleBatchMatches]);
+  /** Re-attach to a hunt that is still running on the server (after a reload / in another tab). */
+  const resumeHunt = useCallback(async () => {
+    const active = await getActiveHunt().catch(() => null);
+    if (active) watchHunt(active);
+  }, [watchHunt]);
 
   const matchBitLive = useCallback(async (newBit, existingTopics, signal) => {
     try {
@@ -552,5 +383,5 @@ export function useHunting(ctx) {
     return totalAbsorbed;
   }, [absorbIntoTouchstones, autoAbsorbConvergent]);
 
-  return { huntTouchstones, huntTranscript, matchBitLive, absorbAllUnmatched };
+  return { huntTouchstones, huntTranscript, resumeHunt, matchBitLive, absorbAllUnmatched };
 }

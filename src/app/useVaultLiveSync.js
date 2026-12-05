@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { getVaultChanges, VAULT_EVENTS_URL } from "../api/state";
 import { applyVaultDelta } from "./store";
 import { isInFlight } from "../api/vault";
-import { cacheServerSideStores, getKnownRevision, getUnsyncedKeys, noteRevision, setServerShadow } from "../storage/database";
+import { cacheServerSideStores, getKnownRevision, getServerShadow, getUnsyncedKeys, noteRevision, setServerShadow } from "../storage/database";
 
 /**
  * Keep this tab in step with the server vault: listen for revision bumps (SSE) and merge
@@ -20,6 +20,42 @@ function withoutInFlight(delta) {
     deleted[entity] = ids.filter((id) => !isInFlight(entity, id));
   }
   return { ...delta, upserted, deleted };
+}
+
+const BATCH_KEYS = ["transcripts", "topics", "matches", "touchstones"];
+const TS_CATS = ["confirmed", "possible", "rejected"];
+
+/** id → item for a list collection, or across categories for touchstones. */
+function indexOf(key, value) {
+  const m = new Map();
+  if (key === "touchstones") { for (const c of TS_CATS) for (const t of value?.[c] || []) m.set(t.id, t); }
+  else for (const x of value || []) m.set(x.id, x);
+  return m;
+}
+
+/**
+ * Per-entity protection for batch-written collections: drop from the delta only the entities
+ * this tab has changed locally (local object !== the server shadow's), so the rest of the
+ * server's changes — e.g. a server hunt writing matches — still merge while you edit.
+ * Returns {delta, skip} with those collections removed from the collection-level skip set.
+ */
+function protectLocalEdits(delta, skip, state) {
+  const shadow = getServerShadow();
+  const upserted = { ...delta.upserted };
+  const deleted = { ...delta.deleted };
+  const rest = new Set(skip);
+  for (const k of BATCH_KEYS) {
+    if (!skip.has(k) || shadow[k] === undefined) continue;
+    const local = indexOf(k, state[k]);
+    const base = indexOf(k, shadow[k]);
+    const mine = new Set();
+    for (const [id, x] of local) if (base.get(id) !== x) mine.add(id); // edited/created here
+    for (const id of base.keys()) if (!local.has(id)) mine.add(id); // deleted here
+    if (Array.isArray(upserted[k])) upserted[k] = upserted[k].filter((x) => !mine.has(x.id));
+    if (Array.isArray(deleted[k])) deleted[k] = deleted[k].filter((id) => !mine.has(id));
+    rest.delete(k);
+  }
+  return { delta: { ...delta, upserted, deleted }, skip: rest };
 }
 
 export function useVaultLiveSync({ dispatch, stateRef, vaultReady, vaultLoadFailed, reloadVault, localDirtyKeys, markPersisted }) {
@@ -43,16 +79,25 @@ export function useVaultLiveSync({ dispatch, stateRef, vaultReady, vaultLoadFail
           }
           if (!(delta.revision > since)) break;
           // Never merge over our own edits: unsaved (dirty) or sent but not yet acknowledged
-          const skip = new Set([...getUnsyncedKeys(), ...localDirtyKeys()]);
           const prev = stateRef.current;
-          const next = applyVaultDelta(prev, withoutInFlight(delta), skip);
+          const pendingKeys = new Set([...getUnsyncedKeys(), ...localDirtyKeys()]);
+          const { delta: merged, skip } = protectLocalEdits(withoutInFlight(delta), pendingKeys, prev);
+          const next = applyVaultDelta(prev, merged, skip);
+          // The server's copy advances by exactly what the server sent (never by local edits)
+          const shadow = getServerShadow();
+          const nextShadow = applyVaultDelta(shadow, merged, skip);
           const patch = {};
           for (const k of ["transcripts", "topics", "matches", "notes", "sets", "touchstones", "universalCorrections"]) {
             if (next[k] !== prev[k]) patch[k] = next[k];
           }
+          const shadowPatch = {};
+          for (const k of [...BATCH_KEYS, "universalCorrections"]) {
+            if (shadow[k] !== undefined && nextShadow[k] !== shadow[k]) shadowPatch[k] = nextShadow[k];
+          }
+          setServerShadow(shadowPatch);
           if (Object.keys(patch).length) {
-            markPersisted(patch); // came from the server: nothing to save back
-            setServerShadow(patch); // …and it is now the server's copy to diff future saves against
+            // Collections without local edits now equal the server: nothing to save back
+            markPersisted(Object.fromEntries(Object.entries(patch).filter(([k]) => !pendingKeys.has(k))));
             dispatch({ type: "MERGE", payload: patch });
           }
           await cacheServerSideStores(delta.upserted, skip);

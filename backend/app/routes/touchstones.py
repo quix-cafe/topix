@@ -11,9 +11,10 @@ from pydantic import BaseModel
 from app.config import settings
 from app.db.connection import get_conn
 from app.jobs.queue import job_manager
+from app.services.errors import Conflict
+from app.services.hunt import run_hunt
 from app.ml.clustering import detect_touchstone_clusters_leiden, persist_possible_touchstones
-from app.ml.embeddings import rebuild_touchstone_centroids, sync_bit_embeddings
-from app.ml.matcher import hunt_bits
+from app.ml.embeddings import rebuild_touchstone_centroids
 
 router = APIRouter(tags=["touchstones_and_hunt"])
 
@@ -332,57 +333,31 @@ async def detect_touchstones(req: DetectRequest) -> dict:
     return result
 
 
+class HuntTranscript(BaseModel):
+    id: str | None = None
+    name: str | None = None
+
+
 class HuntRequest(BaseModel):
-    transcript_id: str | None = None
-    bit_ids: list[str] | None = None
-    unassigned_only: bool = True
-    top_k_candidates: int = 12
-    batch_size: int = 4
-    model: str | None = None
-    verify_borderline: bool = True
+    model: str | None = None  # the user's selected model (Ollama name or claude / gemini:<variant>)
+    transcript: HuntTranscript | None = None  # hunt one transcript's bits; omitted = everything
 
 
 @router.post("/hunt")
 async def start_hunt(req: HuntRequest) -> dict:
-    """Launch a background Hybrid Retrieval + Structured LLM Judge hunt job."""
-    with get_conn() as conn:
-        if req.bit_ids:
-            target_ids = req.bit_ids
-        elif req.transcript_id:
-            rows = conn.execute(
-                "SELECT id FROM bits WHERE transcript_id = ?", (req.transcript_id,)
-            ).fetchall()
-            target_ids = [r["id"] for r in rows]
-        elif req.unassigned_only:
-            rows = conn.execute(
-                """
-                SELECT b.id FROM bits b
-                WHERE NOT EXISTS (
-                    SELECT 1 FROM touchstone_bits tb
-                    JOIN touchstones t ON t.id = tb.touchstone_id
-                    WHERE tb.bit_id = b.id AND t.category = 'confirmed'
-                )
-                """
-            ).fetchall()
-            target_ids = [r["id"] for r in rows]
-        else:
-            target_ids = None
+    """Start the hunt as a server job (one at a time). Results land in the vault change feed;
+    progress (incl. last prompt/response and recent matches) on /jobs/{id}/events."""
+    if job_manager.active("hunt"):
+        raise Conflict("A hunt is already running.")
+    transcript = req.transcript.model_dump() if req.transcript else None
 
     async def _run(on_progress):
-        with get_conn() as conn:
-            await sync_bit_embeddings(conn, bit_ids=target_ids, on_progress=on_progress)
-            return await hunt_bits(
-                conn,
-                bit_ids=target_ids,
-                top_k_candidates=req.top_k_candidates,
-                batch_size=req.batch_size,
-                model=req.model,
-                verify_borderline=req.verify_borderline,
-                on_progress=on_progress,
-            )
+        return await run_hunt(on_progress, model=req.model, transcript=transcript)
 
-    return job_manager.submit(
-        "hunt",
-        {"target_count": len(target_ids) if target_ids is not None else "all", **req.model_dump()},
-        _run,
-    )
+    return job_manager.submit("hunt", req.model_dump(), _run)
+
+
+@router.get("/hunt/active")
+async def active_hunt() -> dict:
+    """The running hunt (to re-attach after a reload), or {"job": null}."""
+    return {"job": job_manager.active("hunt")}

@@ -1,6 +1,6 @@
 # Backend ownership of the vault — target architecture & migration plan
 
-Status: **in progress** — P0, P1 done; P2 writes are entity-level for every collection (Dec 2026). Supersedes the "browser computes, server mirrors" model
+Status: **in progress** — P0, P1 done; P2 writes are entity-level for every collection; P3 started (hunt is a server job) (Dec 2026). Supersedes the "browser computes, server mirrors" model
 introduced in `99e5cc2`.
 
 ## Where we are
@@ -131,9 +131,26 @@ membership) still *compute* in the browser and persist as entity diffs; they bec
 commands together with their LLM work in P3. Concurrent edits are now last-writer-wins per
 *entity*, not per collection.
 
-**P3 — LLM work as jobs:** hunt (server `matcher.judge_bit_candidates` exists) → communion
-→ naming → tag merge → revalidation → synthesis; parsing becomes a job that writes bits.
-Browser generation queue removed.
+**P3 — LLM work as jobs:** hunt → communion → naming → tag merge → revalidation →
+synthesis; parsing becomes a job that writes bits. Browser generation queue removed.
+
+*P3 progress:*
+- ✅ **Hunt** (`services/hunt.py`, `POST /api/v2/hunt`, `GET /hunt/active`): a faithful port
+  of the browser loop — same prompt, candidates (hybrid + confirmed-touchstone anchors,
+  cross-transcript, 5 per batch), the user's selected model (Ollama or passthru), word-overlap
+  score caps (`recalc_match_scores`, verified identical to the JS on 800 real matches) and both
+  absorption rules. Each batch commits through the vault model → change feed → every tab.
+  Candidate planning (~40 ms/bit, over a minute for a whole-vault hunt) runs in a worker
+  thread so the server stays responsive. Survives closing the tab; a reloaded tab re-attaches;
+  Stop / Hard stop cancel the job. One hunt at a time (409). `engine/huntRunner.js` deleted.
+- Jobs: progress events carry a `detail` dict (last prompt/response, recent matches) kept in
+  memory for re-attaching watchers; job SSE streams are bounded (25 s) like `/vault/events`;
+  jobs left running by a restart are marked `interrupted` at startup.
+- Live sync now protects local edits *per entity*: for a collection with unsaved edits only
+  the entities this tab changed (local object ≠ server shadow) are held back, so server jobs'
+  results keep merging while you edit.
+- Still in the browser: live matching of freshly parsed bits (`matchBitLive`),
+  "absorb unmatched", communion, naming, tag merge, revalidation, synthesis.
 
 **P4 — Cleanup:** delete `src/engine/*` (logic now in `backend/app/services`), IndexedDB
 vault writes, unsynced-key tracking, `/state/*`; reducer holds UI state only.

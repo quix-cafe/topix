@@ -562,6 +562,11 @@ let _latest = {};
 let _batchTimer = null;
 let _batchInFlight = false;
 
+/** The server's copy of the batch-written collections (what local edits are diffed against). */
+export function getServerShadow() {
+  return _shadow;
+}
+
 /** Record collections as the server currently has them (load, live merges). */
 export function setServerShadow(patch) {
   for (const k of BATCH_KEYS) if (patch[k] !== undefined) _shadow[k] = patch[k];

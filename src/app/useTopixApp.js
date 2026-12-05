@@ -440,7 +440,8 @@ export function useTopixApp() {
   };
 
   const { revalidateMatchesRef, debouncedRevalidate } = useMatchRevalidation(ctx);
-  const { huntTouchstones, huntTranscript, matchBitLive, absorbAllUnmatched } = useHunting(ctx);
+  const { huntTouchstones, huntTranscript, resumeHunt, matchBitLive, absorbAllUnmatched } = useHunting(ctx);
+  useEffect(() => { if (state.vaultReady) resumeHunt(); }, [state.vaultReady]);
   matchBitLiveRef.current = matchBitLive;
 
   const bitOps = useBitOperations(ctx, matchBitLiveRef, debouncedRevalidate);

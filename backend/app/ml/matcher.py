@@ -5,13 +5,13 @@ from __future__ import annotations
 import sqlite3
 import time
 import uuid
-from typing import Callable, Literal
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
 from app.config import settings
 from app.ml.llm import OllamaClient, ollama_client
-from app.ml.retrieval import BitCandidate, find_hybrid_bit_candidates, find_nearest_touchstones
+from app.ml.retrieval import BitCandidate, find_nearest_touchstones
 
 
 # ─── Pydantic Structured Output Schemas ───────────────────────────────────────
@@ -233,93 +233,3 @@ async def match_bit_to_confirmed_touchstones(
 
     suggestions.sort(key=lambda s: s["match_percentage"], reverse=True)
     return suggestions
-
-
-async def hunt_bits(
-    conn: sqlite3.Connection,
-    bit_ids: list[str] | None = None,
-    top_k_candidates: int = 12,
-    batch_size: int = 4,
-    model: str | None = None,
-    verify_borderline: bool = True,
-    on_progress: Callable[[int, int, str], None] | None = None,
-) -> dict:
-    """
-    Run v2 Hybrid Retrieval -> Structured LLM Judge hunt across specified bits
-    (or all unassigned/cross-transcript bits if bit_ids is None).
-    Persists new matches to SQLite as each batch completes.
-    """
-    existing_pairs = {
-        r["pair_key"]
-        for r in conn.execute("SELECT pair_key FROM matches").fetchall()
-    }
-
-    if bit_ids is not None:
-        placeholders = ",".join("?" for _ in bit_ids)
-        source_rows = conn.execute(
-            f"SELECT id, title, full_text, source_file FROM bits WHERE id IN ({placeholders})",
-            bit_ids,
-        ).fetchall()
-    else:
-        source_rows = conn.execute(
-            "SELECT id, title, full_text, source_file FROM bits ORDER BY timestamp DESC"
-        ).fetchall()
-
-    batches: list[tuple[dict, list[BitCandidate]]] = []
-    for row in source_rows:
-        src = dict(row)
-        cands = find_hybrid_bit_candidates(
-            conn,
-            source_bit_id=src["id"],
-            top_k=top_k_candidates,
-            cross_transcript_only=True,
-            exclude_pair_keys=existing_pairs,
-        )
-        for i in range(0, len(cands), batch_size):
-            chunk = cands[i : i + batch_size]
-            batches.append((src, chunk))
-            for c in chunk:
-                existing_pairs.add(":".join(sorted((src["id"], c.bit_id))))
-
-    total_batches = len(batches)
-    new_matches_count = 0
-    if on_progress:
-        on_progress(0, total_batches, f"Prepared {total_batches} hybrid hunt batches")
-
-    for idx, (src, chunk) in enumerate(batches, start=1):
-        if on_progress:
-            on_progress(idx - 1, total_batches, f'Judging "{src["title"]}" vs {len(chunk)} candidates')
-        hits = await judge_bit_candidates(
-            source_bit=src,
-            candidates=chunk,
-            model=model,
-            verify_borderline=verify_borderline,
-        )
-        for m in hits:
-            conn.execute(
-                """
-                INSERT OR REPLACE INTO matches
-                    (id, source_id, target_id, pair_key, confidence, match_percentage,
-                     relationship, reason, shared_premise, shared_punchline,
-                     dense_score, bm25_score, hybrid_score, model, timestamp)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    m["id"], m["source_id"], m["target_id"], m["pair_key"],
-                    m["confidence"], m["match_percentage"], m["relationship"],
-                    m["reason"], m["shared_premise"], m["shared_punchline"],
-                    m["dense_score"], m["bm25_score"], m["hybrid_score"],
-                    m["model"], m["timestamp"],
-                ),
-            )
-        if hits:
-            conn.commit()
-            new_matches_count += len(hits)
-
-        if on_progress:
-            on_progress(idx, total_batches, f"Completed {idx}/{total_batches} batches ({new_matches_count} matches)")
-
-    return {
-        "batches_run": total_batches,
-        "new_matches": new_matches_count,
-    }

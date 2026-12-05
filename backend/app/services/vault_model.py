@@ -569,3 +569,50 @@ def changes_since(conn: sqlite3.Connection, since: int) -> dict:
         else:  # whole-value side data: universalCorrections, noteListMeta, removedJournals, unlinkedPairs
             upserted[entity] = _read_side(conn, entity)
     return {"revision": rev, "upserted": upserted, "deleted": dict(deleted)}
+
+
+# ─── per-entity commands (P2) ──────────────────────────────────────────────────
+
+# Collections whose writes go through per-entity commands instead of /state/sync.
+COMMAND_ENTITIES = {"sets", "notes"}
+# Whole-value side data written by command (PUT /vault/meta/{key}).
+COMMAND_SIDE_KEYS = {"noteListMeta", "removedJournals"}
+
+
+def apply_commands(conn: sqlite3.Connection, entity: str, upsert: list[dict], delete: list[str], now_ms: int) -> dict:
+    """Upsert/delete individual entities of a simple collection; records the changes under a
+    new revision. Returns the patch envelope {revision, upserted: {entity: [...]}, deleted}."""
+    if entity not in COMMAND_ENTITIES:
+        raise ValueError(f"{entity} is not managed by commands")
+    spec = SPECS[entity]
+    log = ChangeLog()
+    for item in upsert:
+        if not item.get("id"):
+            raise ValueError("every upserted item needs an id")
+        row = _item_to_row(spec.fields, item, spec.special_keys)
+        if spec.to_row:
+            spec.to_row(item, row)
+        if _upsert(conn, spec.table, _fill_required(conn, spec.table, row, now_ms)):
+            log.up(entity, item["id"])
+    for item_id in delete:
+        if conn.execute(f"DELETE FROM {spec.table} WHERE id = ?", (item_id,)).rowcount:
+            log.rm(entity, item_id)
+    rev = _record_changes(conn, log, now_ms)
+    ids = sorted(log.upserted.get(entity, ()))
+    return {
+        "revision": rev,
+        "changed": len(log),
+        "upserted": {entity: _read_simple(conn, entity, ids)} if ids else {},
+        "deleted": {entity: sorted(log.deleted[entity])} if log.deleted.get(entity) else {},
+    }
+
+
+def put_side_value(conn: sqlite3.Connection, key: str, value: Any, now_ms: int) -> dict:
+    """Replace a whole-value side key (noteListMeta, removedJournals) as a command."""
+    if key not in COMMAND_SIDE_KEYS:
+        raise ValueError(f"{key} is not a command-managed side key")
+    log = ChangeLog()
+    if _put_meta(conn, f"vault:{key}", value):
+        log.up(key, "*")
+    rev = _record_changes(conn, log, now_ms)
+    return {"revision": rev, "changed": len(log), "upserted": {key: value} if len(log) else {}, "deleted": {}}

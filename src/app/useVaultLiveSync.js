@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { getVaultChanges, VAULT_EVENTS_URL } from "../api/state";
 import { applyVaultDelta } from "./store";
+import { isInFlight } from "../api/vault";
 import { cacheServerSideStores, getKnownRevision, getUnsyncedKeys, noteRevision } from "../storage/database";
 
 /**
@@ -8,6 +9,19 @@ import { cacheServerSideStores, getKnownRevision, getUnsyncedKeys, noteRevision 
  * the changes made elsewhere (other tabs, browsers, server jobs) into state. After a
  * database restore (`reset`) the whole vault is reloaded.
  */
+/** Drop entities whose own commands are still in flight (their echo would roll back newer local edits). */
+function withoutInFlight(delta) {
+  const upserted = {};
+  for (const [entity, val] of Object.entries(delta.upserted || {})) {
+    upserted[entity] = Array.isArray(val) ? val.filter((x) => !isInFlight(entity, x.id)) : val;
+  }
+  const deleted = {};
+  for (const [entity, ids] of Object.entries(delta.deleted || {})) {
+    deleted[entity] = ids.filter((id) => !isInFlight(entity, id));
+  }
+  return { ...delta, upserted, deleted };
+}
+
 export function useVaultLiveSync({ dispatch, stateRef, vaultReady, vaultLoadFailed, reloadVault, localDirtyKeys, markPersisted }) {
   useEffect(() => {
     if (!vaultReady || vaultLoadFailed || typeof EventSource === "undefined") return undefined;
@@ -31,7 +45,7 @@ export function useVaultLiveSync({ dispatch, stateRef, vaultReady, vaultLoadFail
           // Never merge over our own edits: unsaved (dirty) or sent but not yet acknowledged
           const skip = new Set([...getUnsyncedKeys(), ...localDirtyKeys()]);
           const prev = stateRef.current;
-          const next = applyVaultDelta(prev, delta, skip);
+          const next = applyVaultDelta(prev, withoutInFlight(delta), skip);
           const patch = {};
           for (const k of ["transcripts", "topics", "matches", "notes", "sets", "touchstones", "universalCorrections"]) {
             if (next[k] !== prev[k]) patch[k] = next[k];

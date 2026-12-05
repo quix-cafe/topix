@@ -19,17 +19,19 @@ from app.config import settings
 from app.db.connection import init_db
 import copy
 
-from app.services.vault_model import changes_since, import_vault, read_vault
+from app.services.vault_model import apply_commands, changes_since, import_vault, read_vault
 
 EMPTY = ([], {}, "", None)
 
 
 def load_live_snapshot() -> dict:
+    """The live vault, read (read-only) from the tables via the read model."""
     src = sqlite3.connect(f"file:{settings.db_path}?mode=ro", uri=True)
-    row = src.execute("SELECT value_json FROM metadata WHERE key = 'ui_vault_snapshot'").fetchone()
-    if not row:
-        raise SystemExit("no ui_vault_snapshot in the live DB — nothing to compare against")
-    return json.loads(row[0])
+    src.row_factory = sqlite3.Row
+    try:
+        return read_vault(src)
+    finally:
+        src.close()
 
 
 def prune_dangling(v: dict) -> dict:
@@ -110,6 +112,26 @@ def check_change_feed(conn, snap: dict, rev1: int) -> None:
     print(f"change feed: rev {rev1}→{feed['revision']} upserted={got} deleted={feed['deleted']} ({c3['changed']} changes)")
 
 
+def check_commands(conn) -> None:
+    now = int(time.time() * 1000)
+    rev0 = changes_since(conn, 0).get("revision") or 0
+    item = {"id": "set-test-1", "name": "Command test", "items": [{"id": "si-1", "type": "text", "text": "hi"}],
+            "createdAt": now, "updatedAt": now, "customFlag": True}
+    p1 = apply_commands(conn, "sets", [item], [], now)
+    assert p1["revision"] == rev0 + 1 and p1["upserted"]["sets"][0] == item, p1
+    p2 = apply_commands(conn, "sets", [item], [], now)  # unchanged → no new revision
+    assert p2["changed"] == 0 and p2["revision"] == p1["revision"] and p2["upserted"] == {}, p2
+    p3 = apply_commands(conn, "sets", [], ["set-test-1"], now)
+    assert p3["deleted"] == {"sets": ["set-test-1"]} and p3["revision"] == p1["revision"] + 1, p3
+    assert changes_since(conn, rev0)["deleted"] == {"sets": ["set-test-1"]}
+    try:
+        apply_commands(conn, "topics", [{"id": "x"}], [], now)
+        raise AssertionError("topics must not be command-managed yet")
+    except ValueError:
+        pass
+    print(f"commands: upsert rev {p1['revision']}, no-op kept rev, delete rev {p3['revision']} — ok")
+
+
 def by_id(items):
     return sorted(items or [], key=lambda x: str(x.get("id")))
 
@@ -127,6 +149,7 @@ def main() -> None:
         back = read_vault(conn)
         t2 = time.time()
         check_change_feed(conn, snap, counts["revision"])
+        check_commands(conn)
         conn.close()
     print(f"import {t1 - t0:.1f}s ({counts}), read {t2 - t1:.2f}s")
 

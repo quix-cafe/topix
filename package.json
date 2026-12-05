@@ -8,7 +8,7 @@
     "dev": "concurrently -n api,web \"npm run server\" \"npm run web\"",
     "dev:v2": "npm run dev",
     "web": "vite",
-    "server": "uv run --directory backend uvicorn app.main:app --reload --port 8000",
+    "server": "uv run --directory backend uvicorn app.main:app --reload --port 8000 --timeout-graceful-shutdown 3",
     "build": "vite build",
     "preview": "vite preview"
   },

@@ -27,6 +27,7 @@ from app.routes import (
     state,
     system,
     touchstones,
+    vault_commands,
     workspace,
 )
 from app.services import vault_events
@@ -79,6 +80,7 @@ for local_router in (audio_files.router, notes_import.router, llm.router, obsidi
 for v2_router in (
     engine.router,
     state.router,
+    vault_commands.router,
     calibrator.router,
     search.router,
     audio_analysis.router,

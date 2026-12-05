@@ -252,7 +252,6 @@ export async function loadNotes() {
  * Save note list metadata (list categories like setlist/set)
  */
 export async function saveNoteListMeta(listMeta) {
-  scheduleSqliteSync({ noteListMeta: listMeta });
   const db = await getDB();
   const tx = db.transaction([STORES.metadata], "readwrite");
   tx.objectStore(STORES.metadata).put({ id: "note-list-meta", data: listMeta });
@@ -279,7 +278,6 @@ export async function loadNoteListMeta() {
  * Save removed journal sourceFiles set
  */
 export async function saveRemovedJournals(sourceFiles) {
-  scheduleSqliteSync({ removedJournals: [...sourceFiles] });
   const db = await getDB();
   const tx = db.transaction([STORES.metadata], "readwrite");
   tx.objectStore(STORES.metadata).put({ id: "removed-journals", data: [...sourceFiles] });

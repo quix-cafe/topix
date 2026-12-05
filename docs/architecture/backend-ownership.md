@@ -1,6 +1,6 @@
 # Backend ownership of the vault — target architecture & migration plan
 
-Status: **in progress** — P0 and P1 done (Dec 2026). Supersedes the "browser computes, server mirrors" model
+Status: **in progress** — P0, P1 done; P2 underway (sets, notes) (Dec 2026). Supersedes the "browser computes, server mirrors" model
 introduced in `99e5cc2`.
 
 ## Where we are
@@ -107,6 +107,14 @@ removed journals) → corrections → transcripts (rename/delete/registry sync) 
 relate/ideal text). As each collection moves, its `saveVaultState` paths are deleted and
 `/state/sync` stops accepting it. Frontend `vaultStore` + patch application land with the
 first collection.
+
+*P2 progress:* ✅ **sets**, ✅ **notes** (+ `noteListMeta`, `removedJournals`) — generic
+`PUT/DELETE /api/v2/vault/{entity}/{id}`, `POST …/batch`, `PUT /vault/meta/{key}`
+(`routes/vault_commands.py`, `vault_model.apply_commands`). The browser serializes commands
+per entity id (`api/vault.js`) and live updates skip ids with commands in flight.
+`/state/sync` now ignores these collections. Note: SSE streams end after 25 s (clients
+reconnect) so open tabs can't block uvicorn's graceful shutdown / `--reload`.
+Next: corrections → transcripts → bits → touchstones.
 
 **P3 — LLM work as jobs:** hunt (server `matcher.judge_bit_candidates` exists) → communion
 → naming → tag merge → revalidation → synthesis; parsing becomes a job that writes bits.

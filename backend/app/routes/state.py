@@ -20,11 +20,12 @@ from pydantic import BaseModel, ConfigDict
 from app.db.connection import get_conn
 from app.services import backups, vault_events
 from app.services.vault_migration import is_authoritative, mark_authoritative
-from app.services.vault_model import changes_since, current_revision, import_vault, read_vault
+from app.services.vault_model import COMMAND_ENTITIES, COMMAND_SIDE_KEYS, changes_since, current_revision, import_vault, read_vault
 
 router = APIRouter(tags=["state"])
 log = logging.getLogger(__name__)
 
+STREAM_LIFETIME_S = 25
 SHRINK_RATIO = 0.8  # back up first when a sync drops a collection below 80% of its size
 
 
@@ -74,6 +75,11 @@ def v2_state_sync(req: VaultSyncPayload) -> dict:
     skipped). Takes a DB backup first if a collection shrinks sharply, else at most hourly."""
     now_ms = int(time.time() * 1000)
     payload = req.model_dump(exclude_none=True)
+    # Collections written by per-entity commands are no longer accepted whole (a stale tab
+    # re-sending them would revert command writes).
+    ignored = sorted(k for k in COMMAND_ENTITIES | COMMAND_SIDE_KEYS if k in payload)
+    for k in ignored:
+        payload.pop(k)
     with get_conn() as conn:
         shrunk = _shrinks(conn, payload)
     if shrunk:
@@ -86,7 +92,7 @@ def v2_state_sync(req: VaultSyncPayload) -> dict:
         mark_authoritative(conn)
     if counts["changed"]:
         vault_events.publish({"revision": counts["revision"]})
-    return {"ok": True, "syncedAt": now_ms, **counts}
+    return {"ok": True, "syncedAt": now_ms, **counts, **({"ignored": ignored} if ignored else {})}
 
 
 @router.get("/state/load")
@@ -110,12 +116,16 @@ async def v2_vault_events(request: Request):
     q = vault_events.subscribe()
 
     async def stream():
+        # Each stream ends after STREAM_LIFETIME_S; EventSource reconnects (retry: 1s) and
+        # resumes from its known revision. An endless stream would block uvicorn's graceful
+        # shutdown — and with it every --reload — for as long as a tab stays open.
+        deadline = time.monotonic() + STREAM_LIFETIME_S
         try:
             with get_conn() as conn:
-                yield f"data: {json.dumps({'revision': current_revision(conn)})}\n\n"
-            while not await request.is_disconnected():
+                yield f"retry: 1000\ndata: {json.dumps({'revision': current_revision(conn)})}\n\n"
+            while time.monotonic() < deadline and not await request.is_disconnected():
                 try:
-                    event = await asyncio.wait_for(q.get(), timeout=15)
+                    event = await asyncio.wait_for(q.get(), timeout=min(10.0, max(0.1, deadline - time.monotonic())))
                     yield f"data: {json.dumps(event)}\n\n"
                 except asyncio.TimeoutError:
                     yield ": keep-alive\n\n"

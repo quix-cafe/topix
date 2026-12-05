@@ -1,5 +1,6 @@
-import { useCallback, useRef } from "react";
-import { saveSets } from "../../storage/database";
+import { useCallback } from "react";
+import { deleteEntity, putEntity } from "../../api/vault";
+import { noteRevision, saveSets } from "../../storage/database";
 
 let _counter = 0;
 function uid() {
@@ -11,17 +12,26 @@ function itemUid() {
 
 export function useSets(ctx) {
   const { dispatch, stateRef } = ctx;
-  const savingRef = useRef(false);
+  const set = (field, value) => dispatch({ type: "SET", field, value });
 
-  const persist = useCallback(async (sets) => {
-    if (savingRef.current) return;
-    savingRef.current = true;
+  /**
+   * Apply a sets change: update state immediately, refresh the local cache, and send only
+   * the affected sets to the server as per-set commands (ordered per set).
+   */
+  const commit = useCallback(async (sets, { upsert = [], remove = [] }) => {
+    dispatch({ type: "MERGE", payload: { sets } });
+    saveSets(sets, { mirror: false }).catch((err) => console.warn("[Sets] Cache write failed:", err));
     try {
-      await saveSets(sets);
-    } finally {
-      savingRef.current = false;
+      const patches = await Promise.all([
+        ...upsert.map((s) => putEntity("sets", s)),
+        ...remove.map((id) => deleteEntity("sets", id)),
+      ]);
+      for (const p of patches) noteRevision(p?.revision);
+    } catch (err) {
+      console.error("[Sets] Save failed:", err);
+      set("status", `Couldn't save set changes: ${err.message}`);
     }
-  }, []);
+  }, [dispatch, stateRef]);
 
   const normalizeItem = (item) => {
     const base = {
@@ -46,33 +56,27 @@ export function useSets(ctx) {
       createdAt: Date.now(),
       updatedAt: Date.now(),
     };
-    const sets = [...stateRef.current.sets, newSet];
-    dispatch({ type: "MERGE", payload: { sets } });
-    await persist(sets);
+    await commit([...stateRef.current.sets, newSet], { upsert: [newSet] });
     return newSet.id;
-  }, [dispatch, persist, stateRef]);
+  }, [commit, stateRef]);
 
   const deleteSet = useCallback(async (setId) => {
-    const sets = stateRef.current.sets.filter((s) => s.id !== setId);
-    dispatch({ type: "MERGE", payload: { sets } });
-    await persist(sets);
-  }, [dispatch, persist, stateRef]);
+    await commit(stateRef.current.sets.filter((s) => s.id !== setId), { remove: [setId] });
+  }, [commit, stateRef]);
 
   const renameSet = useCallback(async (setId, name) => {
     const sets = stateRef.current.sets.map((s) =>
       s.id === setId ? { ...s, name, updatedAt: Date.now() } : s
     );
-    dispatch({ type: "MERGE", payload: { sets } });
-    await persist(sets);
-  }, [dispatch, persist, stateRef]);
+    await commit(sets, { upsert: sets.filter((s) => s.id === setId) });
+  }, [commit, stateRef]);
 
   const updateSetItems = useCallback(async (setId, items) => {
     const sets = stateRef.current.sets.map((s) =>
       s.id === setId ? { ...s, items, updatedAt: Date.now() } : s
     );
-    dispatch({ type: "MERGE", payload: { sets } });
-    await persist(sets);
-  }, [dispatch, persist, stateRef]);
+    await commit(sets, { upsert: sets.filter((s) => s.id === setId) });
+  }, [commit, stateRef]);
 
   const addItem = useCallback(async (setId, item, atIndex, parentGroupId) => {
     const set = stateRef.current.sets.find((s) => s.id === setId);

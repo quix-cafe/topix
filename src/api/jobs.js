@@ -11,3 +11,33 @@ export const startHunt = (body) => postJson(`${V2}/hunt`, body);
 export const getActiveHunt = async () => (await getJson(`${V2}/hunt/active`))?.job || null;
 
 export const TERMINAL_JOB_STATES = ["completed", "failed", "cancelled", "interrupted"];
+
+/** Match new/edited bits (saved server-side first): {bits, model} → job. */
+export const matchBits = (body) => postJson(`${V2}/match-bits`, body);
+
+/** Auto-assign unassigned bits into touchstones they strongly match → {absorbed, joined, revision}. */
+export const absorbUnmatched = () => postJson(`${V2}/touchstones/absorb-unmatched`);
+
+/**
+ * Follow a job's events until it ends → its final event. `onEvent` sees every event.
+ * Aborting `signal` cancels the job and rejects with an AbortError.
+ */
+export function watchJob(job, onEvent, signal) {
+  return new Promise((resolve, reject) => {
+    const es = new EventSource(jobEventsUrl(job.id));
+    const onAbort = () => {
+      es.close();
+      cancelJob(job.id).catch(() => {});
+      reject(new DOMException("Job cancelled", "AbortError"));
+    };
+    if (signal?.aborted) { onAbort(); return; }
+    signal?.addEventListener("abort", onAbort, { once: true });
+    es.onmessage = (ev) => {
+      let e;
+      try { e = JSON.parse(ev.data); } catch { return; }
+      try { onEvent?.(e); } catch { /* display only */ }
+      if (e.error && !e.status) { es.close(); signal?.removeEventListener("abort", onAbort); reject(new Error(e.error)); }
+      else if (TERMINAL_JOB_STATES.includes(e.status)) { es.close(); signal?.removeEventListener("abort", onAbort); resolve(e); }
+    };
+  });
+}

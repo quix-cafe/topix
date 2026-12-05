@@ -17,11 +17,9 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 
 from app.config import settings
-from app.db.connection import get_conn, rebuild_bit_fts
+from app.db.connection import get_conn
 from app.ml.clustering import edge_score
-from app.ml.embeddings import sync_bit_embeddings
 from app.ml.parser import parse_transcript_gaps, parse_transcript_indexed
-from app.ml.retrieval import find_hybrid_bit_candidates, find_nearest_touchstones
 
 router = APIRouter(tags=["engine"])
 
@@ -97,143 +95,7 @@ async def v2_parse_transcript(req: V2ParseRequest) -> dict:
     }
 
 
-# ─── 2. Hybrid Retrieval (qwen3-embedding:0.6b + SQLite FTS5 BM25) ───────────
-
-
-class V1BitPayload(BaseModel):
-    id: str
-    title: str = ""
-    summary: str = ""
-    fullText: str = ""
-    sourceFile: str = ""
-    transcriptId: str | None = None
-
-
-class V2HybridCandidatesRequest(BaseModel):
-    bits: list[V1BitPayload]
-    queryBitIds: list[str]
-    topK: int = 16
-    crossTranscriptOnly: bool = True
-    embedModel: str | None = None
-
-
-@router.post("/hybrid-candidates")
-async def v2_hybrid_candidates(req: V2HybridCandidatesRequest) -> dict:
-    """
-    Syncs any new/edited bits into SQLite FTS5 + sqlite-vec (qwen3-embedding:0.6b)
-    and returns ranked hybrid candidates for each requested queryBitId.
-    """
-    now_ms = int(time.time() * 1000)
-    emb_model = req.embedModel or settings.embed_model
-
-    with get_conn() as conn:
-        # Upsert any bits that are missing or whose text changed
-        existing = {
-            r["id"]: (r["title"], r["full_text"], r["source_file"])
-            for r in conn.execute("SELECT id, title, full_text, source_file FROM bits").fetchall()
-        }
-        changed_ids: list[str] = []
-        for b in req.bits:
-            prev = existing.get(b.id)
-            if prev is None:
-                conn.execute(
-                    """
-                    INSERT OR REPLACE INTO bits
-                        (id, source_file, title, summary, full_text, timestamp)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                    """,
-                    (b.id, b.sourceFile, b.title, b.summary, b.fullText, now_ms),
-                )
-                changed_ids.append(b.id)
-            elif prev[0] != b.title or prev[1] != b.fullText or prev[2] != b.sourceFile:
-                conn.execute(
-                    """
-                    UPDATE bits
-                    SET title = ?, summary = ?, full_text = ?, source_file = ?, timestamp = ?
-                    WHERE id = ?
-                    """,
-                    (b.title, b.summary, b.fullText, b.sourceFile, now_ms, b.id),
-                )
-                changed_ids.append(b.id)
-
-        for cid in changed_ids:
-            rebuild_bit_fts(conn, cid)
-        if changed_ids:
-            conn.commit()
-
-        # Embed only missing/stale bits with qwen3-embedding:0.6b
-        all_ids = [b.id for b in req.bits]
-        embed_stats = await sync_bit_embeddings(conn, model=emb_model, bit_ids=all_ids)
-
-        candidates_by_bit: dict[str, list[dict]] = {}
-        # Map confirmed touchstones -> a representative core/first bit for guaranteed Hunt coverage
-        ts_anchor_map: dict[str, tuple[str, str]] = {}
-        for row in conn.execute(
-            """
-            SELECT tb.touchstone_id, tb.bit_id, b.source_file
-            FROM touchstone_bits tb
-            JOIN touchstones t ON t.id = tb.touchstone_id
-            JOIN bits b ON b.id = tb.bit_id
-            WHERE t.category = 'confirmed'
-            ORDER BY tb.is_core DESC, tb.confidence DESC
-            """
-        ).fetchall():
-            if row["touchstone_id"] not in ts_anchor_map:
-                ts_anchor_map[row["touchstone_id"]] = (row["bit_id"], row["source_file"] or "")
-
-        src_file_by_id = {b.id: b.sourceFile for b in req.bits}
-
-        for qid in req.queryBitIds:
-            cands = find_hybrid_bit_candidates(
-                conn,
-                source_bit_id=qid,
-                top_k=req.topK,
-                cross_transcript_only=req.crossTranscriptOnly,
-                min_hybrid_score=0.18,
-            )
-            merged = [
-                {
-                    "bitId": c.bit_id,
-                    "score": c.hybrid_score,
-                    "denseScore": c.dense_score,
-                    "bm25Score": c.bm25_score,
-                }
-                for c in cands
-            ]
-            seen_cands = {c.bit_id for c in cands}
-            q_file = src_file_by_id.get(qid, "")
-
-            # Also inject anchor bit from top-3 nearest confirmed touchstones so fresh bits never miss an existing joke
-            try:
-                near_ts = find_nearest_touchstones(conn, bit_id=qid, top_k=3, min_cosine=0.42)
-                for nts in near_ts:
-                    anchor = ts_anchor_map.get(nts.touchstone_id)
-                    if not anchor:
-                        continue
-                    anchor_bid, anchor_file = anchor
-                    if anchor_bid == qid or anchor_bid in seen_cands:
-                        continue
-                    if req.crossTranscriptOnly and q_file and anchor_file == q_file:
-                        continue
-                    seen_cands.add(anchor_bid)
-                    merged.append(
-                        {
-                            "bitId": anchor_bid,
-                            "score": round(nts.cosine_score, 4),
-                            "denseScore": round(nts.cosine_score, 4),
-                            "bm25Score": 0.0,
-                        }
-                    )
-            except Exception:
-                pass
-
-            candidates_by_bit[qid] = merged[: max(req.topK, len(merged))]
-
-    return {
-        "embedStats": embed_stats,
-        "candidatesByBitId": candidates_by_bit,
-    }
-
+# ─── 2. Hybrid Retrieval — moved into the hunt / live-match jobs (services/hunt.py) ─
 
 # ─── 3. Leiden Community Detection (returns exact v1 detectTouchstones shape) ─
 

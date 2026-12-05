@@ -239,8 +239,8 @@ export function TouchstonePanel({
           </button>
         )}
         {onAbsorbUnmatched && (
-          <button className="touchstone-panel-6d156c" onClick={() => {
-            const count = onAbsorbUnmatched();
+          <button className="touchstone-panel-6d156c" onClick={async () => {
+            const count = await onAbsorbUnmatched();
             if (!count) alert("No unmatched bits to assign — all strong matches are already in touchstones.");
           }} disabled={processing} title="Automatically assign unassigned bits into touchstones they strongly match (85%+ single match, or 90%+ to 2+ members)" style={{ background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#63e6be", cursor: processing ? "default" : "pointer" }}>
             Auto-Assign Matches

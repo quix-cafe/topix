@@ -57,12 +57,11 @@ export function useParsing(ctx, matchBitLiveRef) {
       update('topics', (prev) => appendUniqueBits(prev, bits));
       update('foundBits', (prev) => appendUniqueBits(prev, bits));
       // Live-match each new bit against the rest of the corpus (as the old streaming parser did)
+      // One server job for all of them (saves them server-side first)
       const matchBitLive = matchBitLiveRef.current;
       if (matchBitLive && hadOtherBits) {
-        for (const bit of bits) {
-          matchBitLive(bit, stateRef.current.topics, controller.signal)
-            .catch((err) => { if (err.name !== "AbortError") console.error("Live match error:", err); });
-        }
+        matchBitLive(bits, null, controller.signal)
+          .catch((err) => { if (err.name !== "AbortError") console.error("Live match error:", err); });
       }
     }
     return { bits, coveragePercent: res?.coveragePercent ?? 0, gapParse: Boolean(res?.gapParse), model: selectedModel };

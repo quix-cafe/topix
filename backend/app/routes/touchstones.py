@@ -11,8 +11,9 @@ from pydantic import BaseModel
 from app.config import settings
 from app.db.connection import get_conn
 from app.jobs.queue import job_manager
-from app.services.errors import Conflict
-from app.services.hunt import run_hunt
+from app.services import vault_events
+from app.services.errors import BadRequest, Conflict
+from app.services.hunt import absorb_unmatched, run_hunt, run_match_bits
 from app.ml.clustering import detect_touchstone_clusters_leiden, persist_possible_touchstones
 from app.ml.embeddings import rebuild_touchstone_centroids
 
@@ -355,6 +356,33 @@ async def start_hunt(req: HuntRequest) -> dict:
         return await run_hunt(on_progress, model=req.model, transcript=transcript)
 
     return job_manager.submit("hunt", req.model_dump(), _run)
+
+
+class MatchBitsRequest(BaseModel):
+    bits: list[dict]  # client-shape bits as the browser has them (saved first)
+    model: str | None = None
+
+
+@router.post("/match-bits")
+async def start_match_bits(req: MatchBitsRequest) -> dict:
+    """Live matching for new/edited bits (after parse, split, join, baptize) as a job."""
+    if not req.bits:
+        raise BadRequest("No bits given")
+
+    async def _run(on_progress):
+        return await run_match_bits(on_progress, req.bits, model=req.model)
+
+    return job_manager.submit("match_bits", {"bit_ids": [b.get("id") for b in req.bits], "model": req.model}, _run)
+
+
+@router.post("/touchstones/absorb-unmatched")
+def absorb_unmatched_route() -> dict:
+    """Auto-assign: pull unassigned bits into touchstones they strongly match."""
+    with get_conn() as conn:
+        result = absorb_unmatched(conn, int(time.time() * 1000))
+    if result["changed"]:
+        vault_events.publish({"revision": result["revision"]})
+    return result
 
 
 @router.get("/hunt/active")

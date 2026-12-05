@@ -6,7 +6,7 @@ identical semantics:
 1. Candidates: hybrid retrieval (dense + BM25, cross-transcript) plus the anchor bit of the
    nearest confirmed touchstones; pairs already in `matches` are skipped; 5 candidates per
    LLM batch.
-2. Judge: SYSTEM_HUNT_BATCH (same prompt text as src/llm/prompts.js) with the user's selected
+2. Judge: SYSTEM_HUNT_BATCH (moved here from src/llm/prompts.js) with the user's selected
    model — Ollama or a passthru model (`claude`, `gemini:neon-high`, …).
 3. Keep same_bit/evolved ≥ 75 %, then cap each score by actual word overlap
    (`recalc_match_scores` = engine/touchstoneDetector.recalcMatchScores).
@@ -41,6 +41,7 @@ from app.services.vault_model import (
     _ids,
     _read_touchstones,
     _record_changes,
+    _upsert_bit,
     _upsert_match,
     _upsert_touchstone,
 )
@@ -50,8 +51,11 @@ log = logging.getLogger(__name__)
 BATCH_SIZE = 5
 MIN_PERCENT = 75
 ABSORB_PERCENT = 90
+LIVE_ABSORB_PERCENT = 85  # live matching / auto-assign
+LIVE_TOP_K = 10
+MIN_WORDS = 15
 
-# Same text as SYSTEM_HUNT_BATCH in src/llm/prompts.js, except the response format line, which
+# The browser's SYSTEM_HUNT_BATCH (formerly src/llm/prompts.js), except the response format line, which
 # asks for an object (Ollama enforces it as a JSON schema; passthru models get it in the prompt).
 SYSTEM_HUNT_BATCH = """You compare a SOURCE comedy bit against CANDIDATES to find the SAME JOKE across performances by Kai (she/her).
 
@@ -157,7 +161,7 @@ def _confirmed_anchors(conn) -> dict[str, tuple[str, str]]:
 def hybrid_candidate_ids(conn, bit_id: str, src_file: str, top_k: int, anchors: dict[str, tuple[str, str]],
                          cross_transcript_only: bool = True) -> list[str]:
     """Hybrid neighbours (min score 0.18) + anchors of the 3 nearest confirmed touchstones —
-    the same list /engine/hybrid-candidates returns."""
+    the list the former /engine/hybrid-candidates route returned."""
     ids = [c.bit_id for c in find_hybrid_bit_candidates(
         conn, source_bit_id=bit_id, top_k=top_k, cross_transcript_only=cross_transcript_only, min_hybrid_score=0.18)]
     seen = set(ids)
@@ -259,7 +263,7 @@ async def judge_batch(source: dict, candidates: list[dict], model: str | None, u
     return found, resp.model_dump_json(indent=2)
 
 
-# ─── absorption (= useHunting absorbIntoConfirmed + autoAbsorbConvergent) ───────
+# ─── absorption (= useHunting absorbIntoConfirmed / absorbIntoTouchstones / autoAbsorbConvergent) ──
 
 def _blessed_ids(ts: dict) -> set[str]:
     return set(ts.get("coreBitIds") or []) | {
@@ -274,65 +278,120 @@ def _add_member(ts: dict, bit: dict, pct: float, rel: str) -> dict:
             "frequency": len(instances)}
 
 
-def absorb(conn, new_matches: list[dict], bits: dict[str, dict], now_ms: int, log_: ChangeLog) -> list[str]:
-    """Apply both absorption rules; returns 'bit → touchstone' descriptions."""
-    grouped = _read_touchstones(conn)
-    by_id: dict[str, tuple[str, dict]] = {t["id"]: (cat, t) for cat in ("confirmed", "possible")
-                                          for t in grouped.get(cat) or []}
-    changed: set[str] = set()
-    notes = []
+class Absorber:
+    """Touchstone membership edits for one transaction: load once, apply rules, write the
+    touched touchstones through the vault model."""
 
-    def join(tid: str, bit: dict, pct: float, rel: str) -> bool:
-        cat, ts = by_id[tid]
+    def __init__(self, conn, bits: dict[str, dict]):
+        self.conn, self.bits = conn, bits
+        grouped = _read_touchstones(conn)
+        self.by_id: dict[str, tuple[str, dict]] = {
+            t["id"]: (cat, t) for cat in ("confirmed", "possible") for t in grouped.get(cat) or []}
+        self.changed: set[str] = set()
+        self.notes: list[str] = []
+
+    def members(self) -> set[str]:
+        return {b for _, ts in self.by_id.values() for b in ts.get("bitIds") or []}
+
+    def join(self, tid: str, bit: dict, pct: float, rel: str) -> bool:
+        cat, ts = self.by_id[tid]
         if bit["id"] in (ts.get("bitIds") or []) or bit["id"] in (ts.get("removedBitIds") or []):
             return False
-        by_id[tid] = (cat, _add_member(ts, bit, pct, rel))
-        changed.add(tid)
-        notes.append(f'"{bit["title"]}" → {cat} "{ts.get("name")}" ({round(pct)}% {rel})')
+        self.by_id[tid] = (cat, _add_member(ts, bit, pct, rel))
+        self.changed.add(tid)
+        self.notes.append(f'"{bit["title"]}" → {cat} "{ts.get("name")}" ({round(pct)}% {rel})')
         return True
 
-    # 1. strong single matches → confirmed touchstones whose matched member is core/sainted/blessed
-    for m in new_matches:
-        if m["matchPercentage"] < ABSORB_PERCENT or m["relationship"] != "same_bit":
-            continue
-        for bit_id, target_id in ((m["sourceId"], m["targetId"]), (m["targetId"], m["sourceId"])):
-            bit = bits.get(bit_id)
+    def strong(self, bit_id: str, targets: list[tuple[str, float, str]], confirmed_only: bool) -> int:
+        """Join every touchstone that holds a strong-match target — for a confirmed touchstone
+        only when that target is core / sainted / blessed there (absorbIntoTouchstones;
+        absorbIntoConfirmed when confirmed_only)."""
+        bit = self.bits.get(bit_id)
+        if not bit:
+            return 0
+        done: set[str] = set()
+        for target_id, pct, rel in targets:
+            for tid, (cat, ts) in list(self.by_id.items()):
+                if tid in done or (confirmed_only and cat != "confirmed"):
+                    continue
+                if target_id not in (ts.get("bitIds") or []):
+                    continue
+                if cat == "confirmed" and target_id not in _blessed_ids(ts):
+                    continue
+                if self.join(tid, bit, pct, rel):
+                    done.add(tid)
+        return len(done)
+
+    def convergent(self) -> int:
+        """An orphan with ≥ 90 % matches to 2+ members of one touchstone joins it."""
+        member_of: dict[str, str] = {}
+        for tid, (_, ts) in self.by_id.items():
+            for b in ts.get("bitIds") or []:
+                member_of[b] = tid
+        hits: dict[str, dict[str, list[tuple[float, str]]]] = {}
+        for r in self.conn.execute("SELECT source_id, target_id, match_percentage, confidence, relationship FROM matches"):
+            pct = r["match_percentage"] or (r["confidence"] or 0) * 100
+            if pct < ABSORB_PERCENT:
+                continue
+            for bit_id, other in ((r["source_id"], r["target_id"]), (r["target_id"], r["source_id"])):
+                if bit_id in member_of or other not in member_of:
+                    continue
+                hits.setdefault(bit_id, {}).setdefault(member_of[other], []).append((round(pct), r["relationship"] or "same_bit"))
+        joined = 0
+        for bit_id, per_ts in hits.items():
+            bit = self.bits.get(bit_id)
             if not bit:
                 continue
-            for tid, (cat, ts) in list(by_id.items()):
-                if cat == "confirmed" and target_id in (ts.get("bitIds") or []) and target_id in _blessed_ids(ts):
-                    join(tid, bit, m["matchPercentage"], "same_bit")
+            for tid, targets in per_ts.items():
+                if len(targets) >= 2 and self.join(tid, bit, *max(targets)):
+                    joined += 1
+                    break  # one touchstone per bit
+        return joined
 
-    # 2. convergent: an orphan with ≥ 90 % matches to 2+ members of one touchstone joins it
-    member_of: dict[str, str] = {}
-    for tid, (_, ts) in by_id.items():
-        for b in ts.get("bitIds") or []:
-            member_of[b] = tid
-    hits: dict[str, dict[str, list[tuple[float, str]]]] = {}
-    for r in conn.execute("SELECT source_id, target_id, match_percentage, confidence, relationship FROM matches"):
+    def write(self, now_ms: int, log_: ChangeLog) -> None:
+        bit_ids = _ids(self.conn, "bits")
+        for tid in self.changed:
+            cat, ts = self.by_id[tid]
+            _upsert_touchstone(self.conn, ts, cat, now_ms, log_, bit_ids)
+
+
+def absorb(conn, new_matches: list[dict], bits: dict[str, dict], now_ms: int, log_: ChangeLog) -> list[str]:
+    """Mass-hunt rules: ≥ 90 % same_bit → confirmed only; then convergent."""
+    ab = Absorber(conn, bits)
+    for m in new_matches:
+        if m["matchPercentage"] >= ABSORB_PERCENT and m["relationship"] == "same_bit":
+            ab.strong(m["sourceId"], [(m["targetId"], m["matchPercentage"], "same_bit")], confirmed_only=True)
+            ab.strong(m["targetId"], [(m["sourceId"], m["matchPercentage"], "same_bit")], confirmed_only=True)
+    ab.convergent()
+    ab.write(now_ms, log_)
+    return ab.notes
+
+
+def absorb_unmatched(conn, now_ms: int) -> dict:
+    """"Auto-assign" (= absorbAllUnmatched): every ≥ 85 % same_bit/evolved match with exactly
+    one end in a touchstone pulls the other end in; then convergent absorption."""
+    ab = Absorber(conn, _bits(conn))
+    in_ts = ab.members()
+    count = 0
+    for r in conn.execute("SELECT source_id, target_id, match_percentage, confidence, relationship FROM matches "
+                          "ORDER BY rowid").fetchall():
         pct = r["match_percentage"] or (r["confidence"] or 0) * 100
-        if pct < ABSORB_PERCENT:
+        if pct < LIVE_ABSORB_PERCENT or r["relationship"] not in ("same_bit", "evolved"):
             continue
-        for bit_id, other in ((r["source_id"], r["target_id"]), (r["target_id"], r["source_id"])):
-            if bit_id in member_of or other not in member_of:
-                continue
-            hits.setdefault(bit_id, {}).setdefault(member_of[other], []).append((round(pct), r["relationship"] or "same_bit"))
-    for bit_id, per_ts in hits.items():
-        bit = bits.get(bit_id)
-        if not bit:
-            continue
-        for tid, targets in per_ts.items():
-            if len(targets) < 2:
-                continue
-            pct, rel = max(targets)
-            if join(tid, bit, pct, rel):
-                break  # one touchstone per bit
-
-    bit_ids = _ids(conn, "bits")
-    for tid in changed:
-        cat, ts = by_id[tid]
-        _upsert_touchstone(conn, ts, cat, now_ms, log_, bit_ids)
-    return notes
+        src, tgt = r["source_id"], r["target_id"]
+        for bit_id, target_id in ((tgt, src), (src, tgt)):
+            if target_id in in_ts and bit_id not in in_ts and bit_id in ab.bits:
+                # Only real joins count (the browser version counted attempts), and a bit no
+                # touchstone accepted stays eligible for its other matches.
+                if ab.strong(bit_id, [(target_id, round(pct), r["relationship"])], confirmed_only=False):
+                    in_ts.add(bit_id)
+                    count += 1
+                break
+    count += ab.convergent()
+    change = ChangeLog()
+    ab.write(now_ms, change)
+    revision = _record_changes(conn, change, now_ms)
+    return {"absorbed": count, "joined": ab.notes, "revision": revision, "changed": len(change)}
 
 
 # ─── the job ────────────────────────────────────────────────────────────────────
@@ -404,3 +463,76 @@ async def run_hunt(on_progress: ProgressFn, model: str | None = None, transcript
     status = f"Done{' ' + label if transcript else ''}. Found {found} new match{'es' if found != 1 else ''}" + \
         (f", {absorbed} absorbed into touchstones." if absorbed else ".")
     return {"batches": total, "found": found, "absorbed": absorbed, "status": status}
+
+
+# ─── live matching of new / edited bits (= useHunting matchBitLive) ─────────────
+
+def _words(text: str | None) -> int:
+    return len((text or "").split())  # JS: split(/\s+/).length (≈ same for non-empty text)
+
+
+async def run_match_bits(on_progress: ProgressFn, bits: list[dict], model: str | None = None) -> dict:
+    """Save the given bits (client shape) and match each against the corpus: one LLM call over
+    its top cross-transcript candidates (≥ 15 words), keep same_bit/evolved ≥ 75 % after the
+    overlap cap, absorb into touchstones on ≥ 85 % matches."""
+    now_ms = int(time.time() * 1000)
+    change = ChangeLog()
+    with get_conn() as conn:
+        transcript_ids = _ids(conn, "transcripts")
+        for b in bits:
+            if b.get("id"):
+                _upsert_bit(conn, b, now_ms, change, transcript_ids)
+        revision = _record_changes(conn, change, now_ms)
+    if len(change):
+        vault_events.publish({"revision": revision})
+
+    ids = [b["id"] for b in bits if b.get("id")]
+    with get_conn() as conn:
+        await sync_bit_embeddings(conn, bit_ids=ids)
+    loop = asyncio.get_running_loop()
+
+    found = absorbed = 0
+    for n, bit_id in enumerate(ids, start=1):
+        def candidates_for():
+            with get_conn() as conn:
+                corpus = _bits(conn)
+                src = corpus.get(bit_id)
+                if not src or _words(src["fullText"]) < MIN_WORDS:
+                    return src, [], corpus
+                if not any(b["sourceFile"] != src["sourceFile"] for b in corpus.values()):
+                    return src, [], corpus
+                cids = hybrid_candidate_ids(conn, bit_id, src["sourceFile"], LIVE_TOP_K, _confirmed_anchors(conn))
+                cands = [corpus[c] for c in cids if c in corpus and corpus[c]["sourceFile"] != src["sourceFile"]
+                         and _words(corpus[c]["fullText"]) >= MIN_WORDS]
+                return src, cands, corpus
+
+        src, cands, corpus = await loop.run_in_executor(None, candidates_for)
+        if not src or not cands:
+            continue
+        on_progress(n, len(ids), f'Matching "{src["title"]}" — batch comparing {len(cands)} candidates...')
+        user_msg = batch_prompt(src, cands)
+        try:
+            raw, _ = await judge_batch(src, cands, model, user_msg)
+        except Exception as exc:
+            log.warning("live match %s failed: %s", bit_id, exc)
+            continue
+        matches = recalc_match_scores(raw, {b["id"]: b["fullText"] for b in (src, *cands)})
+        if not matches:
+            continue
+        now_ms = int(time.time() * 1000)
+        change = ChangeLog()
+        with get_conn() as conn:
+            known = _ids(conn, "bits")
+            saved = [m for m in matches if _upsert_match(conn, m, now_ms, change, known)]
+            ab = Absorber(conn, corpus)
+            strong = [(m["targetId"], m["matchPercentage"], m["relationship"]) for m in saved
+                      if m["matchPercentage"] >= LIVE_ABSORB_PERCENT]
+            absorbed += ab.strong(bit_id, strong, confirmed_only=False) if strong else 0
+            ab.write(now_ms, change)
+            revision = _record_changes(conn, change, now_ms)
+        if len(change):
+            vault_events.publish({"revision": revision})
+        found += len(saved)
+        on_progress(n, len(ids), f'Matched "{src["title"]}" — {len(saved)} match(es) from {len(cands)} candidates',
+                    {"found": found})
+    return {"bits": len(ids), "found": found, "absorbed": absorbed}

@@ -143,29 +143,7 @@ A high score requires SPECIFIC shared elements — a particular punchline, a nam
 Respond: {"match_percentage": <int>, "relationship": "<type>", "reason": "<1 sentence citing the specific shared element>"}
 JSON only.`;
 
-export const SYSTEM_HUNT_BATCH = `You compare a SOURCE comedy bit against CANDIDATES to find the SAME JOKE across performances by Kai (she/her).
-
-"Same joke" = same comedic PREMISE leading to the same core PUNCHLINE/PAYOFF. A fan would say "she's doing that bit again." A tightened rewrite or extended version counts.
-
-NOT the same joke:
-- Same broad topic but different setups or different punchlines
-- Similar vocabulary but different comedic points
-- Shared subject matter without shared joke structure
-- Two bits about "dating" or "work" are NOT the same joke unless the specific setup and punchline match
-
-SHORT OR FRAGMENTARY BITS: If the source or a candidate is very short (under ~30 words) or lacks a clear punchline, do NOT match it. A vague fragment could fit many bits — require unmistakable specific wording to confirm.
-
-SCORING GUIDE — be conservative, most pairs are NOT matches:
-- 95-100 "same_bit": near-verbatim, shares specific punchline phrases/words
-- 90-94 "same_bit": same setup AND same punchline, clearly reworded
-- 80-89 "evolved": same premise and payoff, but delivery/structure meaningfully changed
-- 70-79 "evolved": recognizably the same core joke, substantially reworked
-- <70: do NOT include. If in doubt, leave it out.
-
-A high score requires SPECIFIC shared elements (a particular punchline, a specific callback, a named scenario), not just shared topic or tone. Two bits about the same subject with different punchlines are <70.
-
-Respond: [{"candidate": <number>, "match_percentage": <70-100>, "relationship": "<type>", "reason": "<1 sentence citing the specific shared punchline or premise>"}]
-Empty array [] if nothing matches. JSON only. Only same_bit or evolved — no "related" matches.`;
+// SYSTEM_HUNT_BATCH lives in backend/app/services/hunt.py (hunting runs on the server).
 
 export const SYSTEM_MERGE_BITS = `You are a comedy metadata editor. The comedian is a woman named Kai (she/her). You will receive two comedy bits from the SAME transcript that overlap significantly — they cover the same material but were extracted separately.
 

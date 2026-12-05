@@ -149,8 +149,17 @@ synthesis; parsing becomes a job that writes bits. Browser generation queue remo
 - Live sync now protects local edits *per entity*: for a collection with unsaved edits only
   the entities this tab changed (local object ≠ server shadow) are held back, so server jobs'
   results keep merging while you edit.
-- Still in the browser: live matching of freshly parsed bits (`matchBitLive`),
-  "absorb unmatched", communion, naming, tag merge, revalidation, synthesis.
+- ✅ **Live matching** of new/edited bits (after parse, split, join, baptize):
+  `POST /api/v2/match-bits` {bits, model} saves the given bits through the vault model, embeds
+  them, and judges each against its top-10 cross-transcript candidates (≥ 15 words) in one
+  call; ≥ 85 % matches absorb into touchstones (confirmed: via core/sainted/blessed members).
+  A parse sends all its new bits as one job (was one LLM call per bit from the browser).
+- ✅ **Auto-assign** (`POST /touchstones/absorb-unmatched`): server command; counts only real
+  joins (the browser counted attempts and then ignored the bit's other matches).
+- Absorption rules live in one place (`hunt.Absorber`) for hunt, live matching and
+  auto-assign. `/engine/hybrid-candidates` (which wrote bits around the change feed) and the
+  browser hunt prompt are gone.
+- Still in the browser: communion, naming, tag merge, revalidation, synthesis.
 
 **P4 — Cleanup:** delete `src/engine/*` (logic now in `backend/app/services`), IndexedDB
 vault writes, unsynced-key tracking, `/state/*`; reducer holds UI state only.

@@ -44,34 +44,6 @@ export async function parseTranscriptV2({
 }
 
 /**
- * Hybrid Retrieval (qwen3-embedding:0.6b + SQLite FTS5 BM25) for a batch of query bits.
- * Returns { embedStats, candidatesByBitId } or null if v2 engine is unavailable.
- */
-export async function getHybridCandidatesV2({
-  bits,
-  queryBitIds,
-  topK = 16,
-  crossTranscriptOnly = true,
-  embedModel = "qwen3-embedding:0.6b",
-  signal,
-}) {
-  if (!(await isV2EngineAvailable())) return null;
-  const payloadBits = bits.map((b) => ({
-    id: b.id,
-    title: b.title || "",
-    summary: b.summary || "",
-    fullText: b.fullText || "",
-    sourceFile: b.sourceFile || "",
-    transcriptId: b.transcriptId || null,
-  }));
-  return postJson(
-    "/api/v2/hybrid-candidates",
-    { bits: payloadBits, queryBitIds, topK, crossTranscriptOnly, embedModel },
-    { signal },
-  );
-}
-
-/**
  * Leiden community detection (res=6.0, 72.9% Pair F1) returning exact v1 detectTouchstones shape.
  * Returns { confirmed, possible, rejected } or null if v2 engine is unavailable.
  */

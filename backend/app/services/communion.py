@@ -32,6 +32,7 @@ from app.services.vault_model import (
     ChangeLog,
     _delete_touchstone,
     _ids,
+    _read_simple,
     _read_touchstones,
     _record_changes,
     _upsert_match,
@@ -132,7 +133,6 @@ def _bits(conn) -> dict[str, dict]:
 
 
 def _matches_of(conn, bit_id: str) -> list[dict]:
-    from app.services.vault_model import _read_simple
     ids = [r[0] for r in conn.execute("SELECT id FROM matches WHERE source_id = ? OR target_id = ? ORDER BY rowid",
                                       (bit_id, bit_id))]
     return _read_simple(conn, "matches", ids)
@@ -425,3 +425,60 @@ async def run_synthesize(on_progress, touchstone_id: str, model: str | None = No
         _upsert_touchstone(conn, new, cat, now_ms, change, _ids(conn, "bits"))
         _commit(conn, change, now_ms)
     return {"status": f'Synthesized ideal text for "{ts.get("name")}".'}
+
+
+# ─── revalidation after boundary edits (= useMatchRevalidation) ─────────────────
+
+async def run_revalidate(on_progress, bit_ids: list[str], model: str | None = None) -> dict:
+    """Re-judge every match touching the changed bits: drop it when a side is gone or under
+    15 words, or by the pair-communion rules; update changed scores."""
+    changed = set(bit_ids)
+    with get_conn() as conn:
+        bits = _bits(conn)
+        ids = [r[0] for r in conn.execute(
+            f"SELECT id FROM matches WHERE source_id IN ({','.join('?' * len(changed))}) "
+            f"OR target_id IN ({','.join('?' * len(changed))}) ORDER BY rowid", [*changed, *changed])] if changed else []
+        matches = _read_simple(conn, "matches", ids)
+    if not matches:
+        return {"removed": 0, "updated": 0, "status": ""}
+
+    drop: list[str] = []
+    upd: list[dict] = []
+    for i, m in enumerate(matches, start=1):
+        a, b = bits.get(m["sourceId"]), bits.get(m["targetId"])
+        if not a or not b:
+            drop.append(m["id"])
+            continue
+        if min(len(a["fullText"].split()), len(b["fullText"].split())) < 15:
+            drop.append(m["id"])
+            continue
+        on_progress(i, len(matches), f"Re-validating {len(matches)} match(es) after boundary change: {i}/{len(matches)}")
+        try:
+            v = await _judge_pair(a, b, model)
+        except Exception as exc:
+            log.warning("revalidate %s failed: %s", m["id"], exc)
+            continue
+        if v.match_percentage is None:
+            drop.append(m["id"])
+            continue
+        mp, rel = js_round(v.match_percentage), v.relationship or "none"
+        if mp < 70 or rel not in ("same_bit", "evolved"):
+            drop.append(m["id"])
+        elif mp != m.get("matchPercentage") or rel != m.get("relationship"):
+            upd.append({**m, "matchPercentage": mp, "confidence": mp / 100, "relationship": rel,
+                        "reason": v.reason or m.get("reason")})
+
+    if not drop and not upd:
+        return {"removed": 0, "updated": 0, "status": f"All {len(matches)} match(es) still valid after boundary change"}
+    now_ms = int(time.time() * 1000)
+    change = ChangeLog()
+    with get_conn() as conn:
+        known = _ids(conn, "bits")
+        for item in upd:
+            _upsert_match(conn, item, now_ms, change, known)
+        for mid in drop:
+            if conn.execute("DELETE FROM matches WHERE id = ?", (mid,)).rowcount:
+                change.rm("matches", mid)
+        _commit(conn, change, now_ms)
+    parts = ([f"removed {len(drop)} stale"] if drop else []) + ([f"updated {len(upd)}"] if upd else [])
+    return {"removed": len(drop), "updated": len(upd), "status": f"Match revalidation: {', '.join(parts)}"}

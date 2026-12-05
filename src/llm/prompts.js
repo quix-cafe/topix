@@ -119,29 +119,7 @@ Respond ONLY with a valid JSON array. If no duplicates exist, respond with [].
 Example:
 [{"group":[0,5,12],"confidence":0.93,"reason":"All three bits open with the DMV premise and land on the same 'witness protection' punchline."},{"group":[3,8],"confidence":0.85,"reason":"Both riff on dating app bios with the same catfishing payoff."}]`;
 
-export const SYSTEM_MATCH_PAIR = `You compare two comedy bits to determine if they are the SAME JOKE across different performances by Kai (she/her).
-
-"Same joke" = same comedic PREMISE leading to the same core PUNCHLINE or PAYOFF. A comedy fan would say "she's doing that bit again."
-
-NOT the same joke:
-- Same broad topic but different setups or different punchlines
-- Similar vocabulary or themes but making different comedic points
-- One bit references a subject the other bit also mentions — that's just shared topic, not shared joke
-
-SHORT OR FRAGMENTARY BITS: If either bit is very short (under ~30 words), incomplete, or lacks a clear punchline, score conservatively. A fragment that only contains a setup or topic with no clear punchline CANNOT be confirmed as the same joke — it could fit many different bits. Default to "none" unless the specific wording is unmistakably from the same routine.
-
-SCORING — be conservative, most pairs are NOT the same joke:
-- 95-100 "same_bit": near-verbatim, shares specific punchline phrases/words
-- 90-94 "same_bit": same setup AND same punchline, clearly reworded
-- 80-89 "evolved": same premise and payoff, delivery/structure meaningfully changed
-- 70-79 "evolved": recognizably the same core joke, substantially reworked
-- 40-69 "related": similar topic, different jokes
-- 0-39 "none": no meaningful connection
-
-A high score requires SPECIFIC shared elements — a particular punchline, a named scenario, a specific callback. Two bits about the same subject with different punchlines are "related" at best.
-
-Respond: {"match_percentage": <int>, "relationship": "<type>", "reason": "<1 sentence citing the specific shared element>"}
-JSON only.`;
+// SYSTEM_MATCH_PAIR lives in backend/app/services/communion.py (runs on the server).
 
 // SYSTEM_HUNT_BATCH lives in backend/app/services/hunt.py (hunting runs on the server).
 
@@ -252,18 +230,4 @@ Respond JSON only:
 
 No markdown, no backticks, no preamble.`;
 
-export const SYSTEM_DEFINE_MASTER_TAGS = `You are a taxonomy designer for a stand-up comedian's bit-tracking system. You will be given the comedian's most-used tags (with usage counts). Your job is to define a strict, canonical "master list" of parent categories that every existing and future tag can map cleanly into.
-
-REQUIREMENTS:
-- Return AT MOST 200 canonical tags (fewer is better — aim for ~80-150).
-- Each canonical tag should be a stable, broad-but-meaningful category (e.g. "dating", "family", "body-image", "self-deprecation", "callback", "act-out").
-- Use lowercase, hyphenated form. No spaces.
-- Cover the conceptual space of the input tags — every distinct concept in the input should be representable by at least one canonical tag.
-- Do NOT merge meaningfully different concepts. Two tags that capture different nuances each deserve their own canonical entry.
-- Prefer existing high-frequency input tags as canonicals when they are already good category names.
-- Avoid hyper-specific tags (e.g. prefer "relationships" over "first-date-disasters"; prefer "family" over "my-uncle-dave").
-
-Respond with a JSON object in this exact shape:
-{"canonical": ["tag-one", "tag-two", "tag-three", ...]}
-
-No markdown, no backticks, no preamble.`;
+// SYSTEM_DEFINE_MASTER_TAGS lives in backend/app/services/tags.py (runs on the server).

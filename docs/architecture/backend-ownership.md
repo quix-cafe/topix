@@ -165,7 +165,16 @@ synthesis; parsing becomes a job that writes bits. Browser generation queue remo
   replacing an unused route that wrote around the change feed). Same prompts and rules;
   each verdict commits as it's produced, applied to the touchstone as it is *then*.
   Prune / recalc stay browser-side for now (no LLM; pure computation).
-- Still in the browser: naming, tag merge, revalidation, "Send to…" prompt helpers.
+- ✅ **Revalidation** after boundary edits (`POST /matches/revalidate`, `communion.run_revalidate`;
+  the 30 s debounce stays client-side).
+- ✅ **Tag merge** (`services/tags.py`): proposals as a read-only job (`POST /tags/merge-proposals`),
+  apply as a command (`POST /tags/merge`). The browser version could no longer run at all
+  (`callOllama` was called with the model in the status-callback slot → "onStatus is not a
+  function").
+- Next: **touchstone detection + naming** together — detection (Leiden on the server, but
+  assembly/relations/naming in the browser on every topics/matches change) must move as one
+  piece: naming keyed by bit sets races browser-side re-assembly otherwise.
+- Still in the browser: detection assembly + naming, reason refresh, "Send to…" helpers.
 
 **P4 — Cleanup:** delete `src/engine/*` (logic now in `backend/app/services`), IndexedDB
 vault writes, unsynced-key tracking, `/state/*`; reducer holds UI state only.

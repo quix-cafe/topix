@@ -13,7 +13,8 @@ from app.db.connection import get_conn
 from app.jobs.queue import job_manager
 from app.services import vault_events
 from app.services.errors import BadRequest, Conflict
-from app.services.communion import run_commune_bits, run_commune_touchstones, run_synthesize
+from app.services.communion import run_commune_bits, run_commune_touchstones, run_revalidate, run_synthesize
+from app.services.tags import apply_and_publish, run_tag_merge_proposals
 from app.services.hunt import absorb_unmatched, run_hunt, run_match_bits
 from app.ml.clustering import detect_touchstone_clusters_leiden, persist_possible_touchstones
 from app.ml.embeddings import rebuild_touchstone_centroids
@@ -422,6 +423,42 @@ async def start_synthesize(touchstone_id: str, req: SynthesizeRequest) -> dict:
     async def _run(on_progress):
         return await run_synthesize(on_progress, touchstone_id, model=req.model)
     return job_manager.submit("synthesize", {"touchstone_id": touchstone_id, **req.model_dump()}, _run)
+
+
+class RevalidateRequest(BaseModel):
+    bit_ids: list[str]
+    model: str | None = None
+
+
+@router.post("/matches/revalidate")
+async def start_revalidate(req: RevalidateRequest) -> dict:
+    """Re-judge the matches of bits whose boundaries changed, as a job."""
+    async def _run(on_progress):
+        return await run_revalidate(on_progress, req.bit_ids, model=req.model)
+    return job_manager.submit("revalidate", req.model_dump(), _run)
+
+
+class TagMergeRequest(BaseModel):
+    model: str | None = None
+    embed_model: str | None = None
+
+
+@router.post("/tags/merge-proposals")
+async def start_tag_merge_proposals(req: TagMergeRequest) -> dict:
+    """Propose tag merges (lexical + LLM master list + embeddings) as a job; nothing is changed."""
+    async def _run(on_progress):
+        return await run_tag_merge_proposals(on_progress, model=req.model, embed_model=req.embed_model)
+    return job_manager.submit("tag_merge_proposals", req.model_dump(), _run)
+
+
+class TagMergeApply(BaseModel):
+    mapping: dict[str, str]  # from → to
+
+
+@router.post("/tags/merge")
+def apply_tag_merge(req: TagMergeApply) -> dict:
+    """Apply reviewed tag merges to every bit."""
+    return apply_and_publish(req.mapping)
 
 
 @router.get("/hunt/active")

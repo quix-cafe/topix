@@ -49,3 +49,10 @@ export const communeTouchstones = (body) => postJson(`${V2}/communion/touchstone
 /** Ideal-text synthesis for one touchstone → job. */
 export const synthesizeTouchstone = (touchstoneId, body) =>
   postJson(`${V2}/touchstones/${encodeURIComponent(touchstoneId)}/synthesize`, body);
+
+/** Re-judge the matches of bits whose boundaries changed → job. */
+export const revalidateMatches = (body) => postJson(`${V2}/matches/revalidate`, body);
+/** Tag-merge proposals (nothing changes until applied) → job; result {proposals, unchanged, masterCount, status}. */
+export const proposeTagMerges = (body) => postJson(`${V2}/tags/merge-proposals`, body);
+/** Apply reviewed merges {mapping: {from: to}} → {bits, descriptions, status}. */
+export const applyTagMerges = (mapping) => postJson(`${V2}/tags/merge`, { mapping });

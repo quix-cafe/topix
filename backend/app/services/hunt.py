@@ -32,7 +32,7 @@ from collections.abc import Callable
 from pydantic import BaseModel, Field
 
 from app.db.connection import get_conn
-from app.ml.embeddings import sync_bit_embeddings
+from app.ml.embeddings import rebuild_touchstone_centroids, sync_bit_embeddings
 from app.ml.llm import ollama_client
 from app.ml.retrieval import find_hybrid_bit_candidates, find_nearest_touchstones
 from app.services import vault_events
@@ -414,6 +414,9 @@ async def run_hunt(on_progress: ProgressFn, model: str | None = None, transcript
 
     def plan():
         with get_conn() as conn:
+            # Centroids back the "nearest confirmed touchstone" anchors; touchstone edits made in
+            # the browser don't refresh them, so rebuild (≈1 s) before planning.
+            rebuild_touchstone_centroids(conn)
             return plan_batches(conn, transcript, on_step=step, stop=stop)
 
     try:
@@ -490,6 +493,11 @@ async def run_match_bits(on_progress: ProgressFn, bits: list[dict], model: str |
     with get_conn() as conn:
         await sync_bit_embeddings(conn, bit_ids=ids)
     loop = asyncio.get_running_loop()
+
+    def centroids():
+        with get_conn() as conn:
+            rebuild_touchstone_centroids(conn)
+    await loop.run_in_executor(None, centroids)
 
     found = absorbed = 0
     for n, bit_id in enumerate(ids, start=1):

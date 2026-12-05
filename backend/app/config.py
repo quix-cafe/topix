@@ -33,7 +33,10 @@ class Settings(BaseSettings):
     ollama_url: str = "http://127.0.0.1:11434"
     llm_model: str = "qwen3.5:9b"
     embed_model: str = "qwen3-embedding:0.6b"
-    embed_dim: int = 1024
+    embed_dim: int = 1024  # stored vector size; larger models are truncated (Qwen3-Embedding is Matryoshka-trained)
+    # How a bit is turned into embedding text: "title-summary-text" (original) | "text" | "text-instruct"
+    # (joke text only, with the Qwen3 task instruction). Changing it re-embeds every bit on the next sync.
+    embed_format: str = "title-summary-text"
 
     # 10 GB VRAM-safe defaults (pair with OLLAMA_FLASH_ATTENTION=1 OLLAMA_KV_CACHE_TYPE=q8_0)
     llm_num_ctx: int = 16384

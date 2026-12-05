@@ -14,9 +14,37 @@ from app.db.migrate_v1 import compute_bit_text_hash
 from app.ml.llm import OllamaClient, ollama_client
 
 
-def bit_embed_text(title: str, summary: str, full_text: str) -> str:
-    """Full-text embedding format (qwen3-embedding:0.6b supports 32K tokens — no truncation!)."""
-    return f"Title: {title}\nSummary: {summary}\nText: {full_text}"
+EMBED_INSTRUCTION = ("Given a transcript of a stand-up comedy bit, retrieve other performances of the same joke "
+                     "(same premise and punchline), not merely bits on the same topic")
+
+
+def bit_embed_text(title: str, summary: str, full_text: str, fmt: str | None = None) -> str:
+    """Text embedded for a bit, per `settings.embed_format` (see config). The LLM-written title
+    and summary describe the *topic*, which pulls same-topic/different-joke bits together, so
+    the text-only formats leave them out; Qwen3-Embedding takes a task instruction."""
+    fmt = fmt or settings.embed_format
+    if fmt == "title-summary-text":
+        return f"Title: {title}\nSummary: {summary}\nText: {full_text}"
+    text = (full_text or "").strip() or (title or "")
+    if fmt == "text-instruct":
+        return f"Instruct: {EMBED_INSTRUCTION}\nQuery:{text}"
+    return text
+
+
+def embedding_key(model: str, fmt: str | None = None) -> str:
+    """What bit_embedding_meta.model records: model plus text format, so changing either
+    marks every vector stale."""
+    fmt = fmt or settings.embed_format
+    return model if fmt == "title-summary-text" else f"{model}|{fmt}"
+
+
+def fit_dim(vec) -> list[float]:
+    """Truncate to the index dimension and re-normalise (no-op for 1024-d models)."""
+    v = np.asarray(vec, dtype=np.float32)
+    if v.shape[0] > settings.embed_dim:
+        v = v[: settings.embed_dim]
+        v = v / (float(np.linalg.norm(v)) or 1.0)
+    return v.tolist()
 
 
 async def sync_bit_embeddings(
@@ -29,6 +57,7 @@ async def sync_bit_embeddings(
     """Ensure all (or specified) bits have up-to-date vectors in bits_vec."""
     llm = client or ollama_client
     emb_model = model or settings.embed_model
+    key = embedding_key(emb_model)
 
     if bit_ids is not None:
         placeholders = ",".join("?" for _ in bit_ids)
@@ -55,7 +84,7 @@ async def sync_bit_embeddings(
     stale = []
     for r in rows:
         h = compute_bit_text_hash(r["title"], r["summary"], r["full_text"])
-        if r["cached_model"] != emb_model or r["cached_hash"] != h:
+        if r["cached_model"] != key or r["cached_hash"] != h:
             stale.append((r["id"], bit_embed_text(r["title"], r["summary"], r["full_text"]), h))
 
     total = len(rows)
@@ -76,14 +105,14 @@ async def sync_bit_embeddings(
             conn.execute("DELETE FROM bits_vec WHERE bit_id = ?", (bid,))
             conn.execute(
                 "INSERT INTO bits_vec (bit_id, embedding) VALUES (?, ?)",
-                (bid, serialize_f32(vec)),
+                (bid, serialize_f32(fit_dim(vec))),
             )
             conn.execute(
                 """
                 INSERT OR REPLACE INTO bit_embedding_meta (bit_id, model, text_hash, updated_at)
                 VALUES (?, ?, ?, ?)
                 """,
-                (bid, emb_model, text_hash, now_ms),
+                (bid, key, text_hash, now_ms),
             )
         conn.commit()
         computed += len(chunk)
@@ -149,7 +178,7 @@ def rebuild_touchstone_centroids(
                 (touchstone_id, model, member_count, updated_at)
             VALUES (?, ?, ?, ?)
             """,
-            (ts_id, emb_model, len(vecs), now_ms),
+            (ts_id, embedding_key(emb_model), len(vecs), now_ms),
         )
         rebuilt += 1
 

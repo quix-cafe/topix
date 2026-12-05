@@ -159,7 +159,13 @@ synthesis; parsing becomes a job that writes bits. Browser generation queue remo
 - Absorption rules live in one place (`hunt.Absorber`) for hunt, live matching and
   auto-assign. `/engine/hybrid-candidates` (which wrote bits around the change feed) and the
   browser hunt prompt are gone.
-- Still in the browser: communion, naming, tag merge, revalidation, synthesis.
+- ✅ **Communion & synthesis** (`services/communion.py`): pair communion for one bit or all
+  (`POST /communion/bits`), touchstone communion for one or all
+  (`POST /communion/touchstones`), ideal-text synthesis (`POST /touchstones/{id}/synthesize`,
+  replacing an unused route that wrote around the change feed). Same prompts and rules;
+  each verdict commits as it's produced, applied to the touchstone as it is *then*.
+  Prune / recalc stay browser-side for now (no LLM; pure computation).
+- Still in the browser: naming, tag merge, revalidation, "Send to…" prompt helpers.
 
 **P4 — Cleanup:** delete `src/engine/*` (logic now in `backend/app/services`), IndexedDB
 vault writes, unsynced-key tracking, `/state/*`; reducer holds UI state only.

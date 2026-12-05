@@ -13,6 +13,7 @@ from app.db.connection import get_conn
 from app.jobs.queue import job_manager
 from app.services import vault_events
 from app.services.errors import BadRequest, Conflict
+from app.services.communion import run_commune_bits, run_commune_touchstones, run_synthesize
 from app.services.hunt import absorb_unmatched, run_hunt, run_match_bits
 from app.ml.clustering import detect_touchstone_clusters_leiden, persist_possible_touchstones
 from app.ml.embeddings import rebuild_touchstone_centroids
@@ -383,6 +384,44 @@ def absorb_unmatched_route() -> dict:
     if result["changed"]:
         vault_events.publish({"revision": result["revision"]})
     return result
+
+
+class CommuneRequest(BaseModel):
+    model: str | None = None
+    bit_id: str | None = None  # pair communion for one bit; omitted = mass communion
+
+
+@router.post("/communion/bits")
+async def start_commune_bits(req: CommuneRequest) -> dict:
+    """Re-verify matches pairwise (one bit or all) as a job."""
+    async def _run(on_progress):
+        return await run_commune_bits(on_progress, model=req.model, bit_id=req.bit_id)
+    return job_manager.submit("commune_bits", req.model_dump(), _run)
+
+
+class CommuneTouchstonesRequest(BaseModel):
+    model: str | None = None
+    touchstone_id: str | None = None  # omitted = every touchstone with criteria
+
+
+@router.post("/communion/touchstones")
+async def start_commune_touchstones(req: CommuneTouchstonesRequest) -> dict:
+    """Score touchstone instances against their criteria (bless / damn / remove) as a job."""
+    async def _run(on_progress):
+        return await run_commune_touchstones(on_progress, model=req.model, touchstone_id=req.touchstone_id)
+    return job_manager.submit("commune_touchstones", req.model_dump(), _run)
+
+
+class SynthesizeRequest(BaseModel):
+    model: str | None = None
+
+
+@router.post("/touchstones/{touchstone_id}/synthesize")
+async def start_synthesize(touchstone_id: str, req: SynthesizeRequest) -> dict:
+    """Synthesize the touchstone's ideal text (kept as a version) as a job."""
+    async def _run(on_progress):
+        return await run_synthesize(on_progress, touchstone_id, model=req.model)
+    return job_manager.submit("synthesize", {"touchstone_id": touchstone_id, **req.model_dump()}, _run)
 
 
 @router.get("/hunt/active")

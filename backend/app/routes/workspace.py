@@ -17,7 +17,6 @@ from pydantic import BaseModel, Field
 from app.config import settings
 from app.db.connection import get_conn
 from app.jobs.queue import job_manager
-from app.ml.llm import ollama_client
 from app.ml.transcribe import transcribe_audio_to_db
 
 router = APIRouter(tags=["workspace"])
@@ -302,90 +301,6 @@ async def delete_correction(correction_id: int) -> dict:
         conn.execute("DELETE FROM universal_corrections WHERE id = ?", (correction_id,))
         conn.commit()
     return {"deleted": True, "id": correction_id}
-
-
-# ─── Touchstone Ideal Text Synthesis (Structured) ─────────────────────────────
-
-
-class SynthesizeIdealResponse(BaseModel):
-    ideal_text: str = Field(..., description="The synthesized ideal rendition of the bit")
-    notes: str = Field(..., description="Brief notes on which punchlines/tags were selected and why")
-
-
-SYSTEM_SYNTHESIZE_V2 = """You are a stand-up comedy editor working for comedian Kai (she/her).
-You receive multiple recorded performances of the SAME joke across shows.
-Synthesize a single clean "ideal" rendition combining the strongest elements:
-- Remove verbal stumbles, false starts, and filler words ("um", "uh", "like", "you know")
-- Keep Kai's exact voice, phrasing, and cadence — never make it sound stiff or overly written
-- Pick the hardest-hitting punchline and keep the best follow-up tags across versions
-- Do NOT invent new jokes — only combine and tighten existing material."""
-
-
-@router.post("/touchstones/{touchstone_id}/synthesize")
-async def synthesize_touchstone_ideal(touchstone_id: str, model: str | None = None) -> dict:
-    with get_conn() as conn:
-        ts = conn.execute(
-            "SELECT id, name, ideal_text_versions_json FROM touchstones WHERE id = ?",
-            (touchstone_id,),
-        ).fetchone()
-        if ts is None:
-            raise HTTPException(status_code=404, detail="Touchstone not found")
-        members = conn.execute(
-            """
-            SELECT b.title, b.source_file, b.full_text
-            FROM touchstone_bits tb
-            JOIN bits b ON b.id = tb.bit_id
-            WHERE tb.touchstone_id = ?
-            ORDER BY tb.is_core DESC, tb.confidence DESC
-            LIMIT 8
-            """,
-            (touchstone_id,),
-        ).fetchall()
-
-    if not members:
-        raise HTTPException(status_code=400, detail="Touchstone has no member bits to synthesize")
-
-    blocks = "\n\n".join(
-        f"VERSION {i + 1} ({m['source_file']} — {m['title']}):\n{m['full_text']}"
-        for i, m in enumerate(members)
-    )
-    resp = await ollama_client.chat_structured(
-        system=SYSTEM_SYNTHESIZE_V2,
-        user=f"Touchstone: {ts['name']}\n\n{blocks}",
-        schema=SynthesizeIdealResponse,
-        model=model,
-        think=False,
-        num_predict=2048,
-    )
-
-    now_ms = int(time.time() * 1000)
-    versions = json.loads(ts["ideal_text_versions_json"] or "[]")
-    versions.append(
-        {
-            "text": resp.ideal_text,
-            "notes": resp.notes,
-            "model": model or settings.llm_model,
-            "timestamp": now_ms,
-        }
-    )
-
-    with get_conn() as conn:
-        conn.execute(
-            """
-            UPDATE touchstones
-            SET ideal_text = ?, ideal_text_notes = ?, ideal_text_versions_json = ?, timestamp = ?
-            WHERE id = ?
-            """,
-            (resp.ideal_text, resp.notes, json.dumps(versions, ensure_ascii=False), now_ms, touchstone_id),
-        )
-        conn.commit()
-
-    return {
-        "touchstone_id": touchstone_id,
-        "ideal_text": resp.ideal_text,
-        "notes": resp.notes,
-        "versions_count": len(versions),
-    }
 
 
 # ─── Audio Streaming & Transcription ──────────────────────────────────────────

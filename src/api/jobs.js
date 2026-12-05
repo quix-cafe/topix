@@ -41,3 +41,11 @@ export function watchJob(job, onEvent, signal) {
     };
   });
 }
+
+/** Pair communion: {model, bit_id?} (omit bit_id for mass communion) → job. */
+export const communeBits = (body) => postJson(`${V2}/communion/bits`, body);
+/** Touchstone communion: {model, touchstone_id?} (omit for every touchstone with criteria) → job. */
+export const communeTouchstones = (body) => postJson(`${V2}/communion/touchstones`, body);
+/** Ideal-text synthesis for one touchstone → job. */
+export const synthesizeTouchstone = (touchstoneId, body) =>
+  postJson(`${V2}/touchstones/${encodeURIComponent(touchstoneId)}/synthesize`, body);

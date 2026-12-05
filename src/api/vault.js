@@ -64,3 +64,6 @@ export function diffById(prev = [], next = []) {
   }
   return { upsert, delete: [...before.keys()] };
 }
+
+/** Entity-level changes across collections in one transaction: {transcripts|topics|matches|notes|sets: {upsert, delete}, touchstones: {upsert: [{category, touchstone}], delete}, side: {...}}. */
+export const postVaultBatch = (batch) => postJson("/api/v2/vault/batch", batch);

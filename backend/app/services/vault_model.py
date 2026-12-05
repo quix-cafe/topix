@@ -223,16 +223,7 @@ def import_vault(conn: sqlite3.Connection, vault: dict, now_ms: int) -> dict:
     if vault.get("sets") is not None:
         counts["sets"] = _import_simple(conn, "sets", vault["sets"], now_ms, log)
     if vault.get("universalCorrections") is not None:
-        # Full objects (order + flags like `pattern`) as JSON; from/to pairs mirrored into the
-        # table the transcription pipeline reads.
-        if _put_meta(conn, "vault:universalCorrections", vault["universalCorrections"]):
-            log.up("universalCorrections", "*")
-            conn.execute("DELETE FROM universal_corrections")
-            for c in vault["universalCorrections"]:
-                conn.execute(
-                    "INSERT OR IGNORE INTO universal_corrections(from_text, to_text) VALUES (?, ?)",
-                    (c.get("from") or "", c.get("to") or ""),
-                )
+        _put_corrections(conn, vault["universalCorrections"], log)
         counts["universalCorrections"] = len(vault["universalCorrections"])
     for key in SIDE_KEYS:
         if vault.get(key) is not None and _put_meta(conn, f"vault:{key}", vault[key]):
@@ -240,6 +231,19 @@ def import_vault(conn: sqlite3.Connection, vault: dict, now_ms: int) -> dict:
     counts["changed"] = len(log)
     counts["revision"] = _record_changes(conn, log, now_ms)
     return counts
+
+
+def _put_corrections(conn, corrections: list, log: ChangeLog) -> None:
+    """Full objects (order + flags like `pattern`) as JSON; from/to pairs mirrored into the
+    table the transcription pipeline reads."""
+    if _put_meta(conn, "vault:universalCorrections", corrections):
+        log.up("universalCorrections", "*")
+        conn.execute("DELETE FROM universal_corrections")
+        for c in corrections:
+            conn.execute(
+                "INSERT OR IGNORE INTO universal_corrections(from_text, to_text) VALUES (?, ?)",
+                (c.get("from") or "", c.get("to") or ""),
+            )
 
 
 def _put_meta(conn, key: str, value: Any) -> bool:
@@ -281,98 +285,132 @@ def _fill_required(conn, table: str, row: dict, now_ms: int) -> dict:
     return row
 
 
-def _import_simple(conn, entity: str, items: list[dict], now_ms: int, log: ChangeLog) -> int:
+# ── per-entity helpers (shared by whole-collection import and batch commands) ──
+
+def _upsert_simple(conn, entity: str, item: dict, now_ms: int, log: ChangeLog) -> None:
     spec = SPECS[entity]
+    row = _item_to_row(spec.fields, item, spec.special_keys)
+    if spec.to_row:
+        spec.to_row(item, row)
+    if _upsert(conn, spec.table, _fill_required(conn, spec.table, row, now_ms)):
+        log.up(entity, item["id"])
+
+
+def _delete_simple(conn, entity: str, item_id: str, log: ChangeLog) -> None:
+    if conn.execute(f"DELETE FROM {SPECS[entity].table} WHERE id = ?", (item_id,)).rowcount:
+        log.rm(entity, item_id)
+
+
+def _upsert_bit(conn, item: dict, now_ms: int, log: ChangeLog, transcript_ids: set[str]) -> None:
+    spec = SPECS["topics"]
+    row = _item_to_row(spec.fields, item, spec.special_keys)
+    spec.to_row(item, row)
+    tid = item.get("transcriptId")
+    if tid and tid not in transcript_ids:  # FK: keep the reference losslessly in extra
+        row["transcript_id"] = None
+        row["_extra"]["_transcriptIdUnresolved"] = tid
+    if _upsert(conn, "bits", _fill_required(conn, "bits", row, now_ms)):
+        rebuild_bit_fts(conn, item["id"])
+        log.up("topics", item["id"])
+
+
+def _delete_bit(conn, bid: str, log: ChangeLog) -> None:
+    # Cascading deletes take matches/memberships with the bit: report those too
+    for (mid,) in conn.execute("SELECT id FROM matches WHERE source_id = ? OR target_id = ?", (bid, bid)).fetchall():
+        log.rm("matches", mid)
+    for (tid,) in conn.execute("SELECT touchstone_id FROM touchstone_bits WHERE bit_id = ?", (bid,)).fetchall():
+        log.up("touchstones", tid)
+    conn.execute("DELETE FROM bits_fts WHERE bit_id = ?", (bid,))
+    conn.execute("DELETE FROM bits_vec WHERE bit_id = ?", (bid,))
+    if conn.execute("DELETE FROM bits WHERE id = ?", (bid,)).rowcount:  # cascades meta/matches/memberships
+        log.rm("topics", bid)
+
+
+def _upsert_match(conn, item: dict, now_ms: int, log: ChangeLog, bit_ids: set[str]) -> bool:
+    """False (nothing written) when the match references a bit that doesn't exist."""
+    if item.get("sourceId") not in bit_ids or item.get("targetId") not in bit_ids:
+        return False
+    spec = SPECS["matches"]
+    row = _item_to_row(spec.fields, item, spec.special_keys)
+    spec.to_row(item, row)
+    if _upsert(conn, "matches", _fill_required(conn, "matches", row, now_ms)):
+        log.up("matches", item["id"])
+    return True
+
+
+def _upsert_touchstone(conn, ts: dict, category: str, now_ms: int, log: ChangeLog, bit_ids: set[str]) -> None:
+    tid = ts["id"]
+    row = _item_to_row(TOUCHSTONE_FIELDS, ts, TOUCHSTONE_SPECIAL)
+    row["category"] = category
+    if ts.get("category") not in (None, category):
+        row["_extra"]["_categoryField"] = ts.get("category")
+    elif "category" not in ts:
+        row["_extra"]["_noCategoryField"] = True
+    for key in ("bitIds", "instances", "coreBitIds", "removedBitIds"):
+        if key not in ts:
+            row["_extra"].setdefault("_absent", []).append(key)
+    changed = _upsert(conn, "touchstones", _fill_required(conn, "touchstones", row, now_ms))
+    if _import_membership(conn, tid, ts, bit_ids, now_ms) or changed:
+        log.up("touchstones", tid)
+
+
+def _delete_touchstone(conn, tid: str, log: ChangeLog) -> None:
+    conn.execute("DELETE FROM touchstones_vec WHERE touchstone_id = ?", (tid,))
+    if conn.execute("DELETE FROM touchstones WHERE id = ?", (tid,)).rowcount:
+        log.rm("touchstones", tid)
+
+
+def _ids(conn, table: str) -> set[str]:
+    return {r[0] for r in conn.execute(f"SELECT id FROM {table}")}
+
+
+# ── whole-collection import (exact: upserts + deletion of everything not listed) ──
+
+def _import_simple(conn, entity: str, items: list[dict], now_ms: int, log: ChangeLog) -> int:
     keep = set()
     for item in items:
-        if not item.get("id"):
-            continue
-        keep.add(item["id"])
-        row = _item_to_row(spec.fields, item, spec.special_keys)
-        if spec.to_row:
-            spec.to_row(item, row)
-        if _upsert(conn, spec.table, _fill_required(conn, spec.table, row, now_ms)):
-            log.up(entity, item["id"])
-    stale = [r[0] for r in conn.execute(f"SELECT id FROM {spec.table}") if r[0] not in keep]
-    for sid in stale:
-        conn.execute(f"DELETE FROM {spec.table} WHERE id = ?", (sid,))
-        log.rm(entity, sid)
+        if item.get("id"):
+            keep.add(item["id"])
+            _upsert_simple(conn, entity, item, now_ms, log)
+    for sid in _ids(conn, SPECS[entity].table) - keep:
+        _delete_simple(conn, entity, sid, log)
     return len(keep)
 
 
 def _import_bits(conn, items: list[dict], now_ms: int, log: ChangeLog) -> int:
-    transcript_ids = {r[0] for r in conn.execute("SELECT id FROM transcripts")}
-    spec = SPECS["topics"]
+    transcript_ids = _ids(conn, "transcripts")
     keep = set()
     for item in items:
-        if not item.get("id"):
-            continue
-        keep.add(item["id"])
-        row = _item_to_row(spec.fields, item, spec.special_keys)
-        spec.to_row(item, row)
-        tid = item.get("transcriptId")
-        if tid and tid not in transcript_ids:  # FK: keep the reference losslessly in extra
-            row["transcript_id"] = None
-            row["_extra"]["_transcriptIdUnresolved"] = tid
-        if _upsert(conn, "bits", _fill_required(conn, "bits", row, now_ms)):
-            rebuild_bit_fts(conn, item["id"])
-            log.up("topics", item["id"])
-    for bid in [r[0] for r in conn.execute("SELECT id FROM bits") if r[0] not in keep]:
-        # Cascading deletes take matches/memberships with the bit: report those too
-        for (mid,) in conn.execute("SELECT id FROM matches WHERE source_id = ? OR target_id = ?", (bid, bid)).fetchall():
-            log.rm("matches", mid)
-        for (tid,) in conn.execute("SELECT touchstone_id FROM touchstone_bits WHERE bit_id = ?", (bid,)).fetchall():
-            log.up("touchstones", tid)
-        conn.execute("DELETE FROM bits_fts WHERE bit_id = ?", (bid,))
-        conn.execute("DELETE FROM bits_vec WHERE bit_id = ?", (bid,))
-        conn.execute("DELETE FROM bits WHERE id = ?", (bid,))  # cascades meta/matches/memberships
-        log.rm("topics", bid)
+        if item.get("id"):
+            keep.add(item["id"])
+            _upsert_bit(conn, item, now_ms, log, transcript_ids)
+    for bid in _ids(conn, "bits") - keep:
+        _delete_bit(conn, bid, log)
     return len(keep)
 
 
 def _import_matches(conn, items: list[dict], now_ms: int, log: ChangeLog) -> int:
-    bit_ids = {r[0] for r in conn.execute("SELECT id FROM bits")}
-    spec = SPECS["matches"]
+    bit_ids = _ids(conn, "bits")
     keep = set()
     for item in items:
-        if not item.get("id") or item.get("sourceId") not in bit_ids or item.get("targetId") not in bit_ids:
-            continue  # FK: references to deleted bits are dropped
-        keep.add(item["id"])
-        row = _item_to_row(spec.fields, item, spec.special_keys)
-        spec.to_row(item, row)
-        if _upsert(conn, "matches", _fill_required(conn, "matches", row, now_ms)):
-            log.up("matches", item["id"])
-    for mid in [r[0] for r in conn.execute("SELECT id FROM matches") if r[0] not in keep]:
-        conn.execute("DELETE FROM matches WHERE id = ?", (mid,))
-        log.rm("matches", mid)
+        if item.get("id") and _upsert_match(conn, item, now_ms, log, bit_ids):  # dangling refs dropped
+            keep.add(item["id"])
+    for mid in _ids(conn, "matches") - keep:
+        if conn.execute("DELETE FROM matches WHERE id = ?", (mid,)).rowcount:
+            log.rm("matches", mid)
     return len(keep)
 
 
 def _import_touchstones(conn, grouped: dict, now_ms: int, log: ChangeLog) -> int:
-    bit_ids = {r[0] for r in conn.execute("SELECT id FROM bits")}
+    bit_ids = _ids(conn, "bits")
     keep = set()
     for category in CATEGORIES:
         for ts in grouped.get(category) or []:
-            tid = ts.get("id")
-            if not tid:
-                continue
-            keep.add(tid)
-            row = _item_to_row(TOUCHSTONE_FIELDS, ts, TOUCHSTONE_SPECIAL)
-            row["category"] = category
-            if ts.get("category") not in (None, category):
-                row["_extra"]["_categoryField"] = ts.get("category")
-            elif "category" not in ts:
-                row["_extra"]["_noCategoryField"] = True
-            for key in ("bitIds", "instances", "coreBitIds", "removedBitIds"):
-                if key not in ts:
-                    row["_extra"].setdefault("_absent", []).append(key)
-            changed = _upsert(conn, "touchstones", _fill_required(conn, "touchstones", row, now_ms))
-            if _import_membership(conn, tid, ts, bit_ids, now_ms) or changed:
-                log.up("touchstones", tid)
-    for tid in [r[0] for r in conn.execute("SELECT id FROM touchstones") if r[0] not in keep]:
-        conn.execute("DELETE FROM touchstones_vec WHERE touchstone_id = ?", (tid,))
-        conn.execute("DELETE FROM touchstones WHERE id = ?", (tid,))
-        log.rm("touchstones", tid)
+            if ts.get("id"):
+                keep.add(ts["id"])
+                _upsert_touchstone(conn, ts, category, now_ms, log, bit_ids)
+    for tid in _ids(conn, "touchstones") - keep:
+        _delete_touchstone(conn, tid, log)
     unlinked = grouped.get("_unlinkedPairs")
     if unlinked is not None and _put_meta(conn, "vault:_unlinkedPairs", unlinked):
         log.up("unlinkedPairs", "*")
@@ -574,9 +612,12 @@ def changes_since(conn: sqlite3.Connection, since: int) -> dict:
 # ─── per-entity commands (P2) ──────────────────────────────────────────────────
 
 # Collections whose writes go through per-entity commands instead of /state/sync.
-COMMAND_ENTITIES = {"sets", "notes"}
-# Whole-value side data written by command (PUT /vault/meta/{key}).
-COMMAND_SIDE_KEYS = {"noteListMeta", "removedJournals"}
+COMMAND_ENTITIES = {"sets", "notes"}  # PUT/DELETE /vault/{entity}/{id}
+# Collections written via POST /vault/batch (entity-level diffs); /state/sync ignores all of
+# these once the tables are authoritative.
+BATCH_COLLECTIONS = ("transcripts", "topics", "touchstones", "matches", "notes", "sets")
+# Whole-value side data written by command (PUT /vault/meta/{key} or batch `side`).
+COMMAND_SIDE_KEYS = {"noteListMeta", "removedJournals", "universalCorrections", "unlinkedPairs"}
 
 
 def apply_commands(conn: sqlite3.Connection, entity: str, upsert: list[dict], delete: list[str], now_ms: int) -> dict:
@@ -612,7 +653,57 @@ def put_side_value(conn: sqlite3.Connection, key: str, value: Any, now_ms: int) 
     if key not in COMMAND_SIDE_KEYS:
         raise ValueError(f"{key} is not a command-managed side key")
     log = ChangeLog()
-    if _put_meta(conn, f"vault:{key}", value):
-        log.up(key, "*")
+    _put_side(conn, key, value, log)
     rev = _record_changes(conn, log, now_ms)
     return {"revision": rev, "changed": len(log), "upserted": {key: value} if len(log) else {}, "deleted": {}}
+
+
+def _put_side(conn, key: str, value: Any, log: ChangeLog) -> None:
+    if key == "universalCorrections":
+        _put_corrections(conn, value or [], log)
+    elif key == "unlinkedPairs":
+        if _put_meta(conn, "vault:_unlinkedPairs", value or []):
+            log.up("unlinkedPairs", "*")
+    elif _put_meta(conn, f"vault:{key}", value):
+        log.up(key, "*")
+
+
+def apply_vault_batch(conn: sqlite3.Connection, batch: dict, now_ms: int) -> dict:
+    """Apply entity-level upserts/deletes across collections in one transaction, in
+    foreign-key order (transcripts → bits → touchstones → matches; deletes in reverse), plus
+    whole-value side keys. `touchstones.upsert` items are {"category": …, "touchstone": {…}}.
+    Returns {revision, changed, skipped: {matches: [ids referencing missing bits]}}."""
+    log = ChangeLog()
+    get = lambda k: batch.get(k) or {}
+    for item in get("transcripts").get("upsert") or []:
+        _upsert_simple(conn, "transcripts", item, now_ms, log)
+    transcript_ids = _ids(conn, "transcripts")
+    for item in get("topics").get("upsert") or []:
+        _upsert_bit(conn, item, now_ms, log, transcript_ids)
+    bit_ids = _ids(conn, "bits")
+    for entry in get("touchstones").get("upsert") or []:
+        category = entry.get("category") if entry.get("category") in CATEGORIES else "possible"
+        _upsert_touchstone(conn, entry["touchstone"], category, now_ms, log, bit_ids)
+    skipped = [m["id"] for m in get("matches").get("upsert") or []
+               if not _upsert_match(conn, m, now_ms, log, bit_ids)]
+    for entity in ("notes", "sets"):
+        for item in get(entity).get("upsert") or []:
+            _upsert_simple(conn, entity, item, now_ms, log)
+
+    for mid in get("matches").get("delete") or []:
+        if conn.execute("DELETE FROM matches WHERE id = ?", (mid,)).rowcount:
+            log.rm("matches", mid)
+    for tid in get("touchstones").get("delete") or []:
+        _delete_touchstone(conn, tid, log)
+    for bid in get("topics").get("delete") or []:
+        _delete_bit(conn, bid, log)
+    for entity in ("transcripts", "notes", "sets"):
+        for item_id in get(entity).get("delete") or []:
+            _delete_simple(conn, entity, item_id, log)
+
+    for key, value in (batch.get("side") or {}).items():
+        if key not in COMMAND_SIDE_KEYS:
+            raise ValueError(f"{key} is not a command-managed side key")
+        _put_side(conn, key, value, log)
+    rev = _record_changes(conn, log, now_ms)
+    return {"revision": rev, "changed": len(log), **({"skipped": {"matches": skipped}} if skipped else {})}

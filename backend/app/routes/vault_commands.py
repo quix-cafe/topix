@@ -16,7 +16,7 @@ from pydantic import BaseModel
 from app.db.connection import get_conn
 from app.services import vault_events
 from app.services.errors import BadRequest
-from app.services.vault_model import COMMAND_ENTITIES, apply_commands, put_side_value
+from app.services.vault_model import COMMAND_ENTITIES, apply_commands, apply_vault_batch, put_side_value
 
 router = APIRouter(tags=["vault-commands"])
 
@@ -37,6 +37,34 @@ def _run(entity: str, upsert: list[dict], delete: list[str]) -> dict:
     if patch["changed"]:
         vault_events.publish({"revision": patch["revision"]})
     return patch
+
+
+class Changes(BaseModel):
+    upsert: list[dict[str, Any]] = []
+    delete: list[str] = []
+
+
+class VaultBatch(BaseModel):
+    transcripts: Changes | None = None
+    topics: Changes | None = None
+    touchstones: Changes | None = None  # upsert items: {"category": ..., "touchstone": {...}}
+    matches: Changes | None = None
+    notes: Changes | None = None
+    sets: Changes | None = None
+    side: dict[str, Any] | None = None
+
+
+@router.post("/vault/batch")
+def vault_batch(batch: VaultBatch) -> dict:
+    """Entity-level upserts/deletes across collections in one transaction (FK-ordered)."""
+    try:
+        with get_conn() as conn:
+            result = apply_vault_batch(conn, batch.model_dump(exclude_none=True), int(time.time() * 1000))
+    except (ValueError, KeyError) as exc:
+        raise BadRequest(str(exc)) from exc
+    if result["changed"]:
+        vault_events.publish({"revision": result["revision"]})
+    return result
 
 
 @router.put("/vault/meta/{key}")

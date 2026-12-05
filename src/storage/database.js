@@ -12,6 +12,7 @@
  */
 
 import { loadVaultFromServer, syncVaultToServer } from "../api/state";
+import { diffById, postVaultBatch } from "../api/vault";
 
 const DB_NAME = "comedy-parser-vault";
 const DB_VERSION = 5; // v5: adds sets store
@@ -425,14 +426,12 @@ export async function saveVaultState(vaultData, { mirror = true } = {}) {
   // could revert another tab's newer edit.) An explicit [] still clears.
   const has = (k) => vaultData[k] !== undefined;
 
-  // Mark the collections pending *before* the slow IndexedDB rewrite, so live updates
-  // arriving meanwhile don't merge over data that is about to be pushed.
+  // Queue the entity-level batch *before* the slow IndexedDB rewrite (marks the collections
+  // pending, so live updates arriving meanwhile don't merge over data about to be pushed).
   if (mirror) {
     const patch = {};
-    for (const k of ["transcripts", "topics", "matches", "touchstones", "universalCorrections"]) {
-      if (has(k)) patch[k] = vaultData[k];
-    }
-    if (Object.keys(patch).length) scheduleSqliteSync(patch);
+    for (const k of BATCH_KEYS) if (has(k)) patch[k] = vaultData[k];
+    queueVaultBatch(patch);
   }
 
   const db = await getDB();
@@ -551,6 +550,109 @@ async function flushSqliteSync() {
   }
 }
 
+// ─── Entity-level batches (P2) ──────────────────────────────────────────────
+// Autosaved collections are no longer sent whole: each save is diffed against the server's
+// version of the collection ("shadow": what we loaded, last sent, or merged from live
+// updates) and only changed/removed entities go out, as one POST /api/v2/vault/batch.
+// Batches run one at a time; while one is in flight newer saves coalesce into the next.
+const BATCH_KEYS = ["transcripts", "topics", "matches", "touchstones", "universalCorrections"];
+const BATCH_DEBOUNCE_MS = 300;
+let _shadow = {};
+let _latest = {};
+let _batchTimer = null;
+let _batchInFlight = false;
+
+/** Record collections as the server currently has them (load, live merges). */
+export function setServerShadow(patch) {
+  for (const k of BATCH_KEYS) if (patch[k] !== undefined) _shadow[k] = patch[k];
+}
+
+function queueVaultBatch(patch) {
+  if (_mirrorBlocked) return;
+  const keys = BATCH_KEYS.filter((k) => patch[k] !== undefined);
+  if (!keys.length) return;
+  for (const k of keys) _latest[k] = patch[k];
+  setUnsyncedKeys(new Set([...getUnsyncedKeys(), ...keys]));
+  scheduleVaultBatch(BATCH_DEBOUNCE_MS);
+}
+
+function scheduleVaultBatch(delay) {
+  if (_batchTimer) clearTimeout(_batchTimer);
+  _batchTimer = setTimeout(flushVaultBatch, delay);
+}
+
+const TS_CATS = ["confirmed", "possible", "rejected"];
+const sameValue = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+function flatTouchstones(grouped) {
+  const m = new Map();
+  for (const cat of TS_CATS) for (const t of grouped?.[cat] || []) m.set(t.id, { cat, t });
+  return m;
+}
+
+/** Diff `sending` against the shadow → the /vault/batch body ({} when nothing changed). */
+function buildVaultBatch(sending) {
+  const body = {};
+  const side = {};
+  for (const k of ["transcripts", "topics", "matches"]) {
+    if (sending[k] === undefined) continue;
+    const d = diffById(_shadow[k] || [], sending[k] || []);
+    if (d.upsert.length || d.delete.length) body[k] = d;
+  }
+  if (sending.touchstones !== undefined) {
+    const before = flatTouchstones(_shadow.touchstones);
+    const after = flatTouchstones(sending.touchstones);
+    const upsert = [];
+    for (const [id, { cat, t }] of after) {
+      const old = before.get(id);
+      if (!old || old.cat !== cat || !sameValue(old.t, t)) upsert.push({ category: cat, touchstone: t });
+    }
+    const del = [...before.keys()].filter((id) => !after.has(id));
+    if (upsert.length || del.length) body.touchstones = { upsert, delete: del };
+    const pairs = sending.touchstones?._unlinkedPairs;
+    if (pairs !== undefined && !sameValue(pairs, _shadow.touchstones?._unlinkedPairs)) side.unlinkedPairs = pairs;
+  }
+  if (sending.universalCorrections !== undefined && !sameValue(sending.universalCorrections, _shadow.universalCorrections)) {
+    side.universalCorrections = sending.universalCorrections;
+  }
+  if (Object.keys(side).length) body.side = side;
+  return body;
+}
+
+async function flushVaultBatch() {
+  _batchTimer = null;
+  if (_batchInFlight) return; // the running flush reschedules itself when it finishes
+  const keys = Object.keys(_latest);
+  if (!keys.length) return;
+  const sending = { ..._latest };
+  const body = buildVaultBatch(sending);
+  _batchInFlight = true;
+  let ok = false;
+  try {
+    if (Object.keys(body).length) {
+      const res = await postVaultBatch(body);
+      noteRevision(res?.revision);
+      if (res?.skipped?.matches?.length) {
+        console.warn(`[Vault] Server skipped ${res.skipped.matches.length} match(es) referencing missing bits`);
+      }
+    }
+    for (const k of keys) {
+      _shadow[k] = sending[k];
+      if (_latest[k] === sending[k]) delete _latest[k];
+    }
+    const pending = getUnsyncedKeys();
+    for (const k of keys) if (!(k in _latest)) pending.delete(k);
+    setUnsyncedKeys(pending);
+    ok = true;
+  } catch (err) {
+    console.warn("[Vault] Batch save failed; will retry:", err?.message || err);
+  } finally {
+    _batchInFlight = false;
+    if (!ok) scheduleVaultBatch(MIRROR_RETRY_MS);
+    else if (Object.keys(_latest).length) scheduleVaultBatch(BATCH_DEBOUNCE_MS);
+  }
+}
+
 /**
  * Load entire vault state
  */
@@ -635,12 +737,15 @@ export async function loadVaultState() {
     remote = await loadVaultFromServer();
   } catch (err) {
     console.info("[Vault] source: local cache (backend unreachable:", err?.message || err, ")");
+    setServerShadow(local); // best guess; edits made offline are diffed against it later
     return local; // offline: edits keep accumulating as unsynced keys until the server is back
   }
 
   if (remote?.hasSnapshot) {
     const vault = normalizeRemote(remote);
-    const pending = [...getUnsyncedKeys()];
+    setServerShadow(vault); // the server's copy, before any local overlay
+    const pending = [...getUnsyncedKeys()].filter((k) => BATCH_KEYS.includes(k));
+    setUnsyncedKeys(new Set(pending)); // non-batch keys (sets/notes/…) are command-written now
     const localSide = await loadLocalSideStores();
     const overlay = {};
     for (const k of pending) {
@@ -651,14 +756,15 @@ export async function loadVaultState() {
     _knownRevision = Number(remote.revision) || 0;
     console.info(`[Vault] source: server snapshot (${vault.topics.length} bits, revision ${_knownRevision})` +
       (pending.length ? `; unsynced local edits in [${pending.join(", ")}] kept and re-pushed` : ""));
-    if (pending.length) scheduleSqliteSync(overlay, { delay: 0 });
+    if (pending.length) queueVaultBatch(overlay); // diffed against the server copy
     cacheServerVault({ ...remote, ...overlay }, vault).catch((err) => console.warn("[Vault] Cache refresh failed:", err));
     return vault;
   }
 
   if (localHasData) {
     console.info(`[Vault] source: local (${local.topics.length} bits; server has no snapshot yet) → pushing everything`);
-    scheduleSqliteSync({ ...local, ...(await loadLocalSideStores()) }, { delay: 0 });
+    scheduleSqliteSync({ ...local, ...(await loadLocalSideStores()) }, { delay: 0 }); // one-time seed
+    setServerShadow(local);
     return local;
   }
 

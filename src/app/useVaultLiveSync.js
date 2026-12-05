@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { getVaultChanges, VAULT_EVENTS_URL } from "../api/state";
 import { applyVaultDelta } from "./store";
 import { isInFlight } from "../api/vault";
-import { cacheServerSideStores, getKnownRevision, getUnsyncedKeys, noteRevision } from "../storage/database";
+import { cacheServerSideStores, getKnownRevision, getUnsyncedKeys, noteRevision, setServerShadow } from "../storage/database";
 
 /**
  * Keep this tab in step with the server vault: listen for revision bumps (SSE) and merge
@@ -52,6 +52,7 @@ export function useVaultLiveSync({ dispatch, stateRef, vaultReady, vaultLoadFail
           }
           if (Object.keys(patch).length) {
             markPersisted(patch); // came from the server: nothing to save back
+            setServerShadow(patch); // …and it is now the server's copy to diff future saves against
             dispatch({ type: "MERGE", payload: patch });
           }
           await cacheServerSideStores(delta.upserted, skip);

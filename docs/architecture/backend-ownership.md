@@ -1,6 +1,6 @@
 # Backend ownership of the vault — target architecture & migration plan
 
-Status: **in progress** — P0, P1 done; P2 underway (sets, notes) (Dec 2026). Supersedes the "browser computes, server mirrors" model
+Status: **in progress** — P0, P1 done; P2 writes are entity-level for every collection (Dec 2026). Supersedes the "browser computes, server mirrors" model
 introduced in `99e5cc2`.
 
 ## Where we are
@@ -108,13 +108,28 @@ relate/ideal text). As each collection moves, its `saveVaultState` paths are del
 `/state/sync` stops accepting it. Frontend `vaultStore` + patch application land with the
 first collection.
 
-*P2 progress:* ✅ **sets**, ✅ **notes** (+ `noteListMeta`, `removedJournals`) — generic
-`PUT/DELETE /api/v2/vault/{entity}/{id}`, `POST …/batch`, `PUT /vault/meta/{key}`
-(`routes/vault_commands.py`, `vault_model.apply_commands`). The browser serializes commands
-per entity id (`api/vault.js`) and live updates skip ids with commands in flight.
-`/state/sync` now ignores these collections. Note: SSE streams end after 25 s (clients
-reconnect) so open tabs can't block uvicorn's graceful shutdown / `--reload`.
-Next: corrections → transcripts → bits → touchstones.
+*P2 progress:*
+- ✅ **sets**, **notes** (+ `noteListMeta`, `removedJournals`): per-entity commands —
+  `PUT/DELETE /api/v2/vault/{entity}/{id}`, `POST …/{entity}/batch`, `PUT /vault/meta/{key}`
+  (`routes/vault_commands.py`, `vault_model.apply_commands`); serialized per entity id
+  (`api/vault.js`), live updates skip ids with commands in flight.
+- ✅ **transcripts, bits, matches, touchstones, corrections, unlinked pairs**: entity-level
+  writes via `POST /api/v2/vault/batch` (`vault_model.apply_vault_batch`: one transaction,
+  FK order transcripts → bits → touchstones → matches, deletes reversed; matches pointing at
+  missing bits are reported as `skipped`). The browser keeps a *server shadow* of each
+  collection (load, own batches, live merges) and `saveVaultState` diffs against it, so the
+  ~100 existing handlers send only changed/removed entities without being rewritten.
+  Batches run one at a time; newer saves coalesce into the next.
+- `/state/sync` now refuses (409) every collection once the tables are authoritative — only
+  an outdated tab would send one; it keeps the edits pending and re-sends them as entity
+  diffs after a reload. It remains only for seeding an empty server.
+- SSE streams end after 25 s (clients reconnect) so open tabs can't block uvicorn's
+  graceful shutdown / `--reload`.
+
+Remaining in P2: domain operations (split/join/boundary, touchstone confirm/reject/merge/
+membership) still *compute* in the browser and persist as entity diffs; they become server
+commands together with their LLM work in P3. Concurrent edits are now last-writer-wins per
+*entity*, not per collection.
 
 **P3 — LLM work as jobs:** hunt (server `matcher.judge_bit_candidates` exists) → communion
 → naming → tag merge → revalidation → synthesis; parsing becomes a job that writes bits.

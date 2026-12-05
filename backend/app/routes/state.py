@@ -19,8 +19,9 @@ from pydantic import BaseModel, ConfigDict
 
 from app.db.connection import get_conn
 from app.services import backups, vault_events
+from app.services.errors import Conflict
 from app.services.vault_migration import is_authoritative, mark_authoritative
-from app.services.vault_model import COMMAND_ENTITIES, COMMAND_SIDE_KEYS, changes_since, current_revision, import_vault, read_vault
+from app.services.vault_model import BATCH_COLLECTIONS, COMMAND_SIDE_KEYS, changes_since, current_revision, import_vault, read_vault
 
 router = APIRouter(tags=["state"])
 log = logging.getLogger(__name__)
@@ -75,11 +76,15 @@ def v2_state_sync(req: VaultSyncPayload) -> dict:
     skipped). Takes a DB backup first if a collection shrinks sharply, else at most hourly."""
     now_ms = int(time.time() * 1000)
     payload = req.model_dump(exclude_none=True)
-    # Collections written by per-entity commands are no longer accepted whole (a stale tab
-    # re-sending them would revert command writes).
-    ignored = sorted(k for k in COMMAND_ENTITIES | COMMAND_SIDE_KEYS if k in payload)
-    for k in ignored:
-        payload.pop(k)
+    # Once the tables are authoritative every collection is written entity-by-entity
+    # (/vault/batch, /vault/{entity}/…). Whole-collection writes then only come from tabs
+    # running outdated code: refuse them (409) instead of acknowledging and dropping them —
+    # the tab keeps the edits pending and re-sends them as entity diffs after a reload.
+    with get_conn() as conn:
+        authoritative = is_authoritative(conn)
+    owned = sorted(k for k in payload if k in set(BATCH_COLLECTIONS) | COMMAND_SIDE_KEYS)
+    if authoritative and owned:
+        raise Conflict(f"This tab is running an outdated Topix version (whole-collection save of {', '.join(owned)}) — reload the page to keep saving.")
     with get_conn() as conn:
         shrunk = _shrinks(conn, payload)
     if shrunk:
@@ -92,7 +97,7 @@ def v2_state_sync(req: VaultSyncPayload) -> dict:
         mark_authoritative(conn)
     if counts["changed"]:
         vault_events.publish({"revision": counts["revision"]})
-    return {"ok": True, "syncedAt": now_ms, **counts, **({"ignored": ignored} if ignored else {})}
+    return {"ok": True, "syncedAt": now_ms, **counts}
 
 
 @router.get("/state/load")

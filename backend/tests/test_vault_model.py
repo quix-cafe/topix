@@ -19,7 +19,7 @@ from app.config import settings
 from app.db.connection import init_db
 import copy
 
-from app.services.vault_model import apply_commands, changes_since, import_vault, read_vault
+from app.services.vault_model import apply_commands, apply_vault_batch, changes_since, import_vault, read_vault
 
 EMPTY = ([], {}, "", None)
 
@@ -132,6 +132,41 @@ def check_commands(conn) -> None:
     print(f"commands: upsert rev {p1['revision']}, no-op kept rev, delete rev {p3['revision']} — ok")
 
 
+def check_batch(conn) -> None:
+    now = int(time.time() * 1000)
+    v = read_vault(conn)
+    rev0 = changes_since(conn, 0).get("revision") or 0
+    bit = dict(v["topics"][1]); bit["title"] = "Batch-edited"
+    new_bit = {**v["topics"][2], "id": "batchbit1", "title": "Batch new bit"}
+    new_match = {"id": "batchmatch1", "sourceId": "batchbit1", "targetId": v["topics"][3]["id"], "confidence": 0.9,
+                 "matchPercentage": 90, "relationship": "same_bit", "reason": "test"}
+    dangling = {**new_match, "id": "batchmatch2", "sourceId": "no-such-bit"}
+    ts = dict(v["touchstones"]["possible"][0]) if v["touchstones"]["possible"] else dict(v["touchstones"]["confirmed"][0])
+    gone = v["matches"][0]["id"]
+    r = apply_vault_batch(conn, {
+        "topics": {"upsert": [bit, new_bit]},
+        "matches": {"upsert": [new_match, dangling], "delete": [gone]},
+        "touchstones": {"upsert": [{"category": "confirmed", "touchstone": ts}]},
+        "side": {"unlinkedPairs": ["a:b"]},
+    }, now)
+    conn.commit()
+    assert r["revision"] == rev0 + 1 and r["skipped"] == {"matches": ["batchmatch2"]}, r
+    after = read_vault(conn)
+    by = {b["id"]: b for b in after["topics"]}
+    assert by[bit["id"]]["title"] == "Batch-edited" and "batchbit1" in by
+    mids = {m["id"] for m in after["matches"]}
+    assert "batchmatch1" in mids and gone not in mids and "batchmatch2" not in mids
+    assert ts["id"] in {t["id"] for t in after["touchstones"]["confirmed"]}
+    assert after["touchstones"]["_unlinkedPairs"] == ["a:b"]
+    feed = changes_since(conn, rev0)
+    up = {k: sorted(x["id"] for x in val) if k in ("topics", "matches", "touchstones") else val
+          for k, val in feed["upserted"].items()}
+    assert up["unlinkedPairs"] == ["a:b"], up
+    assert set(up["topics"]) == {bit["id"], "batchbit1"} and up["matches"] == ["batchmatch1"], up
+    assert ts["id"] in up["touchstones"] and feed["deleted"] == {"matches": [gone]}, feed["deleted"]
+    print(f"batch: rev {r['revision']}, {r['changed']} changes, dangling match skipped — ok")
+
+
 def by_id(items):
     return sorted(items or [], key=lambda x: str(x.get("id")))
 
@@ -150,6 +185,7 @@ def main() -> None:
         t2 = time.time()
         check_change_feed(conn, snap, counts["revision"])
         check_commands(conn)
+        check_batch(conn)
         conn.close()
     print(f"import {t1 - t0:.1f}s ({counts}), read {t2 - t1:.2f}s")
 

@@ -1,5 +1,4 @@
 import { useCallback } from "react";
-import { saveSingleTopic } from "../../storage/database";
 import { parseTranscriptV2 } from "../../api/engine";
 
 /**
@@ -52,7 +51,6 @@ export function useParsing(ctx, matchBitLiveRef) {
     });
     const bits = Array.isArray(res?.bits) ? res.bits : [];
     if (bits.length > 0) {
-      for (const bit of bits) saveSingleTopic(bit).catch((err) => console.error("[DB] Save failed:", err));
       const hadOtherBits = stateRef.current.topics.length > 0;
       update('topics', (prev) => appendUniqueBits(prev, bits));
       update('foundBits', (prev) => appendUniqueBits(prev, bits));

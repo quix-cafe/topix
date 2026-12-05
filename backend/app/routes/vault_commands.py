@@ -7,6 +7,7 @@ revision, notifies /vault/events subscribers and returns the patch envelope
 
 from __future__ import annotations
 
+import logging
 import time
 from typing import Any
 
@@ -14,10 +15,12 @@ from fastapi import APIRouter, Body
 from pydantic import BaseModel
 
 from app.db.connection import get_conn
-from app.services import vault_events
+from app.services import backups, vault_events
+from app.services.vault_migration import mark_authoritative
 from app.services.errors import BadRequest
-from app.services.vault_model import COMMAND_ENTITIES, apply_commands, apply_vault_batch, put_side_value
+from app.services.vault_model import COMMAND_ENTITIES, apply_commands, apply_vault_batch, import_vault, put_side_value
 
+log = logging.getLogger(__name__)
 router = APIRouter(tags=["vault-commands"])
 
 
@@ -39,6 +42,17 @@ def _run(entity: str, upsert: list[dict], delete: list[str]) -> dict:
     return patch
 
 
+BULK_DELETE_BACKUP = 50  # back up the DB before a batch that deletes this many entities
+
+
+def _backup_before(deletes: int) -> None:
+    """Whole-DB backup before a bulk delete; otherwise the hourly one if it's due."""
+    if deletes >= BULK_DELETE_BACKUP:
+        log.warning("vault batch deletes %d entities — backed up to %s", deletes, backups.make_backup("before-bulk-delete"))
+    else:
+        backups.backup_if_due()
+
+
 class Changes(BaseModel):
     upsert: list[dict[str, Any]] = []
     delete: list[str] = []
@@ -56,15 +70,30 @@ class VaultBatch(BaseModel):
 
 @router.post("/vault/batch")
 def vault_batch(batch: VaultBatch) -> dict:
-    """Entity-level upserts/deletes across collections in one transaction (FK-ordered)."""
+    """Entity-level upserts/deletes across collections in one transaction (FK-ordered).
+    Takes a DB backup first when the batch deletes a lot, otherwise at most hourly."""
+    body = batch.model_dump(exclude_none=True)
+    _backup_before(sum(len((body.get(k) or {}).get("delete") or []) for k in ("transcripts", "topics", "touchstones", "matches", "notes", "sets")))
     try:
         with get_conn() as conn:
-            result = apply_vault_batch(conn, batch.model_dump(exclude_none=True), int(time.time() * 1000))
+            result = apply_vault_batch(conn, body, int(time.time() * 1000))
     except (ValueError, KeyError) as exc:
         raise BadRequest(str(exc)) from exc
     if result["changed"]:
         vault_events.publish({"revision": result["revision"]})
     return result
+
+
+@router.post("/vault/import")
+def vault_import(vault: dict[str, Any]) -> dict:
+    """Restore a JSON backup: back up the DB, then make every collection present in `vault`
+    exactly what it contains (lossless import); all tabs are told to reload."""
+    name = backups.make_backup("before-import")
+    with get_conn() as conn:
+        counts = import_vault(conn, vault, int(time.time() * 1000))
+        mark_authoritative(conn)
+    vault_events.publish({"reset": True, "revision": counts["revision"]})
+    return {"ok": True, "backup": name, **counts}
 
 
 @router.put("/vault/meta/{key}")
@@ -92,4 +121,5 @@ def delete_entity(entity: str, item_id: str) -> dict:
 
 @router.post("/vault/{entity}/batch")
 def batch_entities(entity: str, batch: Batch) -> dict:
+    _backup_before(len(batch.delete))
     return _run(entity, batch.upsert, batch.delete)

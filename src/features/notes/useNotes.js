@@ -1,6 +1,6 @@
 import { fetchClickupNotes, fetchJournalNotes, fetchKeepNotes } from "../../api/notes";
 import { useCallback, useRef } from "react";
-import { saveNotes, saveNoteListMeta, loadNoteListMeta, saveRemovedJournals, loadRemovedJournals, noteRevision } from "../../storage/database";
+import { saveNoteListMeta, loadNoteListMeta, saveRemovedJournals, loadRemovedJournals, noteRevision } from "../../storage/database";
 import { batchEntities, diffById, putSideValue } from "../../api/vault";
 
 function hashString(str) {
@@ -19,11 +19,10 @@ export function useNotes(ctx) {
   const { dispatch, stateRef } = ctx;
 
   /**
-   * Persist a new notes list: cache locally and send only the notes that changed (or were
-   * removed) relative to `prev` as one batch command. Callers dispatch state themselves.
+   * Persist a new notes list: send only the notes that changed (or were removed) relative to
+   * `prev` as one batch command. Callers dispatch state themselves.
    */
   const commitNotes = async (next, prev) => {
-    saveNotes(next, { mirror: false }).catch((err) => console.warn("[Notes] Cache write failed:", err));
     const { upsert, delete: del } = diffById(prev, next);
     if (!upsert.length && !del.length) return;
     try {

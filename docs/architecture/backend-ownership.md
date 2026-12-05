@@ -183,8 +183,21 @@ synthesis; parsing becomes a job that writes bits. Browser generation queue remo
 - Still in the browser: reason refresh ("why matched"), "Send to…" helpers, and non-LLM
   touchstone edits (confirm/reject/merge/membership/prune/recalc — they persist as entity diffs).
 
-**P4 — Cleanup:** delete `src/engine/*` (logic now in `backend/app/services`), IndexedDB
-vault writes, unsynced-key tracking, `/state/*`; reducer holds UI state only.
+**P4 — Cleanup** (in progress)
+- ✅ Retired v2 routes that wrote vault tables around the change feed (transcripts create/parse,
+  bits patch/join/split/delete, touchstones confirm/reject/patch/merge/membership, notes/sets/
+  corrections writes, audio rate/transcribe) and their dead helpers; read-only GETs stay.
+- ✅ `POST /matches/cull-weak` deletes through the vault model.
+- ✅ One GPU queue: the `/api/ollama` proxy takes the server's `_gpu_lock` for chat/generate/embed.
+- ✅ Browser storage: the vault is loaded from the server only and every edit goes out as an
+  entity diff (or command); IndexedDB no longer holds vault data or unsynced-edit markers
+  (it keeps only the browser embedding cache). Backend down at load → the app says so and
+  pauses saving. Closing a tab warns only while edits are unsent. `/state/sync` is gone;
+  restoring a JSON backup is `POST /vault/import` (DB backup first, all tabs reload).
+  Bulk deletes (≥ 50 entities in one batch) take a DB backup first; otherwise hourly.
+- Remaining: browser-side LLM edits (baptize/re-parse/tag a bit, touchstone reasons/tags/
+  titles) and prune/recalc still compute in the browser and persist as entity diffs;
+  `src/engine` keeps UI helpers (boundaries, validation, analytics stats, embedding cache).
 
 ## Testing
 

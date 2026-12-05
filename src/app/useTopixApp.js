@@ -3,7 +3,8 @@ import { listAudioFiles } from "../api/audioFiles";
 import { useReducer, useRef, useCallback, useEffect, useState } from "react";
 import { uid, getAvailableModels } from "../llm/ollama";
 import { validateAllBits } from "../engine/textContinuityValidator";
-import { getDB, saveVaultState, loadVaultState, getDatabaseStats } from "../storage/database";
+import { getDB, saveVaultState, loadVaultState, getDatabaseStats, hasUnsyncedChanges } from "../storage/database";
+import { hasCommandsInFlight } from "../api/vault";
 import { EmbeddingStore, setEmbedPaused } from "../engine/embeddings";
 import { OpQueue } from "../storage/opQueue";
 import { useHashRouter } from "./useHashRouter";
@@ -267,9 +268,12 @@ export function useTopixApp() {
     update('debugLog', (prev) => [...prev.slice(-19), { ...entry, id: uid(), timestamp: Date.now() }]);
   }, []);
 
-  // Warn before closing tab
+  // Warn before closing the tab while edits haven't reached the server (not yet saved,
+  // queued, or in flight) — nothing is kept in the browser any more.
   useEffect(() => {
-    const handler = (e) => { e.preventDefault(); };
+    const handler = (e) => {
+      if (localDirtyRef.current.size > 0 || hasUnsyncedChanges() || hasCommandsInFlight()) e.preventDefault();
+    };
     window.addEventListener("beforeunload", handler);
     return () => window.removeEventListener("beforeunload", handler);
   }, []);
@@ -341,7 +345,8 @@ export function useTopixApp() {
       // Render (so the user sees the error) but never autosave an empty/partial state
       // over the real vault.
       set('vaultLoadFailed', true);
-      set('status', `Could not load your vault (${err?.message || err}) — saving is paused; reload to retry.`);
+      const why = err?.status >= 500 || err?.name === "TypeError" ? "the backend isn't reachable — is `npm run server` running?" : (err?.message || String(err));
+      set('status', `Could not load your vault (${why}) — saving is paused; reload to retry.`);
       set('vaultReady', true);
     }
   }, []);

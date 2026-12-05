@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import { deleteEntity, putEntity } from "../../api/vault";
-import { noteRevision, saveSets } from "../../storage/database";
+import { noteRevision } from "../../storage/database";
 
 let _counter = 0;
 function uid() {
@@ -20,7 +20,6 @@ export function useSets(ctx) {
    */
   const commit = useCallback(async (sets, { upsert = [], remove = [] }) => {
     dispatch({ type: "MERGE", payload: { sets } });
-    saveSets(sets, { mirror: false }).catch((err) => console.warn("[Sets] Cache write failed:", err));
     try {
       const patches = await Promise.all([
         ...upsert.map((s) => putEntity("sets", s)),

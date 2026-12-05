@@ -13,6 +13,11 @@ const inflight = new Map(); // "entity:id" → number of queued/running commands
 
 const key = (entity, id) => `${entity}:${id}`;
 
+/** True while any per-entity command is queued or running. */
+export function hasCommandsInFlight() {
+  return inflight.size > 0;
+}
+
 export function isInFlight(entity, id) {
   return (inflight.get(key(entity, id)) || 0) > 0;
 }

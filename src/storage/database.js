@@ -1,17 +1,17 @@
 /**
- * Vault persistence.
+ * Vault persistence (P4: the server is the only store).
  *
- * The backend (SQLite via /api/v2/state/*) is the source of truth; IndexedDB is a local
- * cache that keeps the app usable offline and holds changes until the server has them.
+ * The vault is loaded from the server (/api/v2/state/load) and every edit is sent as an
+ * entity-level diff against the server's copy (the "shadow"): POST /api/v2/vault/batch for
+ * transcripts / bits / matches / touchstones / corrections; notes and sets use their own
+ * per-entity commands (api/vault.js). Nothing is persisted in the browser any more — if the
+ * backend is down the app says so instead of collecting divergent local edits. A failed
+ * batch is retried while the tab is open, and closing the tab with unsent edits warns.
  *
- * Every save writes IndexedDB first, then queues a debounced mirror to the server. The
- * names of collections with unacknowledged edits are kept in localStorage; on the next
- * load the server copy is the base and only those collections are taken from (and pushed
- * from) the local cache — so a stale or partially refreshed cache can never overwrite
- * good server data.
+ * IndexedDB remains only for the browser embedding cache (engine/embeddings.js).
  */
 
-import { loadVaultFromServer, syncVaultToServer } from "../api/state";
+import { importVaultToServer, loadVaultFromServer } from "../api/state";
 import { diffById, postVaultBatch } from "../api/vault";
 
 const DB_NAME = "comedy-parser-vault";
@@ -103,398 +103,9 @@ export function getDB() {
   return dbPromise;
 }
 
-/**
- * Sync a store within an existing transaction.
- * Put all records, delete any DB records whose IDs are not in the new set.
- */
-async function syncStoreInTx(store, records) {
-  const newIds = new Set(records.map((r) => r.id));
-
-  // Get existing keys to find stale records
-  const existingKeys = await new Promise((resolve, reject) => {
-    const req = store.getAllKeys();
-    req.onerror = () => reject(req.error);
-    req.onsuccess = () => resolve(req.result || []);
-  });
-
-  // Delete records not in the new set
-  for (const key of existingKeys) {
-    if (!newIds.has(key)) {
-      store.delete(key);
-    }
-  }
-
-  // Put all current records
-  const ts = Date.now();
-  for (const record of records) {
-    store.put({ ...record, timestamp: ts });
-  }
-}
-
-/**
- * Sync a store: put all records, delete any DB records whose IDs are not in the new set.
- * Uses a single transaction so it's atomic.
- */
-async function syncStore(storeName, records) {
-  const db = await getDB();
-  const tx = db.transaction([storeName], "readwrite");
-  const store = tx.objectStore(storeName);
-
-  await syncStoreInTx(store, records);
-
-  // Wait for the whole transaction to complete
-  await new Promise((resolve, reject) => {
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-    tx.onabort = () => reject(tx.error || new Error("Transaction aborted"));
-  });
-}
-
-export async function saveTranscripts(transcripts) {
-  await syncStore(STORES.transcripts, transcripts);
-}
-
-/**
- * Load transcripts from database
- */
-export async function loadTranscripts() {
-  const db = await getDB();
-  const store = db.transaction([STORES.transcripts], "readonly").objectStore(STORES.transcripts);
-
-  return new Promise((resolve, reject) => {
-    const request = store.getAll();
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => resolve(request.result || []);
-  });
-}
-
-/**
- * Save topics (bits) to database
- */
-export async function saveTopics(topics) {
-  await syncStore(STORES.topics, topics);
-}
-
-/**
- * Immediately persist a single topic to the database.
- * Does NOT delete other records — just a single put so the bit
- * is durable the moment the LLM returns it.
- */
-export async function saveSingleTopic(topic) {
-  const db = await getDB();
-  const tx = db.transaction([STORES.topics], "readwrite");
-  tx.objectStore(STORES.topics).put({ ...topic, timestamp: Date.now() });
-  await new Promise((resolve, reject) => {
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
-}
-
-/**
- * Load topics from database
- */
-export async function loadTopics() {
-  const db = await getDB();
-  const store = db.transaction([STORES.topics], "readonly").objectStore(STORES.topics);
-
-  return new Promise((resolve, reject) => {
-    const request = store.getAll();
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => {
-      // Drop the deprecated bitFlow ("joke structure") field so it's
-      // purged from storage on the next autosave.
-      const topics = (request.result || []).map(({ bitFlow, ...topic }) => topic);
-      resolve(topics);
-    };
-  });
-}
-
-/**
- * Save matches to database
- */
-export async function saveMatches(matches) {
-  await syncStore(STORES.matches, matches);
-}
-
-/**
- * Save notes to database
- */
-export async function saveNotes(notes, { mirror = true } = {}) {
-  if (mirror) scheduleSqliteSync({ notes });
-  const db = await getDB();
-  const tx = db.transaction(["notes"], "readwrite");
-  const store = tx.objectStore("notes");
-  store.clear();
-  const ts = Date.now();
-  for (const note of notes) {
-    store.put({ ...note, timestamp: ts });
-  }
-  await new Promise((resolve, reject) => {
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
-}
-
-/**
- * Load notes from database
- */
-export async function loadNotes() {
-  const db = await getDB();
-  if (!db.objectStoreNames.contains("notes")) return [];
-  const store = db.transaction(["notes"], "readonly").objectStore("notes");
-  return new Promise((resolve, reject) => {
-    const request = store.getAll();
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => resolve(request.result || []);
-  });
-}
-
-/**
- * Save note list metadata (list categories like setlist/set)
- */
-export async function saveNoteListMeta(listMeta) {
-  const db = await getDB();
-  const tx = db.transaction([STORES.metadata], "readwrite");
-  tx.objectStore(STORES.metadata).put({ id: "note-list-meta", data: listMeta });
-  await new Promise((resolve, reject) => {
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
-}
-
-/**
- * Load note list metadata
- */
-export async function loadNoteListMeta() {
-  const db = await getDB();
-  const store = db.transaction([STORES.metadata], "readonly").objectStore(STORES.metadata);
-  return new Promise((resolve, reject) => {
-    const request = store.get("note-list-meta");
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => resolve(request.result?.data || {});
-  });
-}
-
-/**
- * Save removed journal sourceFiles set
- */
-export async function saveRemovedJournals(sourceFiles) {
-  const db = await getDB();
-  const tx = db.transaction([STORES.metadata], "readwrite");
-  tx.objectStore(STORES.metadata).put({ id: "removed-journals", data: [...sourceFiles] });
-  await new Promise((resolve, reject) => {
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
-}
-
-/**
- * Load removed journal sourceFiles set
- */
-export async function loadRemovedJournals() {
-  const db = await getDB();
-  const store = db.transaction([STORES.metadata], "readonly").objectStore(STORES.metadata);
-  return new Promise((resolve, reject) => {
-    const request = store.get("removed-journals");
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => resolve(new Set(request.result?.data || []));
-  });
-}
-
-/**
- * Clear all notes from database
- */
-export async function clearNotes() {
-  const db = await getDB();
-  if (!db.objectStoreNames.contains("notes")) return;
-  const tx = db.transaction(["notes"], "readwrite");
-  tx.objectStore("notes").clear();
-  await new Promise((resolve, reject) => {
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
-}
-
-/**
- * Save sets to database
- */
-export async function saveSets(sets, { mirror = true } = {}) {
-  if (mirror) scheduleSqliteSync({ sets });
-  const db = await getDB();
-  const tx = db.transaction(["sets"], "readwrite");
-  const store = tx.objectStore("sets");
-  store.clear();
-  const ts = Date.now();
-  for (const s of sets) {
-    store.put({ ...s, timestamp: ts });
-  }
-  await new Promise((resolve, reject) => {
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
-}
-
-/**
- * Load sets from database
- */
-export async function loadSets() {
-  const db = await getDB();
-  if (!db.objectStoreNames.contains("sets")) return [];
-  const store = db.transaction(["sets"], "readonly").objectStore("sets");
-  return new Promise((resolve, reject) => {
-    const request = store.getAll();
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => resolve(request.result || []);
-  });
-}
-
-/**
- * Load matches from database
- */
-export async function loadMatches() {
-  const db = await getDB();
-  const store = db.transaction([STORES.matches], "readonly").objectStore(STORES.matches);
-
-  return new Promise((resolve, reject) => {
-    const request = store.getAll();
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => resolve(request.result || []);
-  });
-}
-
-/**
- * Flatten touchstones object to array for DB storage
- */
-function flattenTouchstones(touchstones) {
-  if (Array.isArray(touchstones)) return touchstones;
-  if (touchstones && typeof touchstones === "object") {
-    return [
-      ...(touchstones.confirmed || []).map((t) => ({ ...t, category: "confirmed" })),
-      ...(touchstones.possible || []).map((t) => ({ ...t, category: "possible" })),
-      ...(touchstones.rejected || []).map((t) => ({ ...t, category: "rejected" })),
-    ];
-  }
-  return [];
-}
-
-/**
- * Save touchstones to database
- */
-export async function saveTouchstones(touchstones) {
-  await syncStore(STORES.touchstones, flattenTouchstones(touchstones));
-}
-
-/**
- * Load touchstones from database
- */
-export async function loadTouchstones() {
-  const db = await getDB();
-  const tx = db.transaction([STORES.touchstones, STORES.metadata], "readonly");
-  const store = tx.objectStore(STORES.touchstones);
-
-  const records = await new Promise((resolve, reject) => {
-    const request = store.getAll();
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => resolve(request.result || []);
-  });
-
-  // Load unlinked flow pairs from metadata
-  const metaStore = tx.objectStore(STORES.metadata);
-  const unlinkedRecord = await new Promise((resolve, reject) => {
-    const req = metaStore.get("unlinked-flow-pairs");
-    req.onerror = () => resolve(null);
-    req.onsuccess = () => resolve(req.result);
-  });
-
-  // Reconstruct { confirmed, possible, rejected } from flat array
-  // Legacy records without a category default to confirmed
-  return {
-    confirmed: records.filter((t) => !t.category || t.category === "confirmed"),
-    possible: records.filter((t) => t.category === "possible"),
-    rejected: records.filter((t) => t.category === "rejected"),
-    _unlinkedPairs: unlinkedRecord?.data || [],
-  };
-}
-
-/**
- * Save entire vault state atomically — all stores in one transaction.
- * If any store fails, the entire save rolls back.
- */
-export async function saveVaultState(vaultData, { mirror = true } = {}) {
-  // Collections not provided (undefined) are left untouched — locally and on the server.
-  // (They used to be cleared, and an unchanged collection re-sent from a stale snapshot
-  // could revert another tab's newer edit.) An explicit [] still clears.
-  const has = (k) => vaultData[k] !== undefined;
-
-  // Queue the entity-level batch *before* the slow IndexedDB rewrite (marks the collections
-  // pending, so live updates arriving meanwhile don't merge over data about to be pushed).
-  if (mirror) {
-    const patch = {};
-    for (const k of BATCH_KEYS) if (has(k)) patch[k] = vaultData[k];
-    queueVaultBatch(patch);
-  }
-
-  const db = await getDB();
-  const storeNames = [STORES.transcripts, STORES.topics, STORES.matches, STORES.touchstones, STORES.metadata];
-  const tx = db.transaction(storeNames, "readwrite");
-
-  const flatTouchstones = has("touchstones") ? flattenTouchstones(vaultData.touchstones || {}) : null;
-
-  // Clear-and-rewrite each provided store: faster than getAllKeys + diff
-  const pairs = [
-    has("transcripts") && [tx.objectStore(STORES.transcripts), vaultData.transcripts || []],
-    has("topics") && [tx.objectStore(STORES.topics), vaultData.topics || []],
-    has("matches") && [tx.objectStore(STORES.matches), vaultData.matches || []],
-    flatTouchstones && [tx.objectStore(STORES.touchstones), flatTouchstones],
-  ].filter(Boolean);
-
-  const ts = Date.now();
-  for (const [store, records] of pairs) {
-    store.clear();
-    for (const record of records) {
-      store.put({ ...record, timestamp: ts });
-    }
-  }
-
-  if (has("topics") && has("matches") && flatTouchstones) {
-    tx.objectStore(STORES.metadata).put({
-      id: "vault-state",
-      lastSaved: Date.now(),
-      stats: {
-        totalBits: vaultData.topics?.length || 0,
-        totalMatches: vaultData.matches?.length || 0,
-        totalTouchstones: flatTouchstones.length,
-      },
-    });
-  }
-
-  // Persist unlinked flow pairs (manually broken touchstone relationships)
-  const unlinkedPairs = vaultData.touchstones?._unlinkedPairs;
-  if (unlinkedPairs) {
-    tx.objectStore(STORES.metadata).put({ id: "unlinked-flow-pairs", data: unlinkedPairs });
-  }
-
-  // Persist universal corrections
-  if (vaultData.universalCorrections) {
-    tx.objectStore(STORES.metadata).put({ id: "universal-corrections", data: vaultData.universalCorrections });
-  }
-
-  // Wait for the entire transaction to commit
-  await new Promise((resolve, reject) => {
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-    tx.onabort = () => reject(tx.error || new Error("Transaction aborted"));
-  });
-}
-
-// ─── Server mirror ──────────────────────────────────────────────────────────
-const PENDING_KEY = "topix.serverSync.pendingKeys";
-const MIRROR_DEBOUNCE_MS = 800;
+// ─── Server revision ────────────────────────────────────────────────────────
 const MIRROR_RETRY_MS = 15_000;
-
-let _sqliteSyncTimer = null;
-let _pendingSqlitePatch = {};
-// Newest server vault revision this browser has caught up to (load, own syncs, live updates)
+// Newest server vault revision this browser has caught up to (load, own writes, live updates)
 let _knownRevision = 0;
 
 export function getKnownRevision() {
@@ -504,50 +115,22 @@ export function getKnownRevision() {
 export function noteRevision(rev) {
   if (Number.isFinite(rev) && rev > _knownRevision) _knownRevision = rev;
 }
-// Set when the session was hydrated from the lossy relational fallback (no server
-// snapshot, empty local cache): mirroring that back would overwrite real data later.
-let _mirrorBlocked = false;
+
+// Collections with edits the server hasn't acknowledged yet (queued or in flight)
+const _unsynced = new Set();
 
 /** Collections with local edits the server hasn't acknowledged yet. */
 export function getUnsyncedKeys() {
-  try { return new Set(JSON.parse(localStorage.getItem(PENDING_KEY) || "[]")); } catch { return new Set(); }
+  return new Set(_unsynced);
 }
 
 function setUnsyncedKeys(keys) {
-  try { localStorage.setItem(PENDING_KEY, JSON.stringify([...keys])); } catch { /* storage unavailable */ }
+  _unsynced.clear();
+  for (const k of keys) _unsynced.add(k);
 }
 
 export function hasUnsyncedChanges() {
-  return getUnsyncedKeys().size > 0;
-}
-
-function scheduleSqliteSync(patch, { delay = MIRROR_DEBOUNCE_MS } = {}) {
-  if (_mirrorBlocked) return;
-  _pendingSqlitePatch = { ..._pendingSqlitePatch, ...patch };
-  setUnsyncedKeys(new Set([...getUnsyncedKeys(), ...Object.keys(patch)]));
-  if (_sqliteSyncTimer) clearTimeout(_sqliteSyncTimer);
-  _sqliteSyncTimer = setTimeout(flushSqliteSync, delay);
-}
-
-async function flushSqliteSync() {
-  const payload = _pendingSqlitePatch;
-  _pendingSqlitePatch = {};
-  _sqliteSyncTimer = null;
-  if (Object.keys(payload).length === 0) return;
-  try {
-    const res = await syncVaultToServer(payload);
-    noteRevision(res?.revision);
-    // Acknowledge what was sent, except keys re-queued while the request was in flight
-    const stillPending = getUnsyncedKeys();
-    for (const k of Object.keys(payload)) if (!(k in _pendingSqlitePatch)) stillPending.delete(k);
-    setUnsyncedKeys(stillPending);
-  } catch (err) {
-    console.warn("[Vault] Server mirror failed; will retry:", err?.message || err);
-    // Re-queue without clobbering anything newer that was queued meanwhile
-    _pendingSqlitePatch = { ...payload, ..._pendingSqlitePatch };
-    if (_sqliteSyncTimer) clearTimeout(_sqliteSyncTimer);
-    _sqliteSyncTimer = setTimeout(flushSqliteSync, MIRROR_RETRY_MS);
-  }
+  return _unsynced.size > 0;
 }
 
 // ─── Entity-level batches (P2) ──────────────────────────────────────────────
@@ -573,7 +156,6 @@ export function setServerShadow(patch) {
 }
 
 function queueVaultBatch(patch) {
-  if (_mirrorBlocked) return;
   const keys = BATCH_KEYS.filter((k) => patch[k] !== undefined);
   if (!keys.length) return;
   for (const k of keys) _latest[k] = patch[k];
@@ -631,6 +213,7 @@ async function flushVaultBatch() {
   if (!keys.length) return;
   const sending = { ..._latest };
   const body = buildVaultBatch(sending);
+  const generation = _loadGeneration;
   _batchInFlight = true;
   let ok = false;
   try {
@@ -641,6 +224,7 @@ async function flushVaultBatch() {
         console.warn(`[Vault] Server skipped ${res.skipped.matches.length} match(es) referencing missing bits`);
       }
     }
+    if (generation !== _loadGeneration) return; // the vault was reloaded meanwhile: its shadow is newer
     for (const k of keys) {
       _shadow[k] = sending[k];
       if (_latest[k] === sending[k]) delete _latest[k];
@@ -659,30 +243,43 @@ async function flushVaultBatch() {
 }
 
 /**
- * Load entire vault state
+ * Queue the given collections for saving. Collections not provided (undefined) are left
+ * untouched; an explicit [] deletes everything in that collection (diffed against the
+ * server copy). Resolves once queued.
  */
-export async function loadUniversalCorrections() {
-  const db = await getDB();
-  const store = db.transaction([STORES.metadata], "readonly").objectStore(STORES.metadata);
-  return new Promise((resolve, reject) => {
-    const request = store.get("universal-corrections");
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => resolve(request.result?.data || []);
-  });
+export async function saveVaultState(vaultData) {
+  const patch = {};
+  for (const k of BATCH_KEYS) if (vaultData[k] !== undefined) patch[k] = vaultData[k];
+  queueVaultBatch(patch);
 }
 
-async function loadLocalVault() {
-  return {
-    transcripts: await loadTranscripts(),
-    topics: await loadTopics(),
-    matches: await loadMatches(),
-    touchstones: await loadTouchstones(),
-    notes: await loadNotes(),
-    sets: await loadSets(),
-    universalCorrections: await loadUniversalCorrections(),
-  };
+// ─── Side data (note list categories, removed journals) ─────────────────────
+// Held in memory: loaded with the vault, updated by live sync and by the notes commands.
+const _side = { noteListMeta: {}, removedJournals: [] };
+
+export async function loadNoteListMeta() {
+  return _side.noteListMeta || {};
 }
 
+export async function saveNoteListMeta(listMeta) {
+  _side.noteListMeta = listMeta || {};
+}
+
+export async function loadRemovedJournals() {
+  return new Set(_side.removedJournals || []);
+}
+
+export async function saveRemovedJournals(sourceFiles) {
+  _side.removedJournals = [...sourceFiles];
+}
+
+/** Side data that arrived via a live update. */
+export async function cacheServerSideStores(upserted = {}, skip = new Set()) {
+  if (upserted.noteListMeta !== undefined && !skip.has("noteListMeta")) _side.noteListMeta = upserted.noteListMeta || {};
+  if (upserted.removedJournals !== undefined && !skip.has("removedJournals")) _side.removedJournals = upserted.removedJournals || [];
+}
+
+// ─── Load / export / import ─────────────────────────────────────────────────
 function normalizeRemote(remote) {
   return {
     transcripts: remote.transcripts || [],
@@ -695,180 +292,66 @@ function normalizeRemote(remote) {
   };
 }
 
-async function putMeta(id, data) {
-  const db = await getDB();
-  const tx = db.transaction([STORES.metadata], "readwrite");
-  tx.objectStore(STORES.metadata).put({ id, data });
-  await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); });
-}
-
-/** Cache side data that arrived via a live update (no mirror back: it came from the server). */
-export async function cacheServerSideStores(upserted = {}, skip = new Set()) {
-  if (upserted.noteListMeta !== undefined && !skip.has("noteListMeta")) await putMeta("note-list-meta", upserted.noteListMeta || {});
-  if (upserted.removedJournals !== undefined && !skip.has("removedJournals")) await putMeta("removed-journals", upserted.removedJournals || []);
-}
-
-/** Refresh the local cache from the server copy without queueing a mirror back. */
-async function cacheServerVault(remote, vault) {
-  // Small side-stores first: useNotes reads these straight from IndexedDB on mount
-  if (remote.noteListMeta) await putMeta("note-list-meta", remote.noteListMeta);
-  if (remote.removedJournals) await putMeta("removed-journals", remote.removedJournals);
-  // mirror:false — these writes come *from* the server; real edits made meanwhile still mirror
-  await saveVaultState(vault, { mirror: false });
-  await saveNotes(vault.notes, { mirror: false });
-  await saveSets(vault.sets, { mirror: false });
-}
-
-async function loadLocalSideStores() {
-  return { noteListMeta: await loadNoteListMeta(), removedJournals: [...(await loadRemovedJournals())] };
-}
-
-const VAULT_KEYS = ["transcripts", "topics", "matches", "touchstones", "universalCorrections", "notes", "sets"];
+let _counts = {};
+let _loadGeneration = 0;
 
 /**
- * Load the vault.
- *  - server snapshot → server copy is the base; collections with unacknowledged local
- *    edits are overlaid from the local cache and re-pushed; the cache is refreshed
- *  - no server snapshot but local data (first run after upgrade) → local copy, pushed in full
- *  - no snapshot and empty local cache → lossy relational reconstruction, read-only (not mirrored)
- *  - backend unreachable → local cache
+ * Load the vault from the server (throws when the backend is unreachable — the app then
+ * shows that and pauses saving). Resets the server shadow; anything still queued from
+ * before is dropped (it was diffed against the old shadow).
  */
 export async function loadVaultState() {
-  const local = await loadLocalVault();
-  const localHasData = local.topics.length > 0 || local.transcripts.length > 0;
-
-  let remote = null;
-  try {
-    remote = await loadVaultFromServer();
-  } catch (err) {
-    console.info("[Vault] source: local cache (backend unreachable:", err?.message || err, ")");
-    setServerShadow(local); // best guess; edits made offline are diffed against it later
-    return local; // offline: edits keep accumulating as unsynced keys until the server is back
-  }
-
-  if (remote?.hasSnapshot) {
-    const vault = normalizeRemote(remote);
-    setServerShadow(vault); // the server's copy, before any local overlay
-    const pending = [...getUnsyncedKeys()].filter((k) => BATCH_KEYS.includes(k));
-    setUnsyncedKeys(new Set(pending)); // non-batch keys (sets/notes/…) are command-written now
-    const localSide = await loadLocalSideStores();
-    const overlay = {};
-    for (const k of pending) {
-      if (VAULT_KEYS.includes(k)) overlay[k] = local[k];
-      else if (k in localSide) overlay[k] = localSide[k];
-    }
-    Object.assign(vault, Object.fromEntries(Object.entries(overlay).filter(([k]) => VAULT_KEYS.includes(k))));
-    _knownRevision = Number(remote.revision) || 0;
-    console.info(`[Vault] source: server snapshot (${vault.topics.length} bits, revision ${_knownRevision})` +
-      (pending.length ? `; unsynced local edits in [${pending.join(", ")}] kept and re-pushed` : ""));
-    if (pending.length) queueVaultBatch(overlay); // diffed against the server copy
-    cacheServerVault({ ...remote, ...overlay }, vault).catch((err) => console.warn("[Vault] Cache refresh failed:", err));
-    return vault;
-  }
-
-  if (localHasData) {
-    console.info(`[Vault] source: local (${local.topics.length} bits; server has no snapshot yet) → pushing everything`);
-    scheduleSqliteSync({ ...local, ...(await loadLocalSideStores()) }, { delay: 0 }); // one-time seed
-    setServerShadow(local);
-    return local;
-  }
-
-  if (remote) {
-    console.warn("[Vault] Server has no synced snapshot and this browser has no local data — showing the server's reconstruction read-only (not mirrored).");
-    _mirrorBlocked = true;
-    return normalizeRemote(remote);
-  }
-  return local;
+  const remote = await loadVaultFromServer();
+  const vault = normalizeRemote(remote);
+  _loadGeneration += 1;
+  _shadow = {};
+  _latest = {};
+  setUnsyncedKeys([]);
+  setServerShadow(vault);
+  _side.noteListMeta = remote.noteListMeta || {};
+  _side.removedJournals = remote.removedJournals || [];
+  _knownRevision = Number(remote.revision) || 0;
+  _counts = { notes: vault.notes.length, sets: vault.sets.length };
+  console.info(`[Vault] loaded from server (${vault.topics.length} bits, revision ${_knownRevision})`);
+  return vault;
 }
 
-/**
- * Get vault metadata
- */
-export async function getVaultMetadata() {
-  const db = await getDB();
-  const store = db.transaction([STORES.metadata], "readonly").objectStore(STORES.metadata);
-
-  return new Promise((resolve, reject) => {
-    const request = store.get("vault-state");
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => resolve(request.result || { id: "vault-state", lastSaved: null, stats: {} });
-  });
-}
-
-/**
- * Clear all data from database
- */
-export async function clearDatabase() {
-  const db = await getDB();
-  const tx = db.transaction(Object.values(STORES), "readwrite");
-
-  for (const storeName of Object.values(STORES)) {
-    await new Promise((resolve, reject) => {
-      const request = tx.objectStore(storeName).clear();
-      request.onerror = () => reject(request.error);
-      request.onsuccess = () => resolve();
-    });
-  }
-}
-
-/**
- * Export all data as JSON
- */
+/** The whole vault as the server has it, for a JSON backup download. */
 export async function exportDatabaseAsJSON() {
-  const vaultState = await loadVaultState();
-  const metadata = await getVaultMetadata();
-
-  return {
-    version: 2,
-    exportDate: new Date().toISOString(),
-    metadata,
-    data: vaultState,
-  };
+  const remote = await loadVaultFromServer();
+  const { revision, hasSnapshot, ...data } = remote;
+  return { version: 3, exportDate: new Date().toISOString(), metadata: { revision }, data };
 }
 
 /**
- * Import data from JSON
+ * Restore a JSON backup: the server takes a DB backup, replaces the vault with it (every
+ * collection present in the file, exactly), and tells all tabs to reload.
  */
 export async function importDatabaseFromJSON(jsonData) {
-  if (!jsonData.data) {
-    throw new Error("Invalid import format");
-  }
-
-  await saveVaultState(jsonData.data);
-
-  // Clear derived embeddings on import — they'll be recomputed
+  if (!jsonData?.data) throw new Error("Invalid import format");
+  await importVaultToServer(jsonData.data);
   try {
-    const db = await getDB();
+    const db = await getDB(); // derived browser embeddings are stale after a restore
     if (db.objectStoreNames.contains("embeddings")) {
       const tx = db.transaction(["embeddings"], "readwrite");
       tx.objectStore("embeddings").clear();
-      await new Promise((resolve, reject) => {
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-      });
+      await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); });
     }
   } catch (err) {
     console.warn("[DB] Failed to clear embeddings on import:", err.message);
   }
-
   return true;
 }
 
-/**
- * Get database size stats
- */
+/** Collection sizes as the server last had them (info-bar tooltip). */
 export async function getDatabaseStats() {
-  const db = await getDB();
-
-  const stats = {};
-  for (const [key, storeName] of Object.entries(STORES)) {
-    const store = db.transaction([storeName], "readonly").objectStore(storeName);
-    stats[key] = await new Promise((resolve, reject) => {
-      const request = store.count();
-      request.onerror = () => reject(request.error);
-      request.onsuccess = () => resolve(request.result || 0);
-    });
-  }
-
-  return stats;
+  const ts = _shadow.touchstones || {};
+  return {
+    transcripts: (_shadow.transcripts || []).length,
+    topics: (_shadow.topics || []).length,
+    matches: (_shadow.matches || []).length,
+    touchstones: TS_CATS.reduce((n, c) => n + (ts[c] || []).length, 0),
+    ..._counts,
+    unsynced: [..._unsynced],
+  };
 }

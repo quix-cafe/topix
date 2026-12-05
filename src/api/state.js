@@ -1,8 +1,10 @@
-/** Whole-vault mirror between browser IndexedDB and backend SQLite (to be replaced by granular REST). */
+/** Whole-vault reads, restore, and the change feed. Edits go through api/vault.js. */
 import { getJson, postJson } from "./http.js";
 
-export const syncVaultToServer = (patch) => postJson("/api/v2/state/sync", patch);
 export const loadVaultFromServer = () => getJson("/api/v2/state/load");
+
+/** Restore a backup: the server backs up its DB, replaces the vault, and tells every tab to reload. */
+export const importVaultToServer = (vault) => postJson("/api/v2/vault/import", vault);
 
 /** Entities changed after `since`: {revision, upserted: {...}, deleted: {...}} or {revision, reset: true}. */
 export const getVaultChanges = (since) => getJson(`/api/v2/vault/changes?since=${encodeURIComponent(since)}`);

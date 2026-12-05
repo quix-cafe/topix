@@ -10,7 +10,9 @@
     "web": "vite",
     "server": "uv run --directory backend uvicorn app.main:app --reload --port 8000 --timeout-graceful-shutdown 3",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:backend": "cd backend && for t in test_vault_model test_touchstone_detection test_smoke; do PYTHONPATH=. .venv/bin/python tests/$t.py || exit 1; done",
+    "test:e2e": "backend/.venv/bin/python backend/tests/e2e/run.py"
   },
   "keywords": [],
   "author": "",

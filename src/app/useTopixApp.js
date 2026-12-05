@@ -272,7 +272,10 @@ export function useTopixApp() {
   // queued, or in flight) — nothing is kept in the browser any more.
   useEffect(() => {
     const handler = (e) => {
-      if (localDirtyRef.current.size > 0 || hasUnsyncedChanges() || hasCommandsInFlight()) e.preventDefault();
+      if (localDirtyRef.current.size > 0 || hasUnsyncedChanges() || hasCommandsInFlight()) {
+        e.preventDefault();
+        e.returnValue = ""; // older Chrome / Safari only show the dialog when this is set
+      }
     };
     window.addEventListener("beforeunload", handler);
     return () => window.removeEventListener("beforeunload", handler);

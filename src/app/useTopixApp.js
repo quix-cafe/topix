@@ -159,21 +159,11 @@ export function useTopixApp() {
     try {
       set('processing', true);
       set('status', `Scoring ${s.matches.length} matches with active-learning calibrator...`);
-      const data = await cullWeakMatches(s.matches, 0.45);
+      const data = await cullWeakMatches(0.45);
       if (!data.ok) throw new Error(data.reason || "Cull failed");
-      if (data.removedCount === 0) {
-        set('status', "No weak bridge matches found — all matches pass calibrator (>=45%).");
-      } else {
-        set('matches', data.kept);
-        set('status', `Culled ${data.removedCount} weak bridge match${data.removedCount === 1 ? "" : "es"} (${data.kept.length} kept). Re-detecting touchstones...`);
-        await saveVaultState({
-          transcripts: s.transcripts,
-          topics: s.topics,
-          matches: data.kept,
-          touchstones: s.touchstones,
-          universalCorrections: s.universalCorrections,
-        });
-      }
+      set('status', data.removedCount === 0
+        ? "No weak bridge matches found — all matches pass calibrator (>=45%)."
+        : `Culled ${data.removedCount} weak bridge match${data.removedCount === 1 ? "" : "es"} (${data.keptCount} kept). Re-detecting touchstones...`);
     } catch (err) {
       set('status', `Cull weak matches failed: ${err.message}`);
     } finally {

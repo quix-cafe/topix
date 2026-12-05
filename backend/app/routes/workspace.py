@@ -6,7 +6,6 @@ import io
 import json
 import re
 import time
-import uuid
 import zipfile
 from pathlib import Path
 
@@ -16,8 +15,6 @@ from pydantic import BaseModel, Field
 
 from app.config import settings
 from app.db.connection import get_conn
-from app.jobs.queue import job_manager
-from app.ml.transcribe import transcribe_audio_to_db
 
 router = APIRouter(tags=["workspace"])
 
@@ -68,31 +65,6 @@ async def list_notes(
     }
 
 
-class CreateNoteRequest(BaseModel):
-    title: str = ""
-    text: str
-    source: str = "manual"
-    tags: list[str] = Field(default_factory=list)
-    date: str | None = None
-
-
-@router.post("/notes")
-async def create_note(req: CreateNoteRequest) -> dict:
-    nid = f"note-{uuid.uuid4().hex[:8]}"
-    now_ms = int(time.time() * 1000)
-    title = req.title.strip() or req.text.strip()[:80]
-    with get_conn() as conn:
-        conn.execute(
-            """
-            INSERT INTO notes (id, title, text, source, date, tags_json, timestamp)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            (nid, title, req.text, req.source, req.date, json.dumps(req.tags), now_ms),
-        )
-        conn.commit()
-    return {"id": nid, "title": title, "timestamp": now_ms}
-
-
 # ─── Sets ─────────────────────────────────────────────────────────────────────
 
 
@@ -114,40 +86,6 @@ async def list_sets() -> dict:
             for r in rows
         ]
     }
-
-
-class SaveSetRequest(BaseModel):
-    id: str | None = None
-    name: str
-    items: list[dict] = Field(default_factory=list)
-
-
-@router.post("/sets")
-async def save_set(req: SaveSetRequest) -> dict:
-    sid = req.id or f"set-{uuid.uuid4().hex[:8]}"
-    now_ms = int(time.time() * 1000)
-    with get_conn() as conn:
-        existing = conn.execute("SELECT created_at FROM sets WHERE id = ?", (sid,)).fetchone()
-        created = int(existing["created_at"]) if existing else now_ms
-        conn.execute(
-            """
-            INSERT OR REPLACE INTO sets (id, name, items_json, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?)
-            """,
-            (sid, req.name, json.dumps(req.items, ensure_ascii=False), created, now_ms),
-        )
-        conn.commit()
-    return {"id": sid, "name": req.name, "updated_at": now_ms}
-
-
-@router.delete("/sets/{set_id}")
-async def delete_set(set_id: str) -> dict:
-    with get_conn() as conn:
-        cur = conn.execute("DELETE FROM sets WHERE id = ?", (set_id,))
-        if cur.rowcount == 0:
-            raise HTTPException(status_code=404, detail="Set not found")
-        conn.commit()
-    return {"deleted": True, "id": set_id}
 
 
 # ─── Analytics ────────────────────────────────────────────────────────────────
@@ -275,34 +213,6 @@ async def patch_runtime_settings(req: RuntimeSettingsPatch) -> dict:
     return {"settings": current}
 
 
-class CorrectionRequest(BaseModel):
-    from_text: str
-    to_text: str
-
-
-@router.post("/corrections")
-async def add_correction(req: CorrectionRequest) -> dict:
-    frm = req.from_text.strip()
-    to = req.to_text.strip()
-    if not frm:
-        raise HTTPException(status_code=400, detail="from_text is required")
-    with get_conn() as conn:
-        conn.execute(
-            "INSERT OR IGNORE INTO universal_corrections (from_text, to_text) VALUES (?, ?)",
-            (frm, to),
-        )
-        conn.commit()
-    return {"from_text": frm, "to_text": to}
-
-
-@router.delete("/corrections/{correction_id}")
-async def delete_correction(correction_id: int) -> dict:
-    with get_conn() as conn:
-        conn.execute("DELETE FROM universal_corrections WHERE id = ?", (correction_id,))
-        conn.commit()
-    return {"deleted": True, "id": correction_id}
-
-
 # ─── Audio Streaming & Transcription ──────────────────────────────────────────
 
 
@@ -368,55 +278,6 @@ async def list_audio_files() -> dict:
                 }
             )
     return {"audio_dir": str(audio_dir), "exists": True, "count": len(files), "files": files}
-
-
-class RateAudioRequest(BaseModel):
-    rating: int = Field(..., ge=0, le=5)
-
-
-@router.post("/audio/{filename:path}/rate")
-async def rate_audio_file(filename: str, req: RateAudioRequest) -> dict:
-    """Update the [+++__] rating prefix on an audio file (and sync linked transcript audio_path)."""
-    audio_root = settings.audio_dir.resolve()
-    src = (audio_root / filename).resolve()
-    if not str(src).startswith(str(audio_root)) or not src.is_file():
-        raise HTTPException(status_code=404, detail="Audio file not found")
-
-    new_name = _with_rating_filename(src.name, req.rating)
-    dst = src.with_name(new_name)
-    if dst != src:
-        if dst.exists():
-            raise HTTPException(status_code=409, detail=f"Target filename already exists: {new_name}")
-        src.rename(dst)
-        with get_conn() as conn:
-            conn.execute(
-                "UPDATE transcripts SET audio_path = ?, rating = ? WHERE audio_path = ?",
-                (new_name, f"{'+' * req.rating}{'_' * (5 - req.rating)}", src.name),
-            )
-            conn.commit()
-    return {"old_name": src.name, "new_name": new_name, "rating": req.rating}
-
-
-class TranscribeRequest(BaseModel):
-    model_size: str = "large-v3-turbo"
-
-
-@router.post("/audio/{filename:path}/transcribe")
-async def transcribe_audio_file(filename: str, req: TranscribeRequest) -> dict:
-    audio_root = settings.audio_dir.resolve()
-    target = (audio_root / filename).resolve()
-    if not str(target).startswith(str(audio_root)) or not target.is_file():
-        raise HTTPException(status_code=404, detail="Audio file not found")
-
-    async def _run(on_progress):
-        with get_conn() as conn:
-            return await transcribe_audio_to_db(
-                conn, audio_path=target, model_size=req.model_size, on_progress=on_progress
-            )
-
-    return job_manager.submit(
-        "transcribe", {"filename": filename, "model_size": req.model_size}, _run
-    )
 
 
 @router.get("/audio/{filename:path}")

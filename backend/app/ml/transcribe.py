@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import asyncio
 import re
 import sqlite3
 import time
-import uuid
 from pathlib import Path
 from typing import Callable
 
@@ -98,61 +96,6 @@ def _transcribe_sync(
     if on_progress:
         on_progress(100, 100, f"Transcribed {len(utterances)} timed segments ({duration:.0f}s)")
     return full_text, utterances, duration
-
-
-async def transcribe_audio_to_db(
-    conn: sqlite3.Connection,
-    audio_path: Path,
-    model_size: str = "large-v3-turbo",
-    on_progress: Callable[[int, int, str], None] | None = None,
-) -> dict:
-    """Transcribe an audio file in a worker thread and persist transcript + timed utterances to SQLite."""
-    corrections = [
-        (r["from_text"], r["to_text"])
-        for r in conn.execute("SELECT from_text, to_text FROM universal_corrections").fetchall()
-    ]
-
-    full_text, utterances, duration = await asyncio.to_thread(
-        _transcribe_sync, audio_path, model_size, corrections, on_progress
-    )
-
-    tr_name = f"{audio_path.stem}.md"
-    now_ms = int(time.time() * 1000)
-
-    existing = conn.execute(
-        "SELECT id FROM transcripts WHERE audio_path = ? OR name = ?",
-        (audio_path.name, tr_name),
-    ).fetchone()
-    tr_id = existing["id"] if existing else uuid.uuid4().hex[:8]
-
-    conn.execute(
-        """
-        INSERT OR REPLACE INTO transcripts
-            (id, name, text, audio_path, duration_sec, timestamp)
-        VALUES (?, ?, ?, ?, ?, ?)
-        """,
-        (tr_id, tr_name, full_text, audio_path.name, duration, now_ms),
-    )
-    conn.execute("DELETE FROM utterances WHERE transcript_id = ?", (tr_id,))
-    conn.executemany(
-        """
-        INSERT INTO utterances (transcript_id, idx, text, start_char, end_char, start_ms, end_ms)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-        """,
-        [
-            (tr_id, u.idx, u.text, u.start_char, u.end_char, u.start_ms, u.end_ms)
-            for u in utterances
-        ],
-    )
-    conn.commit()
-    return {
-        "transcript_id": tr_id,
-        "name": tr_name,
-        "audio_file": audio_path.name,
-        "duration_sec": round(duration, 1),
-        "utterances": len(utterances),
-        "chars": len(full_text),
-    }
 
 
 def save_line_timings(

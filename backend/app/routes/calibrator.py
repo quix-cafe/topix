@@ -4,11 +4,13 @@
 from __future__ import annotations
 
 import json
+import time
 
 from fastapi import APIRouter
 from pydantic import BaseModel
 
 from app.db.connection import get_conn
+from app.services import vault_events
 
 router = APIRouter(tags=["calibrator"])
 
@@ -54,13 +56,14 @@ async def v2_calibrator_train() -> dict:
 
 
 class CullWeakMatchesRequest(BaseModel):
-    matches: list[dict]
     threshold: float = 0.45
+    matches: list[dict] | None = None  # ignored: the server's matches are scored (kept for old clients)
 
 
 @router.post("/matches/cull-weak")
-async def v2_cull_weak_matches(req: CullWeakMatchesRequest) -> dict:
-    """Filter out weak/false-positive bridge matches using the trained active-learning calibrator."""
+def v2_cull_weak_matches(req: CullWeakMatchesRequest) -> dict:
+    """Delete matches the calibrator scores below `threshold`, through the vault model (change
+    feed → every tab). Trains the calibrator first if there is none."""
     from app.ml.calibrator import (
         _unpack_vec,
         extract_pair_features,
@@ -68,47 +71,30 @@ async def v2_cull_weak_matches(req: CullWeakMatchesRequest) -> dict:
         score_pair_calibrated,
         train_calibrator,
     )
+    from app.services.vault_model import ChangeLog, _record_changes
 
     with get_conn() as conn:
         cal = load_calibrator(conn)
         if not cal:
             cal = train_calibrator(conn)
         if not cal or not cal.get("trained"):
-            return {"ok": False, "kept": req.matches, "removedCount": 0, "reason": "Calibrator not trained"}
-
-        bits = {
-            r["id"]: dict(r)
-            for r in conn.execute("SELECT id, title, full_text, source_file FROM bits").fetchall()
-        }
-        vecs = {
-            r["bit_id"]: _unpack_vec(r["embedding"])
-            for r in conn.execute("SELECT bit_id, embedding FROM bits_vec").fetchall()
-        }
-
-    kept: list[dict] = []
-    removed_ids: list[str] = []
-    for m in req.matches:
-        s_id, t_id = m.get("sourceId"), m.get("targetId")
-        a, b = bits.get(s_id), bits.get(t_id)
-        if not a or not b:
-            kept.append(m)
-            continue
-        feats = extract_pair_features(a, b, vecs.get(s_id), vecs.get(t_id))
-        prob = score_pair_calibrated(cal, feats)
-        if prob < req.threshold:
-            removed_ids.append(m.get("id", ""))
-        else:
-            kept.append(m)
-
-    # Also remove culled matches from SQLite matches table
-    if removed_ids:
-        with get_conn() as conn:
-            conn.executemany("DELETE FROM matches WHERE id = ?", [(mid,) for mid in removed_ids if mid])
-            conn.commit()
-
-    return {
-        "ok": True,
-        "kept": kept,
-        "removedCount": len(removed_ids),
-        "threshold": req.threshold,
-    }
+            return {"ok": False, "removedCount": 0, "reason": "Calibrator not trained"}
+        bits = {r["id"]: dict(r) for r in conn.execute("SELECT id, title, full_text, source_file FROM bits")}
+        vecs = {r["bit_id"]: _unpack_vec(r["embedding"]) for r in conn.execute("SELECT bit_id, embedding FROM bits_vec")}
+        weak = []
+        total = 0
+        for r in conn.execute("SELECT id, source_id, target_id FROM matches"):
+            total += 1
+            a, b = bits.get(r["source_id"]), bits.get(r["target_id"])
+            if a and b and score_pair_calibrated(
+                cal, extract_pair_features(a, b, vecs.get(r["source_id"]), vecs.get(r["target_id"]))
+            ) < req.threshold:
+                weak.append(r["id"])
+        change = ChangeLog()
+        for mid in weak:
+            if conn.execute("DELETE FROM matches WHERE id = ?", (mid,)).rowcount:
+                change.rm("matches", mid)
+        revision = _record_changes(conn, change, int(time.time() * 1000))
+    if len(change):
+        vault_events.publish({"revision": revision})
+    return {"ok": True, "removedCount": len(weak), "keptCount": total - len(weak), "threshold": req.threshold}

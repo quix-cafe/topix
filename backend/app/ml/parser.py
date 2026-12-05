@@ -7,9 +7,7 @@ and asks the LLM (via strict Ollama JSON Schema) for utterance index ranges + me
 
 from __future__ import annotations
 
-import json
 import re
-import sqlite3
 import time
 import uuid
 from dataclasses import dataclass
@@ -17,7 +15,6 @@ from dataclasses import dataclass
 from pydantic import BaseModel, Field
 
 from app.config import settings
-from app.db.connection import rebuild_bit_fts
 from app.ml.llm import OllamaClient, ollama_client
 
 
@@ -314,59 +311,3 @@ async def parse_transcript_gaps(
             b["full_text"] = transcript_text[b["start_char"] : b["end_char"]]
             extracted.append(b)
     return extracted
-
-
-def save_parsed_transcript(
-    conn: sqlite3.Connection,
-    transcript_id: str,
-    utterances: list[Utterance],
-    bits: list[dict],
-    replace_existing_bits: bool = True,
-) -> list[dict]:
-    """Persist utterances and extracted bits into SQLite + FTS5."""
-    conn.execute("DELETE FROM utterances WHERE transcript_id = ?", (transcript_id,))
-    conn.executemany(
-        """
-        INSERT INTO utterances (transcript_id, idx, text, start_char, end_char, start_ms, end_ms)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-        """,
-        [
-            (transcript_id, u.idx, u.text, u.start_char, u.end_char, u.start_ms, u.end_ms)
-            for u in utterances
-        ],
-    )
-
-    if replace_existing_bits:
-        old_ids = [
-            r["id"]
-            for r in conn.execute(
-                "SELECT id FROM bits WHERE transcript_id = ?", (transcript_id,)
-            ).fetchall()
-        ]
-        for bid in old_ids:
-            conn.execute("DELETE FROM bits_fts WHERE bit_id = ?", (bid,))
-            conn.execute("DELETE FROM bits_vec WHERE bit_id = ?", (bid,))
-        conn.execute("DELETE FROM bits WHERE transcript_id = ?", (transcript_id,))
-
-    for b in bits:
-        conn.execute(
-            """
-            INSERT INTO bits
-                (id, transcript_id, source_file, title, summary, full_text,
-                 start_char, end_char, start_utterance_idx, end_utterance_idx,
-                 tags_json, keywords_json, parsed_with_model, timestamp)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                b["id"], b["transcript_id"], b["source_file"], b["title"],
-                b["summary"], b["full_text"], b["start_char"], b["end_char"],
-                b["start_utterance_idx"], b["end_utterance_idx"],
-                json.dumps(b["tags"], ensure_ascii=False),
-                json.dumps(b["keywords"], ensure_ascii=False),
-                b["parsed_with_model"], b["timestamp"],
-            ),
-        )
-        rebuild_bit_fts(conn, b["id"])
-
-    conn.commit()
-    return bits

@@ -3,6 +3,7 @@ stop-button detection to know when the answer is complete."""
 
 import logging
 import random
+import re
 import time
 
 from playwright.async_api import Page
@@ -63,7 +64,7 @@ STOP_BUTTON_SELECTORS = [
     'button[aria-label*="Cancel" i]',
 ]
 
-GEMINI_MODEL_LABELS = {
+GEMINI_MODEL_LABELS = {  # human-readable names (logs/test page); matching uses GEMINI_MODEL_PATTERNS
     "auto": "Auto",
     "hydrogen": "Everyday help",
     "everyday": "Everyday help",
@@ -180,103 +181,223 @@ async def _wait_gemini_ready(page: Page):
     await (await _find_editor(page)).wait_for(state="visible", timeout=15000)
     await page.wait_for_timeout(random.randint(400, 800))
 
+# ── Mode menu (model + thinking level) ─────────────────────────────────────────
+# Gemini renders the mode menu in two layouts (verified against the live UI):
+#   wide   — picker button[data-test-id="bard-mode-menu-button"], menu
+#            [data-test-id="bard-mode-desktop-gem-menu"]; "Thinking level" opens a FLYOUT submenu
+#   narrow — picker is a button *inside* [data-test-id="bard-mode-menu-button"], menu
+#            [data-test-id="bard-mode-popover-menu"]; "Thinking level" is an inline ACCORDION
+#            (clicking it again collapses it)
+# In both, options are gem-menu-item[role="menuitemradio"] with aria-checked; model options
+# carry data-test-id="bard-mode-option-…", thinking-level options don't. Hidden copies of
+# closed menus linger in the DOM, so every lookup is restricted to visible elements, and an
+# option is never clicked when it's already checked (re-clicking a model can change effort).
+MENU_ROOTS = '[data-test-id="bard-mode-desktop-gem-menu"], [data-test-id="bard-mode-popover-menu"]'
+MODEL_OPTION = 'gem-menu-item[role="menuitemradio"][data-test-id^="bard-mode-option-"]'
+EFFORT_OPTION = 'gem-menu-item[role="menuitemradio"]:not([data-test-id^="bard-mode-option-"])'
+THINKING_TRIGGER = 'gem-menu-item[role="menuitem"]'
+VISIBLE = " >> visible=true"
+
+# has_text matches raw textContent, where badges run into words ("…4NeonNew"), so no \b
+# word boundaries: the codenames / level names are unique substrings within their menus.
+GEMINI_MODEL_PATTERNS = {
+    "auto": r"^\s*Auto",
+    "hydrogen": r"Hydrogen", "everyday": r"Hydrogen",
+    "neon": r"Neon", "deeper": r"Neon",
+    "carbon": r"Carbon", "code": r"Carbon",
+}
+EFFORT_PATTERNS = {"low": r"^\s*Low", "medium": r"^\s*Medium", "high": r"^\s*High"}
+
+
+async def _visible_picker(page: Page):
+    for sel in ('button[data-test-id="bard-mode-menu-button"]',
+                '[data-test-id="bard-mode-menu-button"] button',
+                'button[aria-label*="Open mode picker" i]'):
+        loc = page.locator(sel + VISIBLE).first
+        if await loc.count():
+            return loc
+    return None
+
+
+def _menu_root(page: Page):
+    return page.locator(MENU_ROOTS + VISIBLE).first
+
+
+async def _menu_open(page: Page) -> bool:
+    # Both layouts remove the menu from the DOM once it has closed (verified). While the
+    # close animation runs it's still attached, so "open" means attached AND visible.
+    return await page.locator(MENU_ROOTS + VISIBLE).count() > 0
+
+
+async def _open_menu(page: Page, picker) -> None:
+    if await _menu_open(page):
+        return
+    try:  # a menu that is still animating closed would swallow the click
+        await page.locator(MENU_ROOTS).first.wait_for(state="detached", timeout=3000)
+    except Exception:
+        pass
+    await picker.click(timeout=5000)
+    await page.locator(MENU_ROOTS).first.wait_for(state="visible", timeout=5000)
+    await page.wait_for_timeout(random.randint(400, 600))
+
+
+async def _close_menu(page: Page) -> None:
+    """Escape only (one closes the menu in both layouts; a second covers an open submenu).
+    Never click the picker to close it: repeated presses on it open Gemini's 'periodic
+    table' popup."""
+    for _ in range(3):
+        if not await _menu_open(page):
+            return
+        await page.keyboard.press("Escape")
+        await page.wait_for_timeout(500)
+    log.warning("Gemini mode menu still open after Escape")
+
+
+async def _blocking_popup(page: Page) -> str | None:
+    """Describe any visible popup that isn't the mode menu itself — notably the "Periodic
+    Table of Gemini" easter egg that repeated presses on the mode menu summon — or None."""
+    if await page.get_by_text(re.compile(r"periodic table", re.I)).locator("visible=true").count():
+        return "Periodic Table of Gemini"
+    for sel in ('[role="dialog"]', '[role="alertdialog"]', '[aria-modal="true"]', "mat-dialog-container"):
+        if await page.locator(sel + VISIBLE).count():
+            return sel
+    if not await _menu_open(page) and await page.locator(".cdk-overlay-pane" + VISIBLE).count():
+        return "unknown overlay"
+    return None
+
+
+async def _clear_popups(page: Page) -> bool:
+    """Dismiss a blocking popup with a single Escape. Returns False if it's still there —
+    callers then leave the model alone rather than pressing the menu again."""
+    popup = await _blocking_popup(page)
+    if not popup:
+        return True
+    log.warning("Gemini popup in the way (%s) — pressing Escape once", popup)
+    await page.keyboard.press("Escape")
+    await page.wait_for_timeout(600)
+    popup = await _blocking_popup(page)
+    if popup:
+        log.warning("Gemini popup (%s) still open — skipping model/effort configuration", popup)
+        return False
+    return True
+
+
+def _model_option(page: Page, pattern: str):
+    return _menu_root(page).locator(MODEL_OPTION + VISIBLE).filter(has_text=re.compile(pattern)).first
+
+
+def _effort_option(page: Page, pattern: str):
+    # wide layout: the flyout lives in its own overlay, outside the menu root
+    return page.locator(EFFORT_OPTION + VISIBLE).filter(has_text=re.compile(pattern)).first
+
+
+async def _show_effort_options(page: Page) -> None:
+    """Make the thinking-level options visible: open the flyout (wide) or expand the
+    accordion (narrow) — but never click when they're already showing (would collapse)."""
+    if await page.locator(EFFORT_OPTION + VISIBLE).count():
+        return
+    trigger = _menu_root(page).locator(THINKING_TRIGGER + VISIBLE).filter(has_text=re.compile(r"^\s*Thinking level")).first
+    await trigger.click(timeout=5000)
+    await page.locator(EFFORT_OPTION + VISIBLE).first.wait_for(state="attached", timeout=4000)
+    await page.wait_for_timeout(random.randint(300, 500))
+
+
+async def _is_checked(item) -> bool:
+    return (await item.get_attribute("aria-checked")) == "true"
+
+
+MODEL_CODENAMES = {"auto": "auto", "hydrogen": "hydrogen", "everyday": "hydrogen", "neon": "neon",
+                   "deeper": "neon", "carbon": "carbon", "code": "carbon"}
+
+
+async def _picker_state(page: Page) -> tuple[str | None, str]:
+    """(model codename, effort) from the picker's aria-label — the cheapest reliable readout:
+    "Open mode picker, currently [Gemini ]Hydrogen[ Medium|High]" (Low is not shown)."""
+    picker = await _visible_picker(page)
+    label = ((await picker.get_attribute("aria-label")) if picker else "") or ""
+    current = label.lower().split("currently", 1)[-1]
+    model = next((c for c in ("hydrogen", "neon", "carbon", "auto") if c in current), None)
+    effort = "high" if "high" in current else "medium" if "medium" in current else "low"
+    return model, effort
+
+
+async def _wait_picker(page: Page, ok, timeout_ms: int = 4000) -> bool:
+    for _ in range(max(1, timeout_ms // 250)):
+        if ok(await _picker_state(page)):
+            return True
+        await page.wait_for_timeout(250)
+    return False
+
+
+async def _pick_once(page: Page, find, what: str, prepare=None) -> None:
+    """Open the menu (one picker press), click the option unless it's already checked, close.
+    Does nothing if a popup is blocking the page and one Escape doesn't clear it."""
+    if not await _clear_popups(page):
+        return
+    picker = await _visible_picker(page)
+    try:
+        await _open_menu(page, picker)
+        if prepare:
+            await prepare()
+        item = find()
+        if not await item.count():
+            log.warning("%s option not found (menu layout: %s)", what, await _layout(page))
+            return
+        if await item.get_attribute("disabled") in ("true", ""):
+            log.warning("%s option is locked; keeping current selection", what)
+            return
+        if not await _is_checked(item):
+            await item.click(timeout=5000)
+            await page.wait_for_timeout(random.randint(500, 800))
+    finally:
+        await _close_menu(page)
+
+
+async def _layout(page: Page) -> str:
+    if await page.locator('[data-test-id="bard-mode-desktop-gem-menu"]' + VISIBLE).count():
+        return "wide"
+    if await page.locator('[data-test-id="bard-mode-popover-menu"]' + VISIBLE).count():
+        return "narrow"
+    return "closed"
+
+
 async def _configure_gemini(page: Page, model: str | None, effort: str | None):
+    """Select model + thinking level with as few menu interactions as possible: each step is
+    skipped when the picker label already shows the target, takes one menu open + one click
+    otherwise, and is verified from the picker label (no re-opening to check)."""
     model_key = (model or "auto").lower()
-    target_label = GEMINI_MODEL_LABELS.get(model_key, model or "Auto")
-    is_auto = model_key == "auto"
-    eff = (effort or "").lower() if effort else None
-    if eff not in VALID_EFFORTS:
-        eff = None
-    if is_auto:
+    codename = MODEL_CODENAMES.get(model_key, model_key)
+    eff = (effort or "").lower() or None
+    if eff not in EFFORT_PATTERNS or codename == "auto":
         eff = None
 
-    picker = await _find_model_picker(page)
-    if not picker:
+    if not await _visible_picker(page):
         log.warning("Model picker not found, skipping config")
         return
-
-    cur = (await picker.get_attribute("aria-label") or "").lower()
-    if eff is None and target_label.lower() in cur:
-        log.info("Gemini model already '%s', nothing to configure", target_label)
-        return
-
-    log.info("Configuring Gemini: model='%s'%s", target_label, f", effort='{eff}'" if eff else "")
-    await picker.click()
-    await page.wait_for_timeout(random.randint(800, 1200))
-
-    menu_container = await _find_menu_container(page)
-    if menu_container:
-        try:
-            await menu_container.wait_for(state="visible", timeout=5000)
-        except Exception:
-            log.warning("Menu container not visible, proceeding with generic selectors")
-    else:
-        log.warning("No menu container found, proceeding with generic selectors")
-
-    model_selector = (
-        f'gem-menu-item[role="menuitemradio"]:has-text("{target_label}"), '
-        f'gem-menu-item:has-text("{target_label}")'
-    )
-    mopt = page.locator(model_selector).first
-
+    cur_model, cur_eff = await _picker_state(page)
+    log.info("Configuring Gemini: %s%s (currently %s %s)", codename, f" @ {eff}" if eff else "", cur_model, cur_eff)
     try:
-        await mopt.wait_for(state="visible", timeout=5000)
-        is_disabled = await mopt.get_attribute("disabled")
-        if is_disabled == "true" or is_disabled == "":
-            log.warning("Model '%s' is locked; keeping current selection", target_label)
-            await page.keyboard.press("Escape")
+        await _apply_model_and_effort(page, model, model_key, codename, eff, cur_model)
+    except Exception as exc:  # a menu hiccup shouldn't fail the prompt — send on the current model
+        log.warning("Gemini model/effort configuration failed (%s); continuing with %s", exc, await _picker_state(page))
+        await _close_menu(page)
+
+
+async def _apply_model_and_effort(page: Page, model, model_key: str, codename: str, eff, cur_model) -> None:
+    if cur_model != codename:
+        pattern = GEMINI_MODEL_PATTERNS.get(model_key, re.escape(model or "Auto"))
+        await _pick_once(page, lambda: _model_option(page, pattern), f"model '{codename}'")
+        if not await _wait_picker(page, lambda st: st[0] == codename):
+            log.warning("Model is still %s after selecting %s", (await _picker_state(page))[0], codename)
             return
 
-        await mopt.click()
-        await page.wait_for_timeout(random.randint(800, 1200))
-
-        # VERIFY selection
-        new_cur = (await picker.get_attribute("aria-label") or "").lower()
-        if target_label.lower() not in new_cur and "everyday help" not in new_cur and "hydrogen" not in new_cur:
-            log.warning("Model selection verification failed (label='%s'). Trying inner div click...", new_cur)
-            inner_div = mopt.locator('div').first
-            if await inner_div.count() > 0:
-                await inner_div.click()
-                await page.wait_for_timeout(random.randint(800, 1200))
-            else:
-                log.warning("No inner div found to click")
-        else:
-            log.info("Selected model '%s' (verified)", target_label)
-    except Exception:
-        log.warning("Model option '%s' not found in menu", target_label)
-        await page.keyboard.press("Escape")
-        return
-
-    if eff:
-        tl_trigger = page.locator('gem-menu-item:has-text("Thinking level")').first
-        try:
-            await tl_trigger.wait_for(state="visible", timeout=2000)
-        except Exception:
-            log.info("Menu closed after model select, reopening for thinking level")
-            await picker.click()
-            await page.wait_for_timeout(random.randint(800, 1200))
-            await tl_trigger.wait_for(state="visible", timeout=5000)
-
-        await tl_trigger.click()
-        await page.wait_for_timeout(random.randint(600, 1000))
-
-        eff_text_map = {"low": "Low", "medium": "Medium", "high": "High"}
-        eff_text = eff_text_map.get(eff, eff.capitalize())
-        eff_selector = (
-            f'gem-menu-item[role="menuitemradio"]:has-text("{eff_text}"), '
-            f'gem-menu-item:has-text("{eff_text}")'
-        )
-        eff_opt = page.locator(eff_selector).first
-        try:
-            await eff_opt.wait_for(state="visible", timeout=5000)
-            await eff_opt.click()
-            await page.wait_for_timeout(random.randint(400, 700))
-            log.info("Set thinking level to %s", eff.capitalize())
-        except Exception as e:
-            log.warning("Could not set thinking level: %s", e)
-
-    await page.keyboard.press("Escape")
-    await page.wait_for_timeout(random.randint(300, 500))
+    if eff and (await _picker_state(page))[1] != eff:
+        await _pick_once(page, lambda: _effort_option(page, EFFORT_PATTERNS[eff]),
+                         f"thinking level '{eff}'", prepare=lambda: _show_effort_options(page))
+        if not await _wait_picker(page, lambda st: st[1] == eff):
+            log.warning("Thinking level is still %s after selecting %s", (await _picker_state(page))[1], eff)
+            return
+    log.info("Gemini configured: %s", await _picker_state(page))
 
 # ---------------------------------------------------------------------------
 # Gemini — Core Attempt (Stop-Button Detection)

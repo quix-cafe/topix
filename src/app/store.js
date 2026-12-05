@@ -48,6 +48,66 @@ function preserveUnlinkedPairs(state, field, newValue) {
   return newValue;
 }
 
+function mergeById(list, upserts = [], deletes = []) {
+  const del = new Set(deletes);
+  const up = new Map(upserts.map((x) => [x.id, x]));
+  const out = [];
+  for (const x of list || []) {
+    if (del.has(x.id)) continue;
+    if (up.has(x.id)) {
+      out.push(up.get(x.id));
+      up.delete(x.id);
+    } else out.push(x);
+  }
+  return [...out, ...up.values()];
+}
+
+const TS_CATEGORIES = ["confirmed", "possible", "rejected"];
+
+function mergeTouchstones(ts, upserts = [], deletes = []) {
+  const del = new Set(deletes);
+  const up = new Map(upserts.map((t) => [t.id, t]));
+  const out = { ...ts };
+  for (const cat of TS_CATEGORIES) {
+    out[cat] = [];
+    for (const t of ts?.[cat] || []) {
+      if (del.has(t.id)) continue;
+      const u = up.get(t.id);
+      if (!u) out[cat].push(t);
+      else if ((u.category || cat) === cat) { out[cat].push(u); up.delete(t.id); }
+      // else: moved to another category — placed below
+    }
+  }
+  for (const u of up.values()) {
+    const cat = TS_CATEGORIES.includes(u.category) ? u.category : "possible";
+    out[cat] = [...out[cat], u];
+  }
+  return out;
+}
+
+/**
+ * Merge a server change-feed delta (GET /api/v2/vault/changes) into state. Collections in
+ * `skip` have local edits not yet acknowledged by the server — their pending save will
+ * overwrite the server copy, so incoming versions are ignored for them.
+ */
+export function applyVaultDelta(state, { upserted = {}, deleted = {} }, skip = new Set()) {
+  const next = { ...state };
+  for (const key of ["transcripts", "topics", "matches", "notes", "sets"]) {
+    if (skip.has(key) || (!upserted[key] && !deleted[key])) continue;
+    next[key] = mergeById(state[key], upserted[key], deleted[key]);
+  }
+  if (!skip.has("touchstones")) {
+    if (upserted.touchstones || deleted.touchstones) {
+      next.touchstones = mergeTouchstones(next.touchstones, upserted.touchstones, deleted.touchstones);
+    }
+    if (upserted.unlinkedPairs !== undefined) next.touchstones = { ...next.touchstones, _unlinkedPairs: upserted.unlinkedPairs || [] };
+  }
+  if (upserted.universalCorrections !== undefined && !skip.has("universalCorrections")) {
+    next.universalCorrections = upserted.universalCorrections || [];
+  }
+  return next;
+}
+
 export function reducer(state, action) {
   switch (action.type) {
     case 'SET':

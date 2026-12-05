@@ -1,6 +1,6 @@
 # Backend ownership of the vault — target architecture & migration plan
 
-Status: **in progress** — P0 done (Dec 2026). Supersedes the "browser computes, server mirrors" model
+Status: **in progress** — P0 and P1 done (Dec 2026). Supersedes the "browser computes, server mirrors" model
 introduced in `99e5cc2`.
 
 ## Where we are
@@ -89,8 +89,17 @@ proves `read_vault(import_vault(live)) == live` (2.5 s import / 0.16 s read for 
 `/state/sync` and snapshot restore write through `import_vault`; the blob is still stored
 as the fallback until P1.
 
-**P1 — Serve from tables.** `/state/load` returns `read_vault()`; blob + `vault_snapshot_history`
-retired in favour of DB-file backups. Add `vault_revision` + `changes` + `GET /vault?since=`.
+**P1 — Serve from tables. ✅ Done.** One-time startup migration moved the blob into the
+tables (backup first; verified identical; blob kept as `legacy:ui_vault_snapshot` until P4).
+`/state/load` serves `read_vault()` + `revision`. Imports skip unchanged rows (an unchanged
+full sync went from ~5 s to <0.5 s) and log real changes per revision in `vault_changes`:
+`GET /vault/changes?since=`, SSE `GET /vault/events`. Whole-DB backups (online-backup API:
+before sharp shrinks, hourly, manual; `/state/backups`, restore) replaced blob history.
+Frontend: `useVaultLiveSync` merges other writers' changes live (except into collections
+with local unsaved/unacknowledged edits); autosave sends only collections that changed, and
+`saveVaultState` no longer touches collections it isn't given. Remaining P1-era limit:
+writes are still whole collections, so two writers editing *the same collection* at once
+is last-writer-wins until P2's per-entity commands.
 
 **P2 — Commands, one collection at a time** (simplest first): sets → notes (+ list meta,
 removed journals) → corrections → transcripts (rename/delete/registry sync) → bits

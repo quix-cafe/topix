@@ -23,6 +23,7 @@ import { applySkin, getStoredSkin } from "../shared/themes";
 import { isV2EngineAvailable } from "../api/engine";
 import { initialState, reducer } from "./store";
 import { pruneDanglingRefs } from "./vaultIntegrity";
+import { useVaultLiveSync } from "./useVaultLiveSync";
 
 export function useTopixApp() {
   const [state, dispatch] = useReducer(reducer, initialState);
@@ -208,6 +209,11 @@ export function useTopixApp() {
     return () => { alive = false; clearInterval(id); };
   }, []);
   const stateRef = useRef(state);
+  // Autosave bookkeeping (see the auto-save effect): last loaded/saved/merged collections,
+  // collections edited locally since, and "the next state change is the load itself".
+  const persistedRef = useRef({});
+  const localDirtyRef = useRef(new Set());
+  const justLoadedRef = useRef(false);
   stateRef.current = state;
   const opQueue = useRef(new OpQueue()).current;
 
@@ -315,9 +321,12 @@ export function useTopixApp() {
 
         // Drop matches / memberships pointing at bits that no longer exist (mirrors on next save)
         const integrity = pruneDanglingRefs({ topics, matches: saved.matches || [], touchstones: saved.touchstones });
-        if (integrity.removed.matches || integrity.removed.memberships) {
+        const pruned = integrity.removed.matches || integrity.removed.memberships;
+        if (pruned) {
           console.info(`[Vault] Pruned ${integrity.removed.matches} dangling match(es) and ${integrity.removed.memberships} dangling touchstone membership(s)`);
         }
+        // The load's own state change needn't be saved back — unless pruning changed the data
+        justLoadedRef.current = !pruned && dupeIds.size === 0;
 
         dispatch({ type: 'MERGE', payload: {
           topics,
@@ -374,12 +383,29 @@ export function useTopixApp() {
   }, []);
 
   // Auto-save vault state (only once the vault has loaded successfully — otherwise the
-  // initial empty state would be written over the real data)
+  // initial empty state would be written over the real data). Collections are compared by
+  // identity with what was last loaded/saved/merged from the server: unchanged state is not
+  // re-sent (an echo save can land after another tab's edit and revert it), and collections
+  // that diverged are "locally dirty" so live updates don't merge over unsaved edits.
   useEffect(() => {
     if (!vaultReady || state.vaultLoadFailed) return undefined;
+    const current = { topics, matches, transcripts, touchstones, universalCorrections: state.universalCorrections };
+    if (justLoadedRef.current) {
+      justLoadedRef.current = false;
+      persistedRef.current = current;
+      localDirtyRef.current.clear();
+      return undefined;
+    }
+    const changed = Object.keys(current).filter((k) => current[k] !== persistedRef.current[k]);
+    if (changed.length === 0) return undefined;
+    for (const k of changed) localDirtyRef.current.add(k);
     const timer = setTimeout(() => {
-      saveVaultState({ topics, matches, transcripts, touchstones, universalCorrections: state.universalCorrections })
+      // Only the collections that changed: re-sending unchanged ones from this snapshot
+      // could revert newer edits made elsewhere in the meantime.
+      saveVaultState(Object.fromEntries(changed.map((k) => [k, current[k]])))
         .then(() => {
+          persistedRef.current = { ...persistedRef.current, ...Object.fromEntries(changed.map((k) => [k, current[k]])) };
+          for (const k of changed) if (persistedRef.current[k] === stateRef.current[k]) localDirtyRef.current.delete(k);
           set('lastSave', new Date());
           getDatabaseStats().then(stats => set('dbStats', stats)).catch(console.error);
         })
@@ -422,6 +448,11 @@ export function useTopixApp() {
   const communion = useCommunion(ctx);
   const parsing = useParsing(ctx, matchBitLiveRef);
   const transcriptOps = useTranscriptOps(ctx, loadSavedData);
+  useVaultLiveSync({
+    dispatch, stateRef, vaultReady, vaultLoadFailed: state.vaultLoadFailed, reloadVault: loadSavedData,
+    localDirtyKeys: () => localDirtyRef.current,
+    markPersisted: (patch) => { persistedRef.current = { ...persistedRef.current, ...patch }; },
+  });
   const tsHandlers = useTouchstoneHandlers(ctx);
   const noteOps = useNotes(ctx);
   const setOps = useSets(ctx);

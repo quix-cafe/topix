@@ -422,19 +422,34 @@ export async function loadTouchstones() {
  * If any store fails, the entire save rolls back.
  */
 export async function saveVaultState(vaultData, { mirror = true } = {}) {
+  // Collections not provided (undefined) are left untouched — locally and on the server.
+  // (They used to be cleared, and an unchanged collection re-sent from a stale snapshot
+  // could revert another tab's newer edit.) An explicit [] still clears.
+  const has = (k) => vaultData[k] !== undefined;
+
+  // Mark the collections pending *before* the slow IndexedDB rewrite, so live updates
+  // arriving meanwhile don't merge over data that is about to be pushed.
+  if (mirror) {
+    const patch = {};
+    for (const k of ["transcripts", "topics", "matches", "touchstones", "universalCorrections"]) {
+      if (has(k)) patch[k] = vaultData[k];
+    }
+    if (Object.keys(patch).length) scheduleSqliteSync(patch);
+  }
+
   const db = await getDB();
   const storeNames = [STORES.transcripts, STORES.topics, STORES.matches, STORES.touchstones, STORES.metadata];
   const tx = db.transaction(storeNames, "readwrite");
 
-  const flatTouchstones = flattenTouchstones(vaultData.touchstones || {});
+  const flatTouchstones = has("touchstones") ? flattenTouchstones(vaultData.touchstones || {}) : null;
 
-  // Clear-and-rewrite: faster than getAllKeys + diff since we're replacing everything
+  // Clear-and-rewrite each provided store: faster than getAllKeys + diff
   const pairs = [
-    [tx.objectStore(STORES.transcripts), vaultData.transcripts || []],
-    [tx.objectStore(STORES.topics), vaultData.topics || []],
-    [tx.objectStore(STORES.matches), vaultData.matches || []],
-    [tx.objectStore(STORES.touchstones), flatTouchstones],
-  ];
+    has("transcripts") && [tx.objectStore(STORES.transcripts), vaultData.transcripts || []],
+    has("topics") && [tx.objectStore(STORES.topics), vaultData.topics || []],
+    has("matches") && [tx.objectStore(STORES.matches), vaultData.matches || []],
+    flatTouchstones && [tx.objectStore(STORES.touchstones), flatTouchstones],
+  ].filter(Boolean);
 
   const ts = Date.now();
   for (const [store, records] of pairs) {
@@ -444,16 +459,17 @@ export async function saveVaultState(vaultData, { mirror = true } = {}) {
     }
   }
 
-  // Save metadata in same transaction
-  tx.objectStore(STORES.metadata).put({
-    id: "vault-state",
-    lastSaved: Date.now(),
-    stats: {
-      totalBits: vaultData.topics?.length || 0,
-      totalMatches: vaultData.matches?.length || 0,
-      totalTouchstones: flatTouchstones.length,
-    },
-  });
+  if (has("topics") && has("matches") && flatTouchstones) {
+    tx.objectStore(STORES.metadata).put({
+      id: "vault-state",
+      lastSaved: Date.now(),
+      stats: {
+        totalBits: vaultData.topics?.length || 0,
+        totalMatches: vaultData.matches?.length || 0,
+        totalTouchstones: flatTouchstones.length,
+      },
+    });
+  }
 
   // Persist unlinked flow pairs (manually broken touchstone relationships)
   const unlinkedPairs = vaultData.touchstones?._unlinkedPairs;
@@ -472,15 +488,6 @@ export async function saveVaultState(vaultData, { mirror = true } = {}) {
     tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(tx.error || new Error("Transaction aborted"));
   });
-
-  // Mirror asynchronously to SQLite (authoritative v2 store) without blocking UI
-  if (mirror) scheduleSqliteSync({
-    transcripts: vaultData.transcripts,
-    topics: vaultData.topics,
-    matches: vaultData.matches,
-    touchstones: vaultData.touchstones,
-    universalCorrections: vaultData.universalCorrections,
-  });
 }
 
 // ─── Server mirror ──────────────────────────────────────────────────────────
@@ -490,6 +497,16 @@ const MIRROR_RETRY_MS = 15_000;
 
 let _sqliteSyncTimer = null;
 let _pendingSqlitePatch = {};
+// Newest server vault revision this browser has caught up to (load, own syncs, live updates)
+let _knownRevision = 0;
+
+export function getKnownRevision() {
+  return _knownRevision;
+}
+
+export function noteRevision(rev) {
+  if (Number.isFinite(rev) && rev > _knownRevision) _knownRevision = rev;
+}
 // Set when the session was hydrated from the lossy relational fallback (no server
 // snapshot, empty local cache): mirroring that back would overwrite real data later.
 let _mirrorBlocked = false;
@@ -521,7 +538,8 @@ async function flushSqliteSync() {
   _sqliteSyncTimer = null;
   if (Object.keys(payload).length === 0) return;
   try {
-    await syncVaultToServer(payload);
+    const res = await syncVaultToServer(payload);
+    noteRevision(res?.revision);
     // Acknowledge what was sent, except keys re-queued while the request was in flight
     const stillPending = getUnsyncedKeys();
     for (const k of Object.keys(payload)) if (!(k in _pendingSqlitePatch)) stillPending.delete(k);
@@ -579,6 +597,12 @@ async function putMeta(id, data) {
   await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); });
 }
 
+/** Cache side data that arrived via a live update (no mirror back: it came from the server). */
+export async function cacheServerSideStores(upserted = {}, skip = new Set()) {
+  if (upserted.noteListMeta !== undefined && !skip.has("noteListMeta")) await putMeta("note-list-meta", upserted.noteListMeta || {});
+  if (upserted.removedJournals !== undefined && !skip.has("removedJournals")) await putMeta("removed-journals", upserted.removedJournals || []);
+}
+
 /** Refresh the local cache from the server copy without queueing a mirror back. */
 async function cacheServerVault(remote, vault) {
   // Small side-stores first: useNotes reads these straight from IndexedDB on mount
@@ -626,7 +650,8 @@ export async function loadVaultState() {
       else if (k in localSide) overlay[k] = localSide[k];
     }
     Object.assign(vault, Object.fromEntries(Object.entries(overlay).filter(([k]) => VAULT_KEYS.includes(k))));
-    console.info(`[Vault] source: server snapshot (${vault.topics.length} bits)` +
+    _knownRevision = Number(remote.revision) || 0;
+    console.info(`[Vault] source: server snapshot (${vault.topics.length} bits, revision ${_knownRevision})` +
       (pending.length ? `; unsynced local edits in [${pending.join(", ")}] kept and re-pushed` : ""));
     if (pending.length) scheduleSqliteSync(overlay, { delay: 0 });
     cacheServerVault({ ...remote, ...overlay }, vault).catch((err) => console.warn("[Vault] Cache refresh failed:", err));

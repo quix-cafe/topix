@@ -1,11 +1,12 @@
 import { useCallback } from "react";
-import { callOllama, uid } from "../../llm/ollama";
+import { uid } from "../../llm/ollama";
 import { parseTranscriptV2 } from "../../api/engine";
-import { SYSTEM_PARSE_V3 } from "../../llm/prompts";
-import { saveVaultState } from "../../storage/database";
+import { flushVaultSaves, saveVaultState } from "../../storage/database";
+import { bitMetadata } from "../../api/jobs";
+import { runServerJob } from "../../app/serverJobs";
 
 export function useBitManagement(ctx, matchBitLiveRef, setApprovedGaps, embeddingStore) {
-  const { dispatch, stateRef, addDebugEntry } = ctx;
+  const { dispatch, stateRef } = ctx;
   const set = (field, value) => dispatch({ type: 'SET', field, value });
   const update = (field, fn) => dispatch({ type: 'UPDATE', field, fn });
 
@@ -54,21 +55,10 @@ export function useBitManagement(ctx, matchBitLiveRef, setApprovedGaps, embeddin
     };
     const updatedTopics = [...s.topics, newBit];
     dispatch({ type: 'MERGE', payload: { topics: updatedTopics } });
-
-    try {
-      const result = await callOllama(SYSTEM_PARSE_V3, `Parse this comedy transcript excerpt:\n\n${fullText}`, () => {}, s.selectedModel, s.debugMode ? addDebugEntry : null);
-      const parsed = Array.isArray(result) ? result[0] : result;
-      if (parsed) {
-        const final = { ...newBit, title: parsed.title || newBit.title, summary: parsed.summary || "", tags: parsed.tags || [], keywords: parsed.keywords || [] };
-        const latest = stateRef.current;
-        const updated = latest.topics.map((t) => t.id === newBit.id ? final : t);
-        dispatch({ type: 'MERGE', payload: { topics: updated } });
-        await saveVaultState({ topics: updated, matches: latest.matches, transcripts: latest.transcripts, touchstones: latest.touchstones });
-      }
-    } catch (err) {
-      console.error("[PhantomBit] LLM metadata failed:", err);
-      await saveVaultState({ topics: updatedTopics, matches: s.matches, transcripts: s.transcripts, touchstones: s.touchstones });
-    }
+    await saveVaultState({ topics: updatedTopics });
+    await flushVaultSaves();
+    // Title / summary / tags from its text, on the server
+    runServerJob(ctx, (model) => bitMetadata({ bit_ids: [newBit.id], model, mode: "phantom" }), { label: "Naming new bit", quiet: true });
   }, []);
 
   const handleReParseGap = useCallback(async (fullText, startChar, endChar, sourceFile, transcriptId) => {

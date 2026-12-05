@@ -61,3 +61,17 @@ export const applyTagMerges = (mapping) => postJson(`${V2}/tags/merge`, { mappin
 export const detectTouchstones = (body) => postJson(`${V2}/touchstones/detect`, body);
 /** Forget learned auto-names (after resetting touchstones). */
 export const clearTouchstoneNameCache = () => request("DELETE", `${V2}/touchstones/name-cache`);
+
+/** Bit metadata from its text: {bit_ids, model, mode: baptize|split_baptize|join_baptize|retag|phantom, then_match, delay_s} → job. */
+export const bitMetadata = (body) => postJson(`${V2}/bits/metadata`, body);
+export const reparseBitTags = (bitId, body) => postJson(`${V2}/bits/${encodeURIComponent(bitId)}/reparse-tags`, body);
+export const refreshTouchstoneReasons = (touchstoneId, body) =>
+  postJson(`${V2}/touchstones/${encodeURIComponent(touchstoneId)}/refresh-reasons`, body);
+/** {model, touchstone_ids?} — omit ids for every untagged confirmed/possible touchstone. */
+export const touchstoneThemeTags = (body) => postJson(`${V2}/touchstones/theme-tags`, body);
+export const modernizeTouchstoneTitles = (body) => postJson(`${V2}/touchstones/modernize-titles`, body);
+export const mergeTouchstones = (body) => postJson(`${V2}/touchstones/merge`, body);
+
+/** Instant text-based maintenance: {touchstone_id?} / {bit_id?} → {status, …}. */
+export const pruneTouchstones = (body = {}) => postJson(`${V2}/maintenance/prune`, body);
+export const recalcMatches = (body = {}) => postJson(`${V2}/maintenance/recalc`, body);

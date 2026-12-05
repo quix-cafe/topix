@@ -20,7 +20,8 @@ class Ctx:
         self.results: list[tuple[str, str, bool, str]] = []
         self.scenario = ""
 
-    def check(self, label: str, ok: bool, detail: str = "") -> bool:
+    def check(self, label: str, ok: bool, detail="") -> bool:
+        detail = "" if detail in (None, "") else str(detail)
         self.results.append((self.scenario, label, bool(ok), detail))
         print(f"  {'PASS' if ok else 'FAIL'}  {label}{'  — ' + detail if detail else ''}", flush=True)
         return bool(ok)
@@ -213,6 +214,78 @@ async def detection(ctx: Ctx):
         await pg.close()
 
 
+async def edits(ctx: Ctx):
+    """LLM edits run as server jobs from the real buttons: Match Touchstones (baptize) and
+    Reparse on a bit; AI Tag, Refresh (why matched) and Modernize Titles on touchstones."""
+    v = ctx.stack.get("/state/load")
+    bit = next(x for x in v["topics"] if len((x.get("fullText") or "").split()) > 40)
+    pg = await ctx.page("bits")
+    await pg.get_by_placeholder("Search bits", exact=False).first.fill(bit["title"])
+    await pg.wait_for_timeout(800)
+    await pg.get_by_text(bit["title"], exact=True).first.click()
+    await pg.wait_for_timeout(800)
+    await pg.get_by_role("button", name="Match Touchstones").click()
+    await pg.get_by_role("button", name="Match Touchstones").wait_for(timeout=60000)  # back from "Matching..."
+    await pg.wait_for_timeout(1500)
+    now = next(x for x in ctx.stack.get("/state/load")["topics"] if x["id"] == bit["id"])
+    ctx.check("Match Touchstones baptized the bit on the server", now["title"] == "E2E Title" and now["tags"] == ["e2e-tag"])
+    ctx.check("the open detail panel shows the new title", await pg.get_by_text("E2E Title").count() > 0)
+    await pg.get_by_role("button", name="Reparse").click()
+    deadline = time.time() + 30
+    while time.time() < deadline:
+        now = next(x for x in ctx.stack.get("/state/load")["topics"] if x["id"] == bit["id"])
+        if now["tags"] == ["dark-humor", "family"]:
+            break
+        await asyncio.sleep(0.5)
+    ctx.check("Reparse rewrote the bit's tags", now["tags"] == ["dark-humor", "family"], now["tags"])
+    await pg.close()
+
+    ts = next(t for t in v["touchstones"]["confirmed"] if len(t.get("instances") or []) >= 3)
+    pg = await ctx.page(f"touchstones/{ts['id']}")
+    await pg.get_by_role("button", name="AI Tag").click()
+    await pg.wait_for_timeout(4000)
+    t = next(x for x in ctx.stack.get("/state/load")["touchstones"]["confirmed"] if x["id"] == ts["id"])
+    ctx.check("AI Tag set theme tags", t.get("themeTags") == ["dark humor", "family"], t.get("themeTags"))
+    await pg.get_by_role("button", name="Refresh", exact=True).click()
+    await pg.wait_for_timeout(5000)
+    t = next(x for c in ("confirmed", "possible", "rejected") for x in ctx.stack.get("/state/load")["touchstones"][c] if x["id"] == ts["id"])
+    ctx.check("Refresh replaced the why-matched reasons", (t.get("matchInfo") or {}).get("reasons", [None])[0] == "E2E reason one")
+    ctx.check("…and the page shows them", await pg.get_by_text("E2E reason one").count() > 0)
+    await pg.close()
+
+    pg = await ctx.page("touchstones")
+    pg.on("dialog", lambda d: asyncio.ensure_future(d.accept()))
+    await pg.get_by_role("button", name="Modernize Titles", exact=False).click()
+    deadline = time.time() + 120
+    while time.time() < deadline and any(j["type"] == "modernize_titles" and j["status"] in ("queued", "running")
+                                         for j in ctx.stack.get("/jobs?limit=5")["jobs"]):
+        await asyncio.sleep(1)
+    names = [x["name"] for c in ("confirmed", "possible") for x in ctx.stack.get("/state/load")["touchstones"][c] if not x.get("manualName")]
+    ctx.check("Modernize Titles renamed the auto-named touchstones", names and all(n.startswith("E2E Name") for n in names),
+              f"{sum(n.startswith('E2E Name') for n in names)}/{len(names)}")
+    await pg.close()
+
+
+async def maintenance(ctx: Ctx):
+    """Recalc Scores and Prune Bad Fits are server commands; the page shows the outcome and
+    the server's touchstones change accordingly."""
+    pg = await ctx.page("touchstones")
+    before = ctx.stack.get("/state/load")
+    await pg.get_by_role("button", name="Recalc Scores").click()
+    await pg.wait_for_timeout(4000)
+    bar = pg.locator(".status-bar")
+    text = (await bar.inner_text()) if await bar.count() else ""
+    ctx.check("Recalc Scores reports its result", "Recalculated match scores" in text, text[:100])
+    await pg.get_by_role("button", name="Prune Bad Fits").first.click()
+    await pg.wait_for_timeout(4000)
+    text = (await bar.inner_text()) if await bar.count() else ""
+    after = ctx.stack.get("/state/load")
+    members = lambda v: sum(len(t["bitIds"]) for c in ("confirmed", "possible", "rejected") for t in v["touchstones"][c])  # noqa: E731
+    ctx.check("Prune Bad Fits ran on the server", "Mass prune" in text or "nothing to prune" in text, text[:100])
+    ctx.check("pruning only ever removes members", members(after) <= members(before), f"{members(before)} → {members(after)}")
+    await pg.close()
+
+
 async def hunt(ctx: Ctx):
     """A hunt runs on the server: a newly opened tab re-attaches, both tabs receive every match
     live and write nothing back; Find Matches starts one and cancelling shows Stopped."""
@@ -326,4 +399,4 @@ async def backend_down(ctx: Ctx):
     await pg.close()
 
 
-ALL = [tabs, graph_png, live_sync, bits, communion, tags, detection, hunt, restore, unload, backend_down]
+ALL = [tabs, graph_png, live_sync, bits, communion, tags, detection, edits, maintenance, hunt, restore, unload, backend_down]

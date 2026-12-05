@@ -26,6 +26,8 @@ import { initialState, reducer } from "./store";
 import { pruneDanglingRefs } from "./vaultIntegrity";
 import { useVaultLiveSync } from "./useVaultLiveSync";
 
+const AUTO_REFRESH_REASONS = false;
+
 export function useTopixApp() {
   const [state, dispatch] = useReducer(reducer, initialState);
   const [skin, setSkinState] = useState(() => getStoredSkin());
@@ -485,6 +487,10 @@ export function useTopixApp() {
   // Auto-refresh reasons for touchstones with 25%+ content growth
   const reasonRefreshRunning = useRef(false);
   useEffect(() => {
+    // Automatic "why matched" refresh after detection (new / 25 %-grown touchstones). Off: a
+    // refresh can drop bits from a touchstone, and this never actually ran before (the browser
+    // LLM call was broken), so switching it on is a deliberate choice — set AUTO_REFRESH_REASONS.
+    if (!AUTO_REFRESH_REASONS) { reasonRefreshQueue.current.length = 0; return; }
     if (processing || reasonRefreshRunning.current || reasonRefreshQueue.current.length === 0) return;
     const queue = [...new Set(reasonRefreshQueue.current.splice(0))]; // dedupe
     reasonRefreshRunning.current = true;

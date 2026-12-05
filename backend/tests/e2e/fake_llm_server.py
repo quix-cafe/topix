@@ -37,6 +37,14 @@ async def fake_structured(system, user, schema, model=None, **kw):
                                   {"user_criteria_score": 10, "generated_criteria_score": 20, "reasoning": "nope"}]))
     if name == "Synthesis":
         return schema(idealText="E2E IDEAL TEXT", notes="e2e")
+    if name == "BitMeta":
+        return schema(title="E2E Title", summary="E2E summary", tags=["e2e-tag"], keywords=["e2e"])
+    if name == "TagList":
+        return schema(tags=["Dark Humor", "family"])
+    if name == "VerifyResult":
+        k = user.count("CANDIDATE ")
+        return schema(candidates=[{"candidate": i, "accepted": i != 1, "relationship": "evolved", "confidence": 0.81}
+                                  for i in range(1, k + 1)], group_reasoning=["E2E reason one", "E2E reason two"])
     if name == "MasterTags":
         return schema(canonical=["dating", "family", "self-deprecation", "trans", "drugs", "work"])
     raise RuntimeError(f"fake LLM has no reply for schema {name}")

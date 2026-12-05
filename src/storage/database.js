@@ -355,3 +355,16 @@ export async function getDatabaseStats() {
     unsynced: [..._unsynced],
   };
 }
+
+/**
+ * Resolve once every queued edit has reached the server (or `timeoutMs` passes). Call before
+ * starting a server job that reads data you just changed locally.
+ */
+export async function flushVaultSaves(timeoutMs = 15_000) {
+  const deadline = Date.now() + timeoutMs;
+  if (Object.keys(_latest).length && !_batchInFlight) scheduleVaultBatch(0);
+  while ((Object.keys(_latest).length || _batchInFlight) && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  return !Object.keys(_latest).length && !_batchInFlight;
+}

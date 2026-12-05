@@ -1,6 +1,6 @@
 # Backend ownership of the vault — target architecture & migration plan
 
-Status: **in progress** — P0, P1 done; P2 writes are entity-level for every collection; P3 started (hunt is a server job) (Dec 2026). Supersedes the "browser computes, server mirrors" model
+Status: **done** — P0–P5 (Dec 2026). Remaining browser-side computation is listed under P4. Supersedes the "browser computes, server mirrors" model
 introduced in `99e5cc2`.
 
 ## Where we are
@@ -195,9 +195,24 @@ synthesis; parsing becomes a job that writes bits. Browser generation queue remo
   pauses saving. Closing a tab warns only while edits are unsent. `/state/sync` is gone;
   restoring a JSON backup is `POST /vault/import` (DB backup first, all tabs reload).
   Bulk deletes (≥ 50 entities in one batch) take a DB backup first; otherwise hourly.
-- Remaining: browser-side LLM edits (baptize/re-parse/tag a bit, touchstone reasons/tags/
-  titles) and prune/recalc still compute in the browser and persist as entity diffs;
-  `src/engine` keeps UI helpers (boundaries, validation, analytics stats, embedding cache).
+- ✅ Remaining LLM edits are server jobs (`services/llm_edits.py`, `routes/edits.py`): bit
+  baptize / split- and join-naming (+ live match; the split's 60 s grace period now runs on
+  the server) / re-tag after boundary edits / phantom-bit naming / tag reparse; touchstone
+  refresh-reasons, theme tags, title modernizing, LLM-verified merge. Four of these never
+  worked in the browser (`callOllama` got the model in its status-callback slot). Baptize
+  now uses a single-bit metadata prompt; a merge into a *possible* target keeps its accepted
+  bits (the browser dropped them).
+- ✅ Prune / recalc are instant server commands (`services/maintenance.py`, `POST
+  /maintenance/prune|recalc`), checked against the JS by `tests/test_maintenance.py`.
+- Automatic "why matched" refresh after detection is **off** (`AUTO_REFRESH_REASONS` in
+  `useTopixApp.js`): it can drop bits and had never actually run.
+- What the browser still computes: bit boundary math (split/join/adjust), transcript
+  validation, analytics stats, the notes/analytics embedding cache, and suggestion-only LLM
+  calls (bit/touchstone title suggestions, "Send to…" prompt building).
+
+**P5 — Checks.** ✅ `npm run test:backend` (vault model round-trip + commands + batch,
+detection and maintenance parity with the JS, LLM-edit service, smoke) and `npm run test:e2e`
+(the real UI on an isolated fake-LLM stack: 13 scenarios, 55 checks, ~6 min).
 
 ## Testing
 

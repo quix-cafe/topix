@@ -1,7 +1,7 @@
 /**
- * Touchstone match-scoring helpers used by hunting, communion and the bit detail panel
- * (edge scores, weak-bit pruning, match-info rebuilds, bit → touchstone lookup).
- * Clustering itself is server-side Leiden (POST /api/v2/leiden-detect).
+ * getBitTouchstones is used by the bit detail panel. pruneWeakBits / rebuildMatchInfo /
+ * recalcMatchScores now run on the server (backend/app/services/maintenance.py, hunt.py) and
+ * stay here only as the reference for backend/tests/test_maintenance.py.
  */
 
 

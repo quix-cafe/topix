@@ -204,11 +204,25 @@ synthesis; parsing becomes a job that writes bits. Browser generation queue remo
   bits (the browser dropped them).
 - ✅ Prune / recalc are instant server commands (`services/maintenance.py`, `POST
   /maintenance/prune|recalc`), checked against the JS by `tests/test_maintenance.py`.
-- Automatic "why matched" refresh after detection is **off** (`AUTO_REFRESH_REASONS` in
-  `useTopixApp.js`): it can drop bits and had never actually run.
+- ✅ Automatic "why matched" refresh runs on the server (`services/reason_refresh.py`): each
+  detection queues touchstones seen without reasons or grown ≥ 25 % (2-min cooldown, failure
+  back-off) into one `auto_refresh_reasons` job; a manual add-to-touchstone asks via `POST
+  /touchstones/reasons/consider`. Like the manual Refresh, it can remove bits the model
+  rejects (into `removedBitIds`). Baselines live in the server process.
+- ✅ External LLM work on a touchstone runs on the server (`services/touchstone_llm.py`): prompts
+  are built there, the passthru is called as a job, replies are parsed leniently, applied as
+  ground truth (`services/external_verdicts.py`) and reported per bit; raw replies go to
+  `llm-replies.log`. Copy & paste uses the same prompts and parser (`…/external/{task}/prompt`,
+  `…/reply`). Autofix (`services/autofix.py`) is a step-by-step conversation: center → judge →
+  ideal text → prune → overlap (merge / move / link suggestions). Gemini keeps one chat per run
+  (passthru `session`), copy & paste goes one step at a time, local uses structured calls.
+  External no-matches are graded damned (marked for pruning); Prune removes damned performances.
+- ✅ Activity log (`services/activity.py`, `/activity`, `/activity/events`): jobs and progress,
+  local / browser / external LLM calls with prompts and replies, autofix steps, prunes, vault
+  changes, API writes — shown live in the DEBUG panel.
 - What the browser still computes: bit boundary math (split/join/adjust), transcript
   validation, analytics stats, the notes/analytics embedding cache, and suggestion-only LLM
-  calls (bit/touchstone title suggestions, "Send to…" prompt building).
+  calls (bit/touchstone title suggestions).
 
 **P5 — Checks.** ✅ `npm run test:backend` (vault model round-trip + commands + batch,
 detection and maintenance parity with the JS, LLM-edit service, smoke) and `npm run test:e2e`

@@ -1,843 +1,533 @@
+import { useEffect, useMemo, useState } from "react";
 import { TouchstonePicker } from "./TouchstonePicker";
 import { TouchstoneIdealText } from "./TouchstoneIdealText";
-import { KeywordBadge, StyledFilename, RELATIONSHIP_OPTIONS, COMMUNION_STATUS_CONFIG, pctColor } from "./touchstoneShared";
+import { KeywordBadge, StyledFilename, FitBar, RELATIONSHIP_OPTIONS, COMMUNION_STATUS_CONFIG, pctColor } from "./touchstoneShared";
+import { summarize, formatDuration, fitStatus, instancePct, FIT_ORDER, RELATIONSHIP_LABELS } from "./touchstoneStats";
 import { useTouchstoneDetail } from "./useTouchstoneDetail";
-import { GEMINI_VARIANTS } from "../../llm/geminiModels";
-import "./TouchstoneDetail.css";
+import { EXTERNAL_PROVIDERS, TASK_LABELS } from "./useTouchstoneLLM";
+import { getJob } from "../../api/jobs";
+import { ReportPanel, Suggestions, Elapsed, StepList } from "./TouchstoneReports";
+import "./TouchstoneSplit.css";
 
+const STEP_TITLE = { center: "Center", judge: "Judge", ideal: "Ideal text", prune: "Prune", overlap: "Overlap", name: "Name" };
+const EXTERNAL_TITLES = {
+  autofix: "One pass, in order: pin down the center of the joke → judge every performance against it (same/evolved stay, wandering ones leave) → check overlap with touchstones that share material → write the ideal text. Then prune.",
+  verify: "Judge every performance against an anchor and rewrite the why-matched reasons; rejected bits leave",
+  commune: "Score every performance against the reasons; low scores leave",
+  synthesize: "Write the ideal text from the trusted performances",
+};
+const PERF_SORTS = {
+  core: "Core first",
+  fit: "Fit grade",
+  match: "Match %",
+  show: "Show",
+  number: "Instance #",
+};
+const REL_COLOR = { same_bit: "#51cf66", evolved: "#ffa94d", related: "#4ecdc4", callback: "#cc5de8", "tag-on": "#74c0fc" };
 
-export 
-function TouchstoneDetail({ touchstone, bits, allTouchstones, onSelectBit, onBack, onGenerateTitle, onRenameTouchstone, onRemoveInstance, onRemoveTouchstone, onConfirmTouchstone, onRestoreTouchstone, onUpdateInstanceRelationship, onGoToMix, onMergeTouchstone, onRefreshReasons, mergeTargets, processing, autoOpenMerge, onConsumeAutoOpenMerge, autoOpenRelate, onConsumeAutoOpenRelate, onUpdateTouchstoneEdits, onCommuneTouchstone, onPruneTouchstone, onToggleCoreBit, onSynthesizeTouchstone, onSaintInstance, onRelateTouchstone, onUnrelateTouchstone, onNavigateToTouchstone, notes, onGoToNote, universalCorrections, selectedModel, onGenerateTags }) {
+/**
+ * One touchstone: what the bit is (ideal text, why its performances match), every performance
+ * (compact rows that open to the full text), and its connections. Everything editable in place.
+ */
+export function TouchstoneDetail(props) {
   const {
-    addCorrection,
-    addUserReason,
-    applyCorrections,
-    avgPct,
-    buildAndCopyPrompt,
-    confirmRename,
-    copyFeedback,
-    copyPromptOpen,
-    corrections,
-    correctionsOpen,
-    editingTitle,
-    expandedInstances,
-    flowNeighborsOpen,
-    handleAutoRename,
-    handlePasteSubmit,
-    instances,
-    keywordDraft,
-    llmResponse,
-    matchedNotesOpen,
-    mergeOpen,
-    mergeResult,
-    mergeSearch,
-    newCorrFrom,
-    newCorrTo,
-    newReason,
-    newTagInput,
-    pasteResponseType,
-    pasteText,
-    rejectedReasons,
-    rejectedReasonsOpen,
-    relateOpen,
-    relateSearch,
-    removeCorrection,
-    removeReason,
-    renamePending,
-    sendPromptType,
-    sendToProvider,
-    sendingTo,
-    setCopyPromptOpen,
-    setCorrectionsOpen,
-    setEditingTitle,
-    setFlowNeighborsOpen,
-    setKeywordDraft,
-    setLlmResponse,
-    setMatchedNotesOpen,
-    setMergeOpen,
-    setMergeResult,
-    setMergeSearch,
-    setNewCorrFrom,
-    setNewCorrTo,
-    setNewReason,
-    setNewTagInput,
-    setPasteResponseType,
-    setPasteText,
-    setRejectedReasonsOpen,
-    setRelateOpen,
-    setRelateSearch,
-    setRenamePending,
-    setSendPromptType,
-    setTitleDraft,
-    titleDraft,
-    toggleExpand,
-    unRejectReason,
-    userReasons,
-  } = useTouchstoneDetail({ touchstone, bits, allTouchstones, onSelectBit, onBack, onGenerateTitle, onRenameTouchstone, onRemoveInstance, onRemoveTouchstone, onConfirmTouchstone, onRestoreTouchstone, onUpdateInstanceRelationship, onGoToMix, onMergeTouchstone, onRefreshReasons, mergeTargets, processing, autoOpenMerge, onConsumeAutoOpenMerge, autoOpenRelate, onConsumeAutoOpenRelate, onUpdateTouchstoneEdits, onCommuneTouchstone, onPruneTouchstone, onToggleCoreBit, onSynthesizeTouchstone, onSaintInstance, onRelateTouchstone, onUnrelateTouchstone, onNavigateToTouchstone, notes, onGoToNote, universalCorrections, selectedModel, onGenerateTags });
+    touchstone, stats, bits, bitById: bitByIdProp, allTouchstones, onSelectBit, onBack, onGenerateTitle, onRemoveInstance,
+    onRemoveTouchstone, onConfirmTouchstone, onRestoreTouchstone, onUpdateInstanceRelationship, onGoToMix, onMergeTouchstone,
+    onRefreshReasons, mergeTargets, processing, onUpdateTouchstoneEdits, onCommuneTouchstone, onPruneTouchstone, onToggleCoreBit,
+    onSynthesizeTouchstone, onSaintInstance, onRelateTouchstone, onUnrelateTouchstone, onNavigateToTouchstone, notes, onGoToNote,
+    onGenerateTags, onAutofixTouchstone, onAddToTouchstone, overlapHint,
+  } = props;
+  const h = useTouchstoneDetail(props);
+  const { instances, applyCorrections, userReasons, rejectedReasons, corrections, expandedInstances, setExpandedInstances } = h;
+
+  const [fitFilter, setFitFilter] = useState(null);
+  const [perfSort, setPerfSort] = useState("core");
+
+  const bitById = useMemo(() => bitByIdProp || new Map((bits || []).map((b) => [b.id, b])), [bitByIdProp, bits]);
+  const matchedNotes = useMemo(() => (notes || []).filter((n) => n.matchedTouchstoneId === touchstone.id), [notes, touchstone.id]);
+  const s = stats || summarize(touchstone, bitById, matchedNotes.length);
+  const coreIds = new Set(touchstone.coreBitIds || []);
+  const relatedTs = (touchstone.relatedTouchstoneIds || []).map((id) => allTouchstones.find((t) => t.id === id)).filter(Boolean);
+  const llm = h.llm;
+  // Is the checkpointed Autofix still running (e.g. started before a reload)? Then it isn't "stopped".
+  const [cpJob, setCpJob] = useState(null);
+  const cpJobId = touchstone.autofixResume?.jobId;
+  useEffect(() => {
+    if (!cpJobId) { setCpJob(null); return undefined; }
+    let live = true;
+    const check = () => getJob(cpJobId).then((j) => { if (live) setCpJob(["queued", "running"].includes(j?.status) ? "running" : "stopped"); })
+      .catch(() => live && setCpJob("stopped"));
+    check();
+    const t = setInterval(check, 5000);
+    return () => { live = false; clearInterval(t); };
+  }, [cpJobId]);
+  const runLocalAutofix = async () => {
+    llm.setReport(null);
+    try {
+      const res = await onAutofixTouchstone(touchstone.id);
+      llm.setReport({ ...res, task: "autofix" });
+    } catch (e) {
+      llm.setReport({ task: "autofix", provider: "local", error: e.message });
+    }
+  };
+  const category = touchstone.category === "confirmed" ? "Confirmed" : touchstone.category === "rejected" ? "Rejected" : "Possible";
+
+  const saveTitle = () => {
+    if (!h.titleDraft.trim()) return;
+    onUpdateTouchstoneEdits?.(touchstone.id, { name: h.titleDraft.trim(), keyword: h.keywordDraft.trim(), manualName: true });
+    h.setEditingTitle(false);
+  };
+  const titleKeys = (e) => { if (e.key === "Enter") saveTitle(); else if (e.key === "Escape") h.setEditingTitle(false); };
+
+  // Performances: filter by fit grade, then sort
+  const performances = useMemo(() => {
+    const rows = instances.map((inst) => ({ inst, bit: bitById.get(inst.bitId) })).filter((r) => r.bit)
+      .filter((r) => !fitFilter || fitStatus(r.inst) === fitFilter);
+    const fitRank = (i) => FIT_ORDER.indexOf(fitStatus(i));
+    const by = {
+      core: (a, b) => (coreIds.has(b.inst.bitId) - coreIds.has(a.inst.bitId)) || (fitRank(a.inst) - fitRank(b.inst)) || (instancePct(b.inst) - instancePct(a.inst)),
+      fit: (a, b) => (fitRank(a.inst) - fitRank(b.inst)) || (instancePct(b.inst) - instancePct(a.inst)),
+      match: (a, b) => instancePct(b.inst) - instancePct(a.inst),
+      show: (a, b) => (a.bit.sourceFile || "").localeCompare(b.bit.sourceFile || "", undefined, { numeric: true }),
+      number: (a, b) => (a.inst.instanceNumber || 0) - (b.inst.instanceNumber || 0),
+    }[perfSort];
+    return rows.sort(by);
+  }, [instances, bitById, fitFilter, perfSort, touchstone.coreBitIds]);
+  const allOpen = performances.length > 0 && performances.every((r) => expandedInstances.has(r.inst.bitId));
+
+  const llmReasons = (touchstone.matchInfo?.reasons || []).filter((r) => !userReasons.includes(r)).slice(0, Math.max(0, 6 - userReasons.length));
 
   return (
-    <div>
-      <button className="touchstone-detail-5f3eb6" onClick={onBack}>
-        &larr; Back to Touchstones
-      </button>
-
-      <div className="touchstone-detail-b75fad">
-        <div className="touchstone-detail-32b84c">
-          {editingTitle ? (
-            <div className="touchstone-detail-ff81aa">
-              <input className="touchstone-detail-f7d726"
-                type="text"
-                value={keywordDraft}
-                onChange={(e) => setKeywordDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && titleDraft.trim()) {
-                    onUpdateTouchstoneEdits?.(touchstone.id, { name: titleDraft.trim(), keyword: keywordDraft.trim(), manualName: true });
-                    setEditingTitle(false);
-                  } else if (e.key === "Escape") setEditingTitle(false);
-                }}
-                placeholder="keyword"
-              />
-              <span className="touchstone-detail-f14e35">—</span>
-              <input className="touchstone-detail-9a8f6a"
-                type="text"
-                value={titleDraft}
-                onChange={(e) => setTitleDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && titleDraft.trim()) {
-                    onUpdateTouchstoneEdits?.(touchstone.id, { name: titleDraft.trim(), keyword: keywordDraft.trim(), manualName: true });
-                    setEditingTitle(false);
-                  } else if (e.key === "Escape") setEditingTitle(false);
-                }}
-                autoFocus
-                placeholder="title"
-              />
-              <button className="touchstone-detail-3cebb3" onClick={() => {
-                if (titleDraft.trim()) {
-                  onUpdateTouchstoneEdits?.(touchstone.id, { name: titleDraft.trim(), keyword: keywordDraft.trim(), manualName: true });
-                  setEditingTitle(false);
-                }
-              }}>Save</button>
-              <button className="touchstone-detail-b5e8c0" onClick={() => setEditingTitle(false)}>Cancel</button>
+    <article className="tsd">
+      {/* ── Header: identity, facts, tags, actions ── */}
+      <button className="tsd-back" onClick={onBack} title="Back to the touchstones dashboard (Esc)">← All touchstones</button>
+      <header className="tsd-head">
+        <div className="tsd-titlerow">
+          {h.editingTitle ? (
+            <div className="tsd-title-edit">
+              <input className="tsd-input keyword" value={h.keywordDraft} onChange={(e) => h.setKeywordDraft(e.target.value)} onKeyDown={titleKeys} placeholder="keyword" />
+              <input className="tsd-input" value={h.titleDraft} onChange={(e) => h.setTitleDraft(e.target.value)} onKeyDown={titleKeys} placeholder="title" autoFocus />
+              <button className="ts-btn primary" onClick={saveTitle}>Save</button>
+              <button className="ts-btn ghost" onClick={() => h.setEditingTitle(false)}>Cancel</button>
             </div>
           ) : (
-            <h2 className="touchstone-detail-25419f"
-              onClick={() => {
-                setKeywordDraft(touchstone.keyword || "");
-                setTitleDraft(touchstone.name || "");
-                setEditingTitle(true);
-              }}
-              title="Click to edit title"
-            >
+            <h2 className="tsd-title" title="Click to edit the title and keyword"
+              onClick={() => { h.setKeywordDraft(touchstone.keyword || ""); h.setTitleDraft(touchstone.name || ""); h.setEditingTitle(true); }}>
               <KeywordBadge keyword={touchstone.keyword} />
               <span>{touchstone.name}</span>
-              {touchstone.manualName && <span className="touchstone-detail-cf4b25">edited</span>}
+              {touchstone.manualName && <span className="ts-flag">edited</span>}
             </h2>
           )}
-          <span className="touchstone-detail-8014c7" style={{ background: pctColor(avgPct) }}>{avgPct}%</span>
-          <span className="touchstone-detail-fa452a" style={{ color: touchstone.category === "confirmed" ? "#51cf66" : touchstone.category === "rejected" ? "#666" : "#ffa94d" }}>
-            {touchstone.category === "confirmed" ? "Confirmed" : touchstone.category === "rejected" ? "Rejected" : "Possible"}
-          </span>
-          {renamePending?.loading && <span className="touchstone-detail-7ad1bb">generating...</span>}
+          <button className="ts-icon-btn close" onClick={onBack} title="Close (Esc)" aria-label="Close touchstone">✕</button>
         </div>
 
-        {/* Tags */}
-        <div className="touchstone-detail-2df4ab">
-          {(touchstone.themeTags || []).map(tag => (
-            <span className="touchstone-detail-ca9050" key={tag}>
+        <div className="tsd-facts">
+          <span className={`tsd-status ${touchstone.category || "possible"}`}>{category}</span>
+          <span className="mono tsd-pct" style={{ background: pctColor(s.avgPct) }}>{s.avgPct}%</span>
+          <span><b>{s.performances}</b> performance{s.performances !== 1 ? "s" : ""}</span>
+          <span><b>{s.shows}</b> show{s.shows !== 1 ? "s" : ""}</span>
+          {s.duration > 0 && <span className="mono">{formatDuration(s.duration)}</span>}
+          {Object.entries(s.rel).map(([r, n]) => (
+            <span key={r} style={{ color: REL_COLOR[r] }}>{n} {RELATIONSHIP_LABELS[r] || r}</span>
+          ))}
+          {!s.anchored && touchstone.category !== "rejected" && <span className="ts-flag warn" title="Star a core bit or saint one so prune/score have an anchor">no core bit</span>}
+          {h.renamePending?.loading && <span className="ts-muted">generating a title…</span>}
+        </div>
+
+        <FitBar fit={s.fit} active={fitFilter} onPick={setFitFilter} />
+
+        <div className="tsd-tags">
+          {(touchstone.themeTags || []).map((tag) => (
+            <span className="ts-theme on static" key={tag}>
               {tag}
-              <button className="touchstone-detail-c58955" onClick={() => {
-                const newTags = (touchstone.themeTags || []).filter(t => t !== tag);
-                onUpdateTouchstoneEdits?.(touchstone.id, { themeTags: newTags });
-              }}>x</button>
+              <button className="tsd-x" aria-label={`Remove tag ${tag}`}
+                onClick={() => onUpdateTouchstoneEdits?.(touchstone.id, { themeTags: (touchstone.themeTags || []).filter((t) => t !== tag) })}>×</button>
             </span>
           ))}
-          <input className="touchstone-detail-fdbdb6"
-            type="text"
-            value={newTagInput}
-            onChange={(e) => setNewTagInput(e.target.value)}
+          <input className="tsd-input tag" value={h.newTagInput} onChange={(e) => h.setNewTagInput(e.target.value)} placeholder="+ tag"
             onKeyDown={(e) => {
-              if (e.key === "Enter" && newTagInput.trim()) {
-                const tag = newTagInput.trim().toLowerCase();
-                if (!(touchstone.themeTags || []).includes(tag)) {
-                  onUpdateTouchstoneEdits?.(touchstone.id, { themeTags: [...(touchstone.themeTags || []), tag] });
-                }
-                setNewTagInput("");
-              }
-            }}
-            placeholder="+ add tag"
-          />
-          {onGenerateTags && (
-            <button className="touchstone-detail-ff3d46" onClick={() => onGenerateTags(touchstone.id)} disabled={processing}
-              title="Auto-generate tags using local Ollama (qwen3.5:9b)"
-              style={{ color: processing ? "#555" : "#4ecdc4", cursor: processing ? "default" : "pointer" }}>
-              AI Tag
-            </button>
-          )}
+              if (e.key !== "Enter" || !h.newTagInput.trim()) return;
+              const tag = h.newTagInput.trim().toLowerCase();
+              if (!(touchstone.themeTags || []).includes(tag)) onUpdateTouchstoneEdits?.(touchstone.id, { themeTags: [...(touchstone.themeTags || []), tag] });
+              h.setNewTagInput("");
+            }} />
+          {onGenerateTags && <button className="ts-btn small" onClick={() => onGenerateTags(touchstone.id)} disabled={processing} title="Generate theme tags with the local model">AI Tag</button>}
         </div>
 
-        {/* Action buttons — grouped by category */}
-        <div className="touchstone-detail-26f1bc">
-          {/* — State changes — */}
-          {onConfirmTouchstone && (
-            <button className="touchstone-detail-4f9abc" onClick={() => onConfirmTouchstone(touchstone.id)}>
-              Confirm
-            </button>
-          )}
-          {onRestoreTouchstone && (
-            <button className="touchstone-detail-c71073" onClick={() => onRestoreTouchstone(touchstone.id)}>
-              Restore
-            </button>
-          )}
-          {onRemoveTouchstone && (
-            <button className="touchstone-detail-1baa6c" onClick={() => onRemoveTouchstone(touchstone.id)}>
-              Reject
-            </button>
-          )}
-
-          <span className="touchstone-detail-e2f2b7" />
-
-          {/* — Naming & organization — */}
-          {onGenerateTitle && !renamePending && !editingTitle && (
-            <button className="touchstone-detail-a9e7bb" onClick={handleAutoRename}>
-              {touchstone.manualName ? "AI Rename" : "Rename"}
-            </button>
-          )}
-          {onMergeTouchstone && mergeTargets && mergeTargets.length > 0 && (
-            <button className="touchstone-detail-6e7171" onClick={() => { setMergeOpen(!mergeOpen); setMergeSearch(""); setMergeResult(null); }}
-              style={{ background: mergeOpen ? "#c4b5fd22" : "none" }}>
-              {mergeOpen ? "Cancel merge" : "Merge into..."}
-            </button>
-          )}
-          {onRelateTouchstone && (
-            <button className="touchstone-detail-e1dbbd" onClick={() => { setRelateOpen(!relateOpen); setRelateSearch(""); }}
-              style={{ background: relateOpen ? "#e599f722" : "none" }}>
-              {relateOpen ? "Cancel relate" : "Relate..."}
-            </button>
-          )}
-
-          <span className="touchstone-detail-e2f2b7" />
-
-          {/* — LLM ops — */}
-          {onPruneTouchstone && touchstone.bitIds.length > 2 && (
-            <button className="touchstone-detail-6c7f44" onClick={() => onPruneTouchstone(touchstone.id)} disabled={processing}
-              title="Ask the LLM to audit all bits in this touchstone and remove any that don't actually match this joke"
-              style={{ background: processing ? "none" : "#ff6b6b11", color: processing ? "#555" : "#ff6b6b", cursor: processing ? "default" : "pointer" }}>
-              Prune Bad Fits
-            </button>
-          )}
-          {onCommuneTouchstone && (
-            <button className="touchstone-detail-908e10" onClick={() => onCommuneTouchstone(touchstone.id)} disabled={processing}
-              title="LLM-grade every bit in this touchstone (Sainted / Blessed / Purgatory / Damned) against the core premise"
-              style={{ background: processing ? "none" : "#c4b5fd11", color: processing ? "#555" : "#c4b5fd", cursor: processing ? "default" : "pointer" }}>
-              Score Bit Fits
-            </button>
-          )}
-          {onSynthesizeTouchstone && (
-            <button className="touchstone-detail-57f237" onClick={() => onSynthesizeTouchstone(touchstone.id)} disabled={processing || touchstone.manualIdealText}
-              title={touchstone.manualIdealText ? "Ideal text is manually edited — unlock it first" : "Synthesize all performances of this touchstone into one polished 'ideal' version of the joke"}
-              style={{ background: processing || touchstone.manualIdealText ? "none" : "#74c0fc11", color: processing || touchstone.manualIdealText ? "#555" : "#74c0fc", cursor: processing || touchstone.manualIdealText ? "default" : "pointer" }}>
-              {touchstone.manualIdealText ? "Synthesize (locked)" : touchstone.idealText ? "Re-synthesize Ideal" : "Synthesize Ideal"}
-            </button>
-          )}
-
-          <span className="touchstone-detail-e2f2b7" />
-
-          {/* — Clipboard & external — */}
-          <div className="touchstone-detail-50666a">
-            <button className="touchstone-detail-8011b8" onClick={() => { setCopyPromptOpen(!copyPromptOpen); setSendPromptType(null); setPasteResponseType(null); }}
-              style={{ background: copyFeedback ? "#51cf6611" : "#c4b5fd11", border: `1px solid ${copyFeedback ? "#51cf6633" : "#c4b5fd33"}`, color: copyFeedback ? "#51cf66" : "#c4b5fd", borderRadius: 4 }}>
-              {copyFeedback ? "Copied!" : "Copy Prompt"}
-            </button>
-            {copyPromptOpen && (
-              <div className="touchstone-detail-ddfa51">
-                <button className="touchstone-detail-ee7419" onClick={() => buildAndCopyPrompt("synthesize")}
-                  onMouseEnter={(e) => e.target.style.background = "#74c0fc11"} onMouseLeave={(e) => e.target.style.background = "none"}>
-                  Synthesize
-                </button>
-                <button className="touchstone-detail-44346a" onClick={() => buildAndCopyPrompt("commune")}
-                  onMouseEnter={(e) => e.target.style.background = "#c4b5fd11"} onMouseLeave={(e) => e.target.style.background = "none"}>
-                  Commune
-                </button>
-                <button className="touchstone-detail-a1b8ae" onClick={() => buildAndCopyPrompt("why_matched")} disabled={instances.length < 2} style={{ color: instances.length < 2 ? "#555" : "#ffa94d", cursor: instances.length < 2 ? "default" : "pointer" }}
-                  onMouseEnter={(e) => { if (instances.length >= 2) e.target.style.background = "#ffa94d11"; }} onMouseLeave={(e) => e.target.style.background = "none"}>
-                  Why Matched
-                </button>
-              </div>
-            )}
+        {overlapHint && (
+          <div className="tsd-overlap">
+            <span>Mostly overlaps <b>{overlapHint.other.name}</b> — {overlapHint.n} of {overlapHint.of} bits are in it or strongly match it.
+              An external Autofix asks one quick question first and merges if it's the same joke.</span>
+            <span className="tsd-inline">
+              <button className="ts-btn small" onClick={() => onNavigateToTouchstone?.(overlapHint.other.id)}>Open</button>
+              {onMergeTouchstone && (
+                <button className="ts-btn small" disabled={processing} onClick={async () => {
+                  if (!window.confirm(`Merge "${touchstone.name}" into "${overlapHint.other.name}"? The local model checks each bit.`)) return;
+                  const r = await onMergeTouchstone(touchstone.id, overlapHint.other.id);
+                  if (r && (r.accepted > 0 || r.alreadyMerged)) onNavigateToTouchstone?.(overlapHint.other.id);
+                }}>Merge into it</button>
+              )}
+            </span>
           </div>
-          {/* Paste Response */}
-          <div className="touchstone-detail-50666a">
-            <button className="touchstone-detail-8011b8" onClick={() => { setPasteResponseType(pasteResponseType ? null : "pick"); setCopyPromptOpen(false); setSendPromptType(null); }}
-              style={{ background: pasteResponseType ? "#51cf6611" : "#c4b5fd11", border: `1px solid ${pasteResponseType ? "#51cf6633" : "#c4b5fd33"}`, color: pasteResponseType ? "#51cf66" : "#c4b5fd", borderRadius: 4 }}>
-              Paste Response
-            </button>
-            {pasteResponseType === "pick" && (
-              <div className="touchstone-detail-ddfa51">
-                <div className="touchstone-detail-2bf2ef">Parse response as:</div>
-                {["synthesize", "commune", ...(instances.length >= 2 ? ["why_matched"] : [])].map((type) => (
-                  <button className="touchstone-detail-cf35ee" key={type} onClick={() => { setPasteResponseType(type); setPasteText(""); }}
-                    style={{ color: type === "synthesize" ? "#74c0fc" : type === "commune" ? "#c4b5fd" : "#ffa94d" }}
-                    onMouseEnter={(e) => e.target.style.background = "#ffffff08"} onMouseLeave={(e) => e.target.style.background = "none"}>
-                    {type === "why_matched" ? "Why Matched" : type.charAt(0).toUpperCase() + type.slice(1)}
-                  </button>
-                ))}
-              </div>
+        )}
+
+        <div className="tsd-actions">
+          <div className="tsd-action-row">
+            {onConfirmTouchstone && <button className="ts-btn ok" onClick={() => onConfirmTouchstone(touchstone.id)}>Confirm</button>}
+            {onRestoreTouchstone && <button className="ts-btn" onClick={() => onRestoreTouchstone(touchstone.id)}>Restore</button>}
+            {onRemoveTouchstone && <button className="ts-btn bad" onClick={() => onRemoveTouchstone(touchstone.id)}>Reject</button>}
+            <span className="tsd-sep" />
+            {onMergeTouchstone && mergeTargets?.length > 0 && (
+              <button className={`ts-btn ${h.mergeOpen ? "on" : ""}`} onClick={() => { h.setMergeOpen(!h.mergeOpen); h.setMergeSearch(""); h.setMergeResult(null); h.setRelateOpen(false); }}>
+                {h.mergeOpen ? "Cancel merge" : "Merge into…"}
+              </button>
             )}
-            {pasteResponseType && pasteResponseType !== "pick" && (
-              <div className="touchstone-detail-285e12">
-                <div className="touchstone-detail-2cfc6e">
-                  Paste <span className="touchstone-detail-5c05f4" style={{ color: pasteResponseType === "synthesize" ? "#74c0fc" : pasteResponseType === "commune" ? "#c4b5fd" : "#ffa94d" }}>
-                    {pasteResponseType === "why_matched" ? "Why Matched" : pasteResponseType.charAt(0).toUpperCase() + pasteResponseType.slice(1)}
-                  </span> JSON response:
-                </div>
-                <textarea className="touchstone-detail-9ab7d2"
-                  value={pasteText}
-                  onChange={(e) => setPasteText(e.target.value)}
-                  placeholder='{"idealText": "...", "notes": "..."}'
-                />
-                <div className="touchstone-detail-0e6aa1">
-                  <button className="touchstone-detail-1a3486" onClick={() => { setPasteResponseType("pick"); setPasteText(""); }}>
-                    Back
-                  </button>
-                  <button className="touchstone-detail-096376" onClick={handlePasteSubmit} disabled={!pasteText.trim()}
-                    style={{ background: pasteText.trim() ? "#51cf6622" : "none", border: `1px solid ${pasteText.trim() ? "#51cf6644" : "#333"}`, color: pasteText.trim() ? "#51cf66" : "#555", borderRadius: 4, cursor: pasteText.trim() ? "pointer" : "default" }}>
-                    Parse
-                  </button>
-                </div>
-              </div>
+            {onRelateTouchstone && (
+              <button className={`ts-btn ${h.relateOpen ? "on" : ""}`} onClick={() => { h.setRelateOpen(!h.relateOpen); h.setRelateSearch(""); h.setMergeOpen(false); }}>
+                {h.relateOpen ? "Cancel relate" : "Relate…"}
+              </button>
             )}
           </div>
 
-          {/* Send to... with model selection */}
-          <div className="touchstone-detail-50666a">
-            <button className="touchstone-detail-8bf18e" onClick={() => { setSendPromptType(sendPromptType ? null : "pick"); setCopyPromptOpen(false); setPasteResponseType(null); }}
-              disabled={!!sendingTo}
-              style={{ background: sendingTo ? "#ffa94d11" : "none", color: sendingTo ? "#ffa94d" : "#aaa", cursor: sendingTo ? "wait" : "pointer" }}>
-              {sendingTo ? `Sending to ${sendingTo}...` : "Send to..."}
-            </button>
-            {sendPromptType === "pick" && (
-              <div className="touchstone-detail-27ea40">
-                <div className="touchstone-detail-2bf2ef">Choose prompt, then provider</div>
-                {["synthesize", "commune", ...(instances.length >= 2 ? ["why_matched"] : [])].map((type) => (
-                  <button className="touchstone-detail-cf35ee" key={type} onClick={() => setSendPromptType(type)}
-                    style={{ color: type === "synthesize" ? "#74c0fc" : type === "commune" ? "#c4b5fd" : "#ffa94d" }}
-                    onMouseEnter={(e) => e.target.style.background = "#ffffff08"} onMouseLeave={(e) => e.target.style.background = "none"}>
-                    {type === "why_matched" ? "Why Matched" : type.charAt(0).toUpperCase() + type.slice(1)}
-                  </button>
-                ))}
-              </div>
+          <div className="tsd-action-row local">
+            <span className="tsd-row-label" title="Runs on your local model; external verdicts are never overridden">Local</span>
+            {onAutofixTouchstone && (
+              <button className="ts-btn auto" disabled={processing || instances.length < 2} onClick={runLocalAutofix}
+                title="Find the center of the joke → judge every performance against it → check overlap with other touchstones → write the ideal text → prune">✦ Autofix</button>
             )}
-            {sendPromptType && sendPromptType !== "pick" && (
-              <div className="touchstone-detail-27ea40">
-                <div className="touchstone-detail-2bf2ef">
-                  Send "{sendPromptType}" to:
-                </div>
-                {[
-                  { id: "gemini", label: "Gemini", color: "#4285f4", variants: GEMINI_VARIANTS.map((v) => ({ id: `gemini-${v.id}`, label: v.label })) },
-                  { id: "claude", label: "Claude Sonnet", color: "#c4946a" },
-                  { id: "ollama-high", label: "Ollama (high-end)", color: "#51cf66" },
-                ].map((provider) => provider.variants ? (
-                  <div key={provider.id}>
-                    <div className="touchstone-detail-cc37aa" style={{ color: provider.color }}>{provider.label}</div>
-                    {provider.variants.map((v) => (
-                      <button className="touchstone-detail-a0c6ce" key={v.id} onClick={() => sendToProvider(v.id, sendPromptType)}
-                        style={{ color: provider.color }}
-                        onMouseEnter={(e) => e.target.style.background = provider.color + "11"} onMouseLeave={(e) => e.target.style.background = "none"}>
-                        {v.label}
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <button className="touchstone-detail-cf35ee" key={provider.id} onClick={() => sendToProvider(provider.id, sendPromptType)}
-                    style={{ color: provider.color }}
-                    onMouseEnter={(e) => e.target.style.background = provider.color + "11"} onMouseLeave={(e) => e.target.style.background = "none"}>
-                    {provider.label}
-                  </button>
-                ))}
-                <button className="touchstone-detail-2b3df3" onClick={() => setSendPromptType("pick")}
-                  onMouseEnter={(e) => e.target.style.background = "#ffffff08"} onMouseLeave={(e) => e.target.style.background = "none"}>
-                  Back
-                </button>
-              </div>
+            {onRefreshReasons && instances.length >= 2 && (
+              <button className="ts-btn" onClick={() => onRefreshReasons(touchstone.id)} disabled={processing}
+                title="Re-check performances against an anchor and rewrite the reasons (can remove bits it rejects)">Why Matched</button>
             )}
+            {onCommuneTouchstone && (
+              <button className="ts-btn" onClick={() => onCommuneTouchstone(touchstone.id)} disabled={processing}
+                title="Grade every performance against the reasons: sainted, blessed, purgatory or damned">Score Fits</button>
+            )}
+            {onSynthesizeTouchstone && (
+              <button className="ts-btn" onClick={() => onSynthesizeTouchstone(touchstone.id)} disabled={processing || touchstone.manualIdealText}
+                title={touchstone.manualIdealText ? "The ideal text was edited by hand — unlock it first" : "Write one polished ideal version from the trusted performances"}>
+                {touchstone.manualIdealText ? "Synthesize (locked)" : "Synthesize"}
+              </button>
+            )}
+            {onPruneTouchstone && touchstone.bitIds.length > 2 && (
+              <button className="ts-btn" onClick={() => onPruneTouchstone(touchstone.id)} disabled={processing}
+                title="Remove bits the text doesn't support against the core/sainted anchors (no LLM)">Prune</button>
+            )}
+            {onGenerateTitle && !h.renamePending && !h.editingTitle && (
+              <button className="ts-btn" onClick={h.handleAutoRename} title="Suggest a title from the performances">Suggest Title</button>
+            )}
+          </div>
+
+          <div className="tsd-action-row external">
+            <span className="tsd-row-label" title="Gemini / Claude through the passthru, or copy & paste. Their verdicts are treated as ground truth.">External</span>
+            <select className="ts-select tsd-provider" value={llm.provider} onChange={(e) => llm.setProvider(e.target.value)} aria-label="External model">
+              {EXTERNAL_PROVIDERS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+            </select>
+            {["autofix", "verify", "commune", "synthesize"].map((task) => (
+              <button key={task} className={`ts-btn ${task === "autofix" ? "auto" : ""}`} disabled={!!llm.running || (task !== "synthesize" && instances.length < 2)}
+                onClick={() => llm.runExternal(task)} title={EXTERNAL_TITLES[task]}>
+                {task === "autofix" ? "✦ Autofix" : TASK_LABELS[task]}
+              </button>
+            ))}
           </div>
         </div>
 
-        {/* LLM Response panel */}
-        {llmResponse && (
-          <div className="touchstone-detail-949596" style={{ borderRadius: 8, border: `1px solid ${llmResponse.parsed ? "#51cf6644" : "#333"}` }}>
-            <div className="touchstone-detail-8d7976">
-              <span className="touchstone-detail-d2adc0">
-                Response from <span style={{ color: llmResponse.provider === "gemini" ? "#4285f4" : llmResponse.provider === "claude" ? "#c4946a" : "#51cf66" }}>{llmResponse.provider}</span>
-                <span className="touchstone-detail-f14e35"> ({llmResponse.type})</span>
-                {llmResponse.parsed && <span className="touchstone-detail-7115db">parsed</span>}
-              </span>
-              <div className="touchstone-detail-a60257">
-                {llmResponse.type === "synthesize" && llmResponse.parsed && (
-                  <button className="touchstone-detail-1913e1" onClick={() => {
-                    // Use this synthesis as the active ideal text
-                    const versions = touchstone.idealTextVersions || [];
-                    const latest = versions[versions.length - 1];
-                    if (latest) {
-                      onUpdateTouchstoneEdits?.(touchstone.id, { idealText: latest.idealText, idealTextNotes: latest.notes || "", manualIdealText: false });
-                    }
-                  }}>
-                    Use as ideal text
-                  </button>
-                )}
-                <button className="touchstone-detail-829661" onClick={async () => {
-                  try { await navigator.clipboard.writeText(llmResponse.text); } catch {}
-                }}>
-                  Copy
-                </button>
-                <button className="touchstone-detail-9951e7" onClick={() => setLlmResponse(null)}>
-                  Close
-                </button>
-              </div>
-            </div>
-            <div className="touchstone-detail-01aeb9">
-              {llmResponse.text}
+        {h.renamePending && !h.renamePending.loading && h.renamePending.suggested != null && (
+          <div className="tsd-panel">
+            <div className="ts-section-label">Suggested title</div>
+            <div className="tsd-inline">
+              <input className="tsd-input grow" value={h.renamePending.suggested} autoFocus
+                onChange={(e) => h.setRenamePending((p) => ({ ...p, suggested: e.target.value }))}
+                onKeyDown={(e) => { if (e.key === "Enter") h.confirmRename(); else if (e.key === "Escape") h.setRenamePending(null); }} />
+              <button className="ts-btn primary" onClick={h.confirmRename}>OK</button>
+              <button className="ts-btn ghost" onClick={() => h.setRenamePending(null)}>Cancel</button>
             </div>
           </div>
         )}
 
-        {/* Merge picker */}
-        {mergeOpen && (
-          <TouchstonePicker
-            accentColor="#c4b5fd"
-            header="Merge this touchstone's bits into an existing one. The LLM will verify each bit belongs."
-            targets={mergeTargets.filter((t) => t.id !== touchstone.id)}
-            search={mergeSearch}
-            setSearch={setMergeSearch}
-            disabled={processing}
-            result={mergeResult}
+        {h.mergeOpen && (
+          <TouchstonePicker accentColor="#c4b5fd" header="Merge this touchstone's bits into another one. The LLM checks each bit belongs."
+            targets={mergeTargets.filter((t) => t.id !== touchstone.id)} search={h.mergeSearch} setSearch={h.setMergeSearch}
+            disabled={processing} result={h.mergeResult}
             onSelect={async (target) => {
               if (!window.confirm(`Merge "${touchstone.name}" into "${target.name}"? The LLM will verify each bit.`)) return;
-              setMergeOpen(false);
+              h.setMergeOpen(false);
               try {
                 const result = await onMergeTouchstone(touchstone.id, target.id);
-                setMergeResult(result);
-                if (result && (result.accepted > 0 || result.alreadyMerged)) onBack();
-              } catch (err) {
-                console.error("[MergePicker] Error:", err);
-              }
-            }}
-          />
+                h.setMergeResult(result);
+                if (result && (result.accepted > 0 || result.alreadyMerged)) onNavigateToTouchstone?.(target.id);
+              } catch (err) { console.error("[MergePicker] Error:", err); }
+            }} />
         )}
 
-        {/* Relate picker */}
-        {relateOpen && onRelateTouchstone && (
-          <TouchstonePicker
-            accentColor="#e599f7"
-            header="Link a touchstone that often appears adjacent in setlists / performance flows."
-            targets={allTouchstones.filter((t) => t.id !== touchstone.id && !(touchstone.relatedTouchstoneIds || []).includes(t.id) && t.category !== "rejected")}
-            search={relateSearch}
-            setSearch={setRelateSearch}
-            onSelect={(target) => {
-              onRelateTouchstone(touchstone.id, target.id);
-              setRelateOpen(false);
-            }}
-          />
+        {h.relateOpen && onRelateTouchstone && (
+          <TouchstonePicker accentColor="#e599f7" header="Link a touchstone that often comes right before or after this one in your sets."
+            targets={allTouchstones.filter((t) => t.id !== touchstone.id && t.category !== "rejected")}
+            linkedIds={touchstone.relatedTouchstoneIds || []}
+            search={h.relateSearch} setSearch={h.setRelateSearch}
+            onSelect={(target) => { onRelateTouchstone(touchstone.id, target.id); h.setRelateOpen(false); }} />
         )}
 
-        {renamePending && !renamePending.loading && renamePending.suggested != null && (
-          <div className="touchstone-detail-33baa7">
-            <input className="touchstone-detail-fbd695" type="text" value={renamePending.suggested} onChange={(e) => setRenamePending((p) => ({ ...p, suggested: e.target.value }))} onKeyDown={(e) => { if (e.key === "Enter") confirmRename(); else if (e.key === "Escape") setRenamePending(null); }} autoFocus />
-            <button className="touchstone-detail-cec28f" onClick={confirmRename}>OK</button>
-            <button className="touchstone-detail-fff8cc" onClick={() => setRenamePending(null)}>Cancel</button>
+        {touchstone.autofixResume && !llm.running && cpJob !== "running" && (
+          <div className="tsd-overlap">
+            <span>An Autofix ({touchstone.autofixResume.provider}) stopped at <b>{STEP_TITLE[touchstone.autofixResume.step] || touchstone.autofixResume.step}</b>
+              {touchstone.autofixResume.at ? ` (${new Date(touchstone.autofixResume.at).toLocaleTimeString()})` : ""}. What it finished is kept.</span>
+            <span className="tsd-inline">
+              <button className="ts-btn small auto" onClick={llm.resumeAutofix}>Resume</button>
+              <button className="ts-btn small ghost" onClick={llm.discardAutofix}>Discard</button>
+            </span>
           </div>
         )}
 
-      </div>
+        {cpJob === "running" && !llm.running && (
+          <div className="tsd-panel running"><span className="tsd-spinner" aria-hidden="true" /> An Autofix is running on this touchstone (started earlier) — results land here when it's done.</div>
+        )}
 
+        {llm.running && (
+          <div className="tsd-panel running">
+            <span className="tsd-spinner" aria-hidden="true" />
+            <b>{TASK_LABELS[llm.running.task]}</b> <span className="ts-muted">{llm.running.message}</span>
+            <Elapsed since={llm.running.startedAt} />
+          </div>
+        )}
+
+        {llm.paste && (
+          <div className="tsd-panel">
+            <div className="tsd-inline spread">
+              <b>{TASK_LABELS[llm.paste.task]}{llm.paste.stepName && llm.paste.task === "autofix" ? ` — step: ${llm.paste.stepName}` : ""} · copy & paste</b>
+              <button className="ts-btn small ghost" onClick={() => llm.setPaste(null)}>Cancel</button>
+            </div>
+            {(llm.paste.steps || []).length > 0 && <StepList steps={llm.paste.steps} />}
+            <div className="ts-muted">
+              {llm.paste.copied ? "This step's prompt is on your clipboard." : "Copy this step's prompt."}{" "}
+              Paste it into your LLM{llm.paste.task === "autofix" ? " — keep using the same chat for every step —" : ""} then paste its whole reply below.
+            </div>
+            <div className="tsd-inline">
+              <button className="ts-btn small" onClick={async () => { try { await navigator.clipboard.writeText(llm.paste.prompt); llm.setPaste((p) => ({ ...p, copied: true })); } catch { /* ignore */ } }}>
+                Copy prompt again
+              </button>
+              <details className="tsd-details"><summary>Show prompt ({(llm.paste.prompt || "").length} chars)</summary>
+                <textarea className="tsd-textarea" readOnly value={llm.paste.prompt || ""} onFocus={(e) => e.target.select()} />
+              </details>
+            </div>
+            <textarea className="tsd-textarea" value={llm.paste.text} autoFocus placeholder="Paste the reply here (JSON, code block and all)…"
+              onChange={(e) => llm.setPaste((p) => ({ ...p, text: e.target.value }))} />
+            <div className="tsd-inline">
+              <button className="ts-btn primary" onClick={llm.submitPaste} disabled={!llm.paste.text.trim()}>Apply reply</button>
+            </div>
+          </div>
+        )}
+
+        {llm.report && <ReportPanel report={llm.report} onClose={() => llm.setReport(null)} onNavigate={onNavigateToTouchstone} />}
+
+        <Suggestions touchstone={touchstone} allTouchstones={allTouchstones} processing={processing}
+          onMerge={onMergeTouchstone} onRelate={onRelateTouchstone} onNavigate={onNavigateToTouchstone}
+          onAddToTouchstone={onAddToTouchstone} onRemoveInstance={onRemoveInstance} bitById={bitById}
+          onDismiss={(id) => onUpdateTouchstoneEdits?.(touchstone.id, { autofixSuggestions: (touchstone.autofixSuggestions || []).filter((x) => x.touchstoneId !== id) })} />
+      </header>
+
+      {/* ── What the bit is ── */}
       <TouchstoneIdealText touchstone={touchstone} onUpdateTouchstoneEdits={onUpdateTouchstoneEdits} />
 
-      {/* Word Corrections */}
-      {onUpdateTouchstoneEdits && (
-        <div className="card touchstone-detail-4ecc56">
-          <div className="touchstone-detail-8d7976">
-            <div className="touchstone-detail-19f36a">
-              Word Corrections {corrections.length > 0 && `(${corrections.length})`}
-            </div>
-            <button className="touchstone-detail-c599a0"
-              onClick={() => setCorrectionsOpen(!correctionsOpen)}
-              style={{ color: correctionsOpen ? "#4ecdc4" : "#888" }}
-            >
-              {correctionsOpen ? "Hide" : corrections.length > 0 ? "Edit" : "Add"}
+      <section className="tsd-section">
+        <div className="tsd-section-head">
+          <h3>Why matched</h3>
+          {touchstone.center?.by && <span className="ts-muted">center set by {touchstone.center.by}</span>}
+        </div>
+        {touchstone.center?.premise && (
+          <div className="tsd-center">
+            <div><span className="ts-section-label">Premise</span> {touchstone.center.premise}</div>
+            {touchstone.center.punchline && <div><span className="ts-section-label">Punchline</span> {touchstone.center.punchline}</div>}
+          </div>
+        )}
+        {userReasons.length + llmReasons.length === 0 && <div className="ts-muted">No reasons yet.</div>}
+        <ul className="tsd-reasons">
+          {userReasons.map((r, i) => (
+            <li key={`u-${i}`} className="user">
+              <span className="ts-flag">yours</span><span>{r}</span>
+              {onUpdateTouchstoneEdits && <button className="tsd-x" onClick={() => h.removeReason(r, -1)} title="Remove your reason">×</button>}
+            </li>
+          ))}
+          {llmReasons.map((r, i) => (
+            <li key={`l-${i}`}>
+              <span>{r}</span>
+              {onUpdateTouchstoneEdits && <button className="tsd-x" onClick={() => h.removeReason(r, i)} title="Remove (won't come back on refresh)">×</button>}
+            </li>
+          ))}
+        </ul>
+        {onUpdateTouchstoneEdits && (
+          <div className="tsd-inline">
+            <input className="tsd-input grow" value={h.newReason} onChange={(e) => h.setNewReason(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") h.addUserReason(); }} placeholder="Add your own reason these belong together…" />
+            <button className="ts-btn" onClick={h.addUserReason} disabled={!h.newReason.trim()}>Add</button>
+          </div>
+        )}
+        {rejectedReasons.length > 0 && (
+          <details className="tsd-details" open={h.rejectedReasonsOpen} onToggle={(e) => h.setRejectedReasonsOpen(e.currentTarget.open)}>
+            <summary>Removed reasons ({rejectedReasons.length})</summary>
+            {rejectedReasons.map((r, i) => (
+              <div key={i} className="tsd-inline spread removed">
+                <span>{r}</span>
+                <button className="ts-btn small ghost" onClick={() => h.unRejectReason(r)} title="Allow this reason to be regenerated">undo</button>
+              </div>
+            ))}
+          </details>
+        )}
+      </section>
+
+      {/* ── Every performance ── */}
+      <section className="tsd-section">
+        <div className="tsd-section-head">
+          <h3>Performances <span className="mono ts-muted">{fitFilter ? `${performances.length} of ${instances.length}` : instances.length}</span></h3>
+          <span className="tsd-inline">
+            {fitFilter && (
+              <button className="ts-btn small ghost" onClick={() => setFitFilter(null)}>
+                {COMMUNION_STATUS_CONFIG[fitFilter].label} only ✕
+              </button>
+            )}
+            <label className="ts-muted">Sort
+              <select className="ts-select" value={perfSort} onChange={(e) => setPerfSort(e.target.value)}>
+                {Object.entries(PERF_SORTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+            </label>
+            <button className="ts-btn small" onClick={() => setExpandedInstances(allOpen ? new Set() : new Set(performances.map((r) => r.inst.bitId)))}>
+              {allOpen ? "Hide all text" : "Show all text"}
             </button>
-          </div>
-          {corrections.length > 0 && !correctionsOpen && (
-            <div className="touchstone-detail-1a1daa">
-              {corrections.map((c, i) => (
-                <span className="touchstone-detail-312d9b" key={i}>
-                  {c.from} &rarr; {c.to}
-                </span>
-              ))}
-            </div>
-          )}
-          {correctionsOpen && (
-            <div>
-              {corrections.map((c, i) => (
-                <div className="touchstone-detail-4ff531" key={i}>
-                  <span className="touchstone-detail-ffc81f">{c.from}</span>
-                  <span className="touchstone-detail-f14e35">&rarr;</span>
-                  <span className="touchstone-detail-9a92f8">{c.to}</span>
-                  <button className="touchstone-detail-8de2c9"
-                    onClick={() => removeCorrection(i)}
-                  >
-                    &times;
-                  </button>
-                </div>
-              ))}
-              <div className="touchstone-detail-86f2e3">
-                <input className="touchstone-detail-c70e58"
-                  type="text"
-                  value={newCorrFrom}
-                  onChange={(e) => setNewCorrFrom(e.target.value)}
-                  placeholder="Wrong word"
-                />
-                <span className="touchstone-detail-33ea33">&rarr;</span>
-                <input className="touchstone-detail-d82fb6"
-                  type="text"
-                  value={newCorrTo}
-                  onChange={(e) => setNewCorrTo(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === "Enter") addCorrection(); }}
-                  placeholder="Correct word"
-                />
-                <button className="touchstone-detail-5fb871"
-                  onClick={addCorrection}
-                  disabled={!newCorrFrom.trim() || !newCorrTo.trim()}
-                  style={{ background: newCorrFrom.trim() && newCorrTo.trim() ? "#4ecdc422" : "none", color: newCorrFrom.trim() && newCorrTo.trim() ? "#4ecdc4" : "#555", cursor: newCorrFrom.trim() && newCorrTo.trim() ? "pointer" : "default" }}
-                >
-                  Add
-                </button>
-              </div>
-              <div className="touchstone-detail-5495de">
-                Corrections are applied when sending text to the LLM and when displaying instance text.
-              </div>
-            </div>
-          )}
+          </span>
         </div>
-      )}
 
-      {/* Match details & reasoning */}
-      <div className="card touchstone-detail-4ecc56">
-          {(() => {
-            const liveSameBit = instances.filter((i) => i.relationship === "same_bit").length;
-            const liveEvolved = instances.filter((i) => i.relationship === "evolved").length;
-            const liveRelated = instances.filter((i) => i.relationship === "related").length;
-            const liveCallback = instances.filter((i) => i.relationship === "callback").length;
-            const hasDetails = liveSameBit > 0 || liveEvolved > 0 || liveRelated > 0 || liveCallback > 0;
-            if (!hasDetails) return null;
+        <div className="tsd-perfs">
+          {performances.map(({ inst, bit }) => {
+            const open = expandedInstances.has(inst.bitId);
+            const isCore = coreIds.has(inst.bitId);
+            const fit = inst.communionStatus || "purgatory";
+            const fitCfg = COMMUNION_STATUS_CONFIG[fit] || COMMUNION_STATUS_CONFIG.purgatory;
+            const relColor = REL_COLOR[inst.relationship] || "#888";
+            const pct = instancePct(inst);
             return (
-              <>
-                <div className="touchstone-detail-ddae00">Match Details</div>
-                <div className="touchstone-detail-333920">
-                  {liveSameBit > 0 && <div>{liveSameBit} same-bit match{liveSameBit > 1 ? "es" : ""}</div>}
-                  {liveEvolved > 0 && <div>{liveEvolved} evolved version{liveEvolved > 1 ? "s" : ""}</div>}
-                  {liveRelated > 0 && <div>{liveRelated} related match{liveRelated > 1 ? "es" : ""}</div>}
-                  {liveCallback > 0 && <div>{liveCallback} callback{liveCallback > 1 ? "s" : ""}</div>}
-                </div>
-              </>
-            );
-          })()}
-          <div style={{ marginTop: instances.length > 0 ? 10 : 0, borderTop: instances.length > 0 ? "1px solid #1a1a2a" : "none", paddingTop: instances.length > 0 ? 8 : 0 }}>
-            <div className="touchstone-detail-c7e44a">
-              <span className="touchstone-detail-a842f3">Why matched:</span>
-              <div className="touchstone-detail-d2f87c">
-                {onRefreshReasons && instances.length >= 2 && (
-                  <button className="touchstone-detail-d3c1a5"
-                    onClick={() => onRefreshReasons(touchstone.id)}
-                    disabled={processing}
-                    style={{ color: processing ? "#555" : "#c4b5fd", cursor: processing ? "default" : "pointer" }}
-                  >
-                    Refresh
-                  </button>
-                )}
-              </div>
-            </div>
-            {(() => {
-              const llmReasons = (touchstone.matchInfo?.reasons || []).filter((r) => !userReasons.includes(r));
-              const llmSlots = Math.max(0, 6 - userReasons.length);
-              const displayLlm = llmReasons.slice(0, llmSlots);
-              return (
-                <>
-                  {userReasons.map((reason, idx) => (
-                    <div className="touchstone-detail-9155df" key={`u-${idx}`}>
-                      <div className="touchstone-detail-c3f49d">
-                        <span className="touchstone-detail-a84488">USER</span>
-                        {reason}
-                      </div>
-                      {onUpdateTouchstoneEdits && (
-                        <button className="touchstone-detail-229685"
-                          onClick={() => removeReason(reason, -1)}
-                          title="Remove your reason"
-                        >
-                          &times;
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                  {displayLlm.map((reason, idx) => (
-                    <div className="touchstone-detail-9155df" key={`l-${idx}`}>
-                      <div className="touchstone-detail-5ab6bd">
-                        {reason}
-                      </div>
-                      {onUpdateTouchstoneEdits && (
-                        <button className="touchstone-detail-229685"
-                          onClick={() => removeReason(reason, idx)}
-                          title="Remove this reason (won't come back on refresh)"
-                        >
-                          &times;
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </>
-              );
-            })()}
-            {/* Add reason */}
-            {onUpdateTouchstoneEdits && (
-              <div className="touchstone-detail-86f2e3">
-                <input className="touchstone-detail-ecba24"
-                  type="text"
-                  value={newReason}
-                  onChange={(e) => setNewReason(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === "Enter") addUserReason(); }}
-                  placeholder="Add your own matching rationale..."
-                />
-                <button className="touchstone-detail-32b528"
-                  onClick={addUserReason}
-                  disabled={!newReason.trim()}
-                  style={{ background: newReason.trim() ? "#ffa94d22" : "none", color: newReason.trim() ? "#ffa94d" : "#555", cursor: newReason.trim() ? "pointer" : "default" }}
-                >
-                  Add
-                </button>
-              </div>
-            )}
-            {/* Show rejected reasons so user can un-reject — collapsed by default */}
-            {rejectedReasons.length > 0 && (
-              <div className="touchstone-detail-36ca0a">
-                <div className="touchstone-detail-19825c"
-                  onClick={() => setRejectedReasonsOpen(!rejectedReasonsOpen)}
-                >
-                  <span>{rejectedReasonsOpen ? "▾" : "▸"}</span>
-                  Rejected reasons ({rejectedReasons.length})
-                </div>
-                {rejectedReasonsOpen && rejectedReasons.map((reason, idx) => (
-                  <div className="touchstone-detail-8e1ce1" key={idx}>
-                    <div className="touchstone-detail-0db475">{reason}</div>
-                    <button className="touchstone-detail-dd9514"
-                      onClick={() => unRejectReason(reason)}
-                      title="Allow this reason to be regenerated"
-                    >
-                      undo
+              <div key={inst.bitId} className={`tsd-perf ${isCore ? "core" : ""} ${open ? "open" : ""}`}>
+                <div className="tsd-perf-row" onClick={() => h.toggleExpand(inst.bitId)} title={open ? "Hide text" : "Show text"}>
+                  {onToggleCoreBit ? (
+                    <button className={`tsd-star ${isCore ? "on" : ""}`} aria-pressed={isCore}
+                      onClick={(e) => { e.stopPropagation(); onToggleCoreBit(touchstone.id, inst.bitId); }}
+                      title={isCore ? "Core bit (anchor for prune/score) — click to unmark" : "Mark as a core bit (anchor for prune/score)"}>
+                      {isCore ? "★" : "☆"}
                     </button>
+                  ) : <span className="tsd-star" />}
+                  <span className="mono tsd-perf-num">#{inst.instanceNumber}</span>
+                  <div className="tsd-perf-body">
+                    <div className="tsd-perf-title">
+                      {applyCorrections(bit.title)}
+                      {inst.externalVerdict && (
+                        <span className={`ts-flag ${inst.externalVerdict.accepted === false || inst.externalVerdict.status === "damned" ? "warn" : "ok"} tsd-ext`}
+                          title={`Judged by ${inst.externalVerdict.provider} (${inst.externalVerdict.kind === "verify" ? "why matched" : "commune"})${inst.externalVerdict.reasoning ? `: ${inst.externalVerdict.reasoning}` : ""} — local passes leave it alone`}>
+                          {inst.externalVerdict.provider}{inst.externalVerdict.score != null ? ` ${inst.externalVerdict.score}` : ""}
+                        </span>
+                      )}
+                    </div>
+                    <div className="tsd-perf-sub">
+                      <StyledFilename sourceFile={bit.sourceFile} />
+                      {!open && bit.summary && <span className="tsd-perf-summary">{applyCorrections(bit.summary)}</span>}
+                    </div>
                   </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-
-      {/* Flow Neighbors (collapsed) */}
-      {(() => {
-        const relatedIds = touchstone.relatedTouchstoneIds || [];
-        if (relatedIds.length === 0) return null;
-        const relatedTs = relatedIds.map(id => allTouchstones.find(t => t.id === id)).filter(Boolean);
-        if (relatedTs.length === 0) return null;
-        return (
-          <div className="card touchstone-detail-4ecc56">
-            <div className="touchstone-detail-1fbf2f"
-              onClick={() => setFlowNeighborsOpen(!flowNeighborsOpen)}
-            >
-              <div className="touchstone-detail-aa5b7b">
-                Flow Neighbors ({relatedTs.length})
-              </div>
-              <span className="touchstone-detail-a8d81f">{flowNeighborsOpen ? "▾" : "▸"}</span>
-            </div>
-            {flowNeighborsOpen && (
-              <div className="touchstone-detail-36ca0a">
-                {relatedTs.map(rt => (
-                  <div className="touchstone-detail-9a3cde"
-                    key={rt.id}
-                    onClick={() => onNavigateToTouchstone?.(rt.id)}
-                    onMouseEnter={e => { e.currentTarget.style.borderColor = "#e599f7"; }}
-                    onMouseLeave={e => { e.currentTarget.style.borderColor = "#1a1a2a"; }}
-                  >
-                    <span className="touchstone-detail-3c5577">
-                      <KeywordBadge keyword={rt.keyword} />
-                      {rt.name}
-                    </span>
-                    <span className="touchstone-detail-db3f98" style={{ background: rt.category === "confirmed" ? "#51cf6618" : "#ffa94d18", color: rt.category === "confirmed" ? "#51cf66" : "#ffa94d" }}>
-                      {rt.category}
-                    </span>
-                    {onUnrelateTouchstone && (
-                      <button className="touchstone-detail-ca24d7"
-                        onClick={(e) => { e.stopPropagation(); onUnrelateTouchstone(touchstone.id, rt.id); }}
-                        title="Unlink flow neighbor"
-                      >
-                        &times;
-                      </button>
+                  <div className="tsd-perf-controls" onClick={(e) => e.stopPropagation()}>
+                    <select className="tsd-pill-select" value={inst.relationship || "matched"} title="How this performance relates to the bit"
+                      onChange={(e) => onUpdateInstanceRelationship?.(touchstone.id, inst.bitId, e.target.value)}
+                      style={{ color: relColor, borderColor: `${relColor}55`, background: `${relColor}14` }}>
+                      {RELATIONSHIP_OPTIONS.map((o) => <option key={o} value={o}>{o.replace("_", " ")}</option>)}
+                    </select>
+                    {onSaintInstance && (
+                      <select className="tsd-pill-select" value={fit} title="Fit grade"
+                        onChange={(e) => onSaintInstance(touchstone.id, inst.bitId, e.target.value)}
+                        style={{ color: fitCfg.color, borderColor: fitCfg.border, background: fitCfg.bg }}>
+                        {Object.entries(COMMUNION_STATUS_CONFIG).map(([k, v]) => <option key={k} value={k}>{v.icon} {v.label}</option>)}
+                      </select>
+                    )}
+                    <span className="mono tsd-perf-pct" style={{ color: pct ? pctColor(pct) : undefined }}>{pct ? `${pct}%` : "—"}</span>
+                    <button className="ts-btn small" onClick={() => onSelectBit(bit)} title="Open the bit">Detail</button>
+                    {onGoToMix && <button className="ts-btn small" onClick={() => onGoToMix(bit)} title="Open in the transcript mixer">Mix</button>}
+                    {onRemoveInstance && instances.length > 1 && (
+                      <button className="ts-icon-btn bad" aria-label="Remove from touchstone" title="Remove from this touchstone"
+                        onClick={() => { if (window.confirm(`Remove "${bit.title}" from this touchstone?`)) onRemoveInstance(touchstone.id, inst.bitId); }}>✕</button>
                     )}
                   </div>
-                ))}
-              </div>
-            )}
-          </div>
-        );
-      })()}
-
-      {/* Matched notes (collapsed) */}
-      {(() => {
-        const matchedNotes = (notes || []).filter(n => n.matchedTouchstoneId === touchstone.id);
-        if (matchedNotes.length === 0) return null;
-        return (
-          <div className="card touchstone-detail-4ecc56">
-            <div className="touchstone-detail-1fbf2f"
-              onClick={() => setMatchedNotesOpen(!matchedNotesOpen)}
-            >
-              <div className="touchstone-detail-19f36a">
-                Notes ({matchedNotes.length})
-              </div>
-              <span className="touchstone-detail-a8d81f">{matchedNotesOpen ? "▾" : "▸"}</span>
-            </div>
-            {matchedNotesOpen && matchedNotes.map(note => (
-              <div className="touchstone-detail-34521e"
-                key={note.id}
-                onClick={() => onGoToNote?.(note)}
-                style={{ cursor: onGoToNote ? "pointer" : "default" }}
-                onMouseEnter={e => { e.currentTarget.style.borderColor = "#da77f2"; }}
-                onMouseLeave={e => { e.currentTarget.style.borderColor = "#1a1a2a"; }}
-              >
-                <div className="touchstone-detail-c779fa">
-                  <span className="touchstone-detail-fe9786">
-                    {note.title || "Untitled"}
-                  </span>
-                  {(note.tags || []).length > 0 && (
-                    <span className="touchstone-detail-65fbed">
-                      {note.tags[0]}
-                    </span>
-                  )}
-                  <span className="touchstone-detail-2e3b80">
-                    {note.source}
-                  </span>
-                  {note.matchScore != null && (
-                    <span className="touchstone-detail-d966af">
-                      {Math.round(note.matchScore * 100)}%
-                    </span>
-                  )}
                 </div>
-                {note.text && (
-                  <div className="touchstone-detail-71bbbf">
-                    {note.text}
+                {open && (
+                  <div className="tsd-perf-open">
+                    {bit.summary && <div className="tsd-perf-summary-full">{applyCorrections(bit.summary)}</div>}
+                    {(inst.externalVerdict?.reasoning || inst.communionReasoning) && (
+                      <div className="tsd-perf-verdict">
+                        <span className="ts-section-label">{inst.externalVerdict?.reasoning ? `${inst.externalVerdict.provider} verdict` : "Fit reasoning"}</span>{" "}
+                        {inst.externalVerdict?.reasoning || inst.communionReasoning}
+                      </div>
+                    )}
+                    {bit.fullText && <div className="tsd-perf-text">{applyCorrections(bit.fullText)}</div>}
                   </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* ── Connections & corrections ── */}
+      <div className="tsd-more">
+        {onUpdateTouchstoneEdits && (
+          <details className="tsd-section tsd-details" open={h.correctionsOpen} onToggle={(e) => h.setCorrectionsOpen(e.currentTarget.open)}>
+            <summary>
+              <h3>Word corrections <span className="mono ts-muted">{corrections.length}</span></h3>
+              {!h.correctionsOpen && corrections.length > 0 && (
+                <span className="tsd-inline wrap">{corrections.map((c, i) => <span key={i} className="ts-flag">{c.from} → {c.to}</span>)}</span>
+              )}
+            </summary>
+            {corrections.map((c, i) => (
+              <div className="tsd-inline" key={i}>
+                <span className="tsd-strike">{c.from}</span><span className="ts-muted">→</span><span className="tsd-fixed">{c.to}</span>
+                <button className="tsd-x" onClick={() => h.removeCorrection(i)} aria-label="Remove correction">×</button>
+              </div>
+            ))}
+            <div className="tsd-inline">
+              <input className="tsd-input" value={h.newCorrFrom} onChange={(e) => h.setNewCorrFrom(e.target.value)} placeholder="Wrong word" />
+              <span className="ts-muted">→</span>
+              <input className="tsd-input" value={h.newCorrTo} onChange={(e) => h.setNewCorrTo(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") h.addCorrection(); }} placeholder="Correct word" />
+              <button className="ts-btn" onClick={h.addCorrection} disabled={!h.newCorrFrom.trim() || !h.newCorrTo.trim()}>Add</button>
+            </div>
+            <div className="ts-muted">Applied to the text shown here and to text sent to the LLM.</div>
+          </details>
+        )}
+
+        {relatedTs.length > 0 && (
+          <details className="tsd-section tsd-details" open={h.flowNeighborsOpen} onToggle={(e) => h.setFlowNeighborsOpen(e.currentTarget.open)}>
+            <summary><h3>Flow neighbors <span className="mono ts-muted">{relatedTs.length}</span></h3></summary>
+            {relatedTs.map((rt) => (
+              <div key={rt.id} className="tsd-link-row" onClick={() => onNavigateToTouchstone?.(rt.id)}>
+                <span className="ts-row-name"><KeywordBadge keyword={rt.keyword} /><span>{rt.name}</span></span>
+                <span className={`tsd-status small ${rt.category}`}>{rt.category}</span>
+                {onUnrelateTouchstone && (
+                  <button className="tsd-x" onClick={(e) => { e.stopPropagation(); onUnrelateTouchstone(touchstone.id, rt.id); }} title="Unlink flow neighbor">×</button>
                 )}
               </div>
             ))}
-          </div>
-        );
-      })()}
+          </details>
+        )}
 
-      {/* Instances */}
-      <div className="touchstone-detail-045aac">
-        <div className="touchstone-detail-ddae00">
-          Instances ({instances.length})
-        </div>
-
-        {[...instances].sort((a, b) => {
-          const aCore = (touchstone.coreBitIds || []).includes(a.bitId) ? 1 : 0;
-          const bCore = (touchstone.coreBitIds || []).includes(b.bitId) ? 1 : 0;
-          return bCore - aCore;
-        }).map((instance) => {
-          const bit = bits.find((b) => b.id === instance.bitId);
-          if (!bit) return null;
-          const isExpanded = expandedInstances.has(instance.bitId);
-          const isCore = (touchstone.coreBitIds || []).includes(instance.bitId);
-
-          const relColor = { same_bit: "#51cf66", evolved: "#ffa94d", related: "#4ecdc4", callback: "#cc5de8", "tag-on": "#74c0fc" }[instance.relationship] || "#888";
-
-          return (
-            <div key={instance.bitId} className="card touchstone-detail-ae8966" style={{ borderLeft: isCore ? "3px solid #ffd43b" : "3px solid transparent" }}>
-              {/* Top row: action buttons */}
-              <div className="touchstone-detail-2898cf">
-                <div className="touchstone-detail-d4b45f">
-                  <button className="touchstone-detail-34e707" onClick={() => onSelectBit(bit)}>Detail</button>
-                  {onGoToMix && (
-                    <button className="touchstone-detail-f38113" onClick={() => onGoToMix(bit)}>Mix</button>
-                  )}
-                  <button className="touchstone-detail-e79a1a" onClick={() => toggleExpand(instance.bitId)} style={{ background: isExpanded ? "#252538" : "none", color: isExpanded ? "#4ecdc4" : "#888" }}>
-                    {isExpanded ? "Hide" : "Text"}
-                  </button>
+        {matchedNotes.length > 0 && (
+          <details className="tsd-section tsd-details" open={h.matchedNotesOpen} onToggle={(e) => h.setMatchedNotesOpen(e.currentTarget.open)}>
+            <summary><h3>Notes <span className="mono ts-muted">{matchedNotes.length}</span></h3></summary>
+            {matchedNotes.map((note) => (
+              <div key={note.id} className="tsd-link-row note" onClick={() => onGoToNote?.(note)} style={{ cursor: onGoToNote ? "pointer" : "default" }}>
+                <div className="tsd-inline wrap">
+                  <b>{note.title || "Untitled"}</b>
+                  {(note.tags || []).length > 0 && <span className="ts-flag">{note.tags[0]}</span>}
+                  <span className="ts-muted">{note.source}</span>
+                  {note.matchScore != null && <span className="mono ts-muted">{Math.round(note.matchScore * 100)}%</span>}
                 </div>
-                <div className="touchstone-detail-d4b45f">
-                  {/* Relationship selector */}
-                  <select className="touchstone-detail-8ca15e"
-                    value={instance.relationship || "matched"}
-                    onChange={(e) => {
-                      onUpdateInstanceRelationship?.(touchstone.id, instance.bitId, e.target.value);
-                    }}
-                    onClick={(e) => e.stopPropagation()}
-                    style={{ background: `${relColor}18`, color: relColor, border: `1px solid ${relColor}44`, borderRadius: 4 }}
-                  >
-                    {RELATIONSHIP_OPTIONS.map((opt) => (
-                      <option key={opt} value={opt}>{opt.replace("_", " ")}</option>
-                    ))}
-                  </select>
-                  {/* Communion status selector */}
-                  {onSaintInstance && (() => {
-                    const cs = instance.communionStatus || 'purgatory';
-                    const cfg = COMMUNION_STATUS_CONFIG[cs] || COMMUNION_STATUS_CONFIG.purgatory;
-                    return (
-                      <select className="touchstone-detail-8ca15e"
-                        value={cs}
-                        onChange={(e) => onSaintInstance(touchstone.id, instance.bitId, e.target.value)}
-                        onClick={(e) => e.stopPropagation()}
-                        style={{ background: `${cfg.bg}`, color: cfg.color, border: `1px solid ${cfg.border}`, borderRadius: 4 }}
-                      >
-                        {Object.entries(COMMUNION_STATUS_CONFIG).map(([key, val]) => (
-                          <option key={key} value={key}>{val.icon} {val.label}</option>
-                        ))}
-                      </select>
-                    );
-                  })()}
-                  {(instance.matchPercentage || instance.confidence) > 0 && <span className="touchstone-detail-a8d81f">{Math.round(instance.matchPercentage || (instance.confidence * 100))}%</span>}
-                  {onRemoveInstance && instances.length > 1 && (
-                    <button className="touchstone-detail-430b8c"
-                      onClick={() => { if (window.confirm(`Remove "${bit.title}" from this touchstone?`)) onRemoveInstance(touchstone.id, instance.bitId); }}
-                    >
-                      &times;
-                    </button>
-                  )}
-                </div>
+                {note.text && <div className="tsd-note-text">{note.text}</div>}
               </div>
-              {/* Content */}
-              <div>
-                <div className="touchstone-detail-a7853e">
-                  <span>#{instance.instanceNumber} — {applyCorrections(bit.title)}</span>
-                  {onToggleCoreBit && (
-                    <button className="touchstone-detail-074ce8"
-                      onClick={(e) => { e.stopPropagation(); onToggleCoreBit(touchstone.id, instance.bitId); }}
-                      title={isCore ? "Remove from core bits" : "Mark as core bit (anchor for prune/commune)"}
-                      style={{ borderRadius: 3, background: isCore ? "#ffd43b22" : "none", color: isCore ? "#ffd43b" : "#555", border: `1px solid ${isCore ? "#ffd43b44" : "#333"}` }}
-                    >
-                      Core
-                    </button>
-                  )}
-                </div>
-                <div className="touchstone-detail-622bc2"><StyledFilename sourceFile={bit.sourceFile} /></div>
-                {bit.summary && <div className="touchstone-detail-2ac51b">{applyCorrections(bit.summary)}</div>}
-              </div>
-
-              {isExpanded && bit.fullText && (
-                <div className="touchstone-detail-0fd5fb">
-                  {applyCorrections(bit.fullText)}
-                </div>
-              )}
-            </div>
-          );
-        })}
+            ))}
+          </details>
+        )}
       </div>
-    </div>
+    </article>
   );
 }

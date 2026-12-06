@@ -1,7 +1,11 @@
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
-import { useHashParam } from "../../shared/useHashParam";
+import { useHashParam, useHashParamSet } from "../../shared/useHashParam";
 import { embedText } from "../../engine/embeddings";
+import { classifyNoteGenres, classifyNoteKinds, getGenres, matchNotes, watchJob } from "../../api/jobs";
+import { KIND_RANK } from "./noteKinds";
+import { loadProviderPref, providerBody, saveProviderPref } from "../../shared/llmProviders";
 import { searchTouchstones } from "../../shared/touchstoneSearch";
+import { requestVaultSync } from "../../app/useVaultLiveSync";
 
 export function useNotesTab({
   notes, touchstones, topics, embeddingStore, embeddingModel,
@@ -10,15 +14,34 @@ export function useNotesTab({
   initialNoteNav, onConsumeNoteNav, onGoToTouchstone,
 }) {
   const [search, setSearch] = useHashParam("ns", "");
-  const [genFilter, setGenFilter] = useHashParam("ng", "all");
-  const [sourceFilter, setSourceFilter] = useHashParam("nso", "all");
-  const [tagFilter, setTagFilter] = useHashParam("ntg", "all");
-  const [categoryFilter, setCategoryFilter] = useHashParam("nc", "all");
-  const [heartFilter, setHeartFilter] = useHashParam("nh", false);
-  const [noHeartFilter, setNoHeartFilter] = useHashParam("nxh", false);
-  const [noCategoryFilter, setNoCategoryFilter] = useHashParam("nxc", false);
+  // Filters: each section of the filter panel is a set of picked values; how they combine is
+  // the filter mode (below).
+  const [sourceSet, setSourceSet] = useHashParamSet("nsrc");     // clickup | keep | journal
+  const [listSetRaw, setListSetRaw] = useHashParamSet("nls");    // list names (URI-encoded) | (unlisted)
+  const [purposeSet, setPurposeSet] = useHashParamSet("npu");    // set | category | project | prompts | misc | _none
+  const [statusSet, setStatusSet] = useHashParamSet("nst");      // hearted | notHearted | linked | unlinked
+  const [kindSet, setKindSet] = useHashParamSet("nkd");          // a kind | unsorted
+  const [genreSet, setGenreSet] = useHashParamSet("ngs");        // category id | genre id | _none
+  const listSet = useMemo(() => new Set([...listSetRaw].map((x) => { try { return decodeURIComponent(x); } catch { return x; } })), [listSetRaw]);
+  const setListSet = useCallback((next) => setListSetRaw(new Set([...next].map(encodeURIComponent))), [setListSetRaw]);
+  /** Toggle one value in a filter set. */
+  const toggleIn = (setter, cur, v) => { const n = new Set(cur); if (n.has(v)) n.delete(v); else n.add(v); setter(n); };
+  // Single-value views of the sets, for the parts that work on one list / one source
+  const tagFilter = listSet.size === 1 ? [...listSet][0] : "all";
+  const setTagFilter = useCallback((v) => setListSet(v && v !== "all" ? new Set([v]) : new Set()), [setListSet]);
+  const sourceFilter = sourceSet.size === 1 ? [...sourceSet][0] : "all";
+  const setSourceFilter = useCallback((v) => setSourceSet(v && v !== "all" ? new Set([v]) : new Set()), [setSourceSet]);
+  const genFilter = "all";
   const [journalSortDir, setJournalSortDir] = useHashParam("njd", "desc");
-  const [page, setPage] = useHashParam("np", 0);
+  // Note kinds & genres
+  const [sortBy, setSortBy] = useHashParam("nsort", "recent");       // recent | kind | length | genre | unsure
+  const [aiProvider, setAiProviderRaw] = useState(() => loadProviderPref("topix.noteAiProvider"));
+  const setAiProvider = (v) => { setAiProviderRaw(v); saveProviderPref("topix.noteAiProvider", v); };
+  const [aiRunning, setAiRunning] = useState(null);
+  const [aiResult, setAiResult] = useState(null);
+  const [genreCatalog, setGenreCatalog] = useState(null);
+  // Infinite scroll: how many chunks of PAGE_SIZE are shown (0 = the first); filters reset it
+  const [page, setPage] = useState(0);
   const [expanded, setExpanded] = useState(null);
   const [status, setStatus] = useState("");
   const [importing, setImporting] = useState(null);
@@ -35,7 +58,6 @@ export function useNotesTab({
   const [dragFromIdx, setDragFromIdx] = useState(null);
   const [dropGapIdx, setDropGapIdx] = useState(null);
   const [settling, setSettling] = useState(false);
-  const [listCategoryFilter, setListCategoryFilter] = useHashParam("nlc", "all");
   const cardRefsMap = useRef({}); // noteId -> DOM element
   const prevRectsRef = useRef({}); // noteId -> DOMRect snapshot before reorder
   const renameInputRef = useRef(null);
@@ -44,8 +66,9 @@ export function useNotesTab({
   const PAGE_SIZE = 100;
 
   useEffect(() => {
+    // Re-read once the vault has loaded (the tab can open before it) and when notes change
     if (onLoadListMeta) onLoadListMeta().then(m => setListMeta(m || {}));
-  }, [onLoadListMeta]);
+  }, [onLoadListMeta, notes.length > 0]);
 
   // Handle cross-tab navigation to a note's list
   useEffect(() => {
@@ -125,59 +148,180 @@ export function useNotesTab({
     return cat || null;
   }, [listMeta]);
 
+  /** When a note was last touched: its last edit, or the day it was written, whichever is later. */
+  const recency = (n) => Math.max(n.editedAt || 0, (n.date && Date.parse(n.date)) || 0);
+
+  // How picked filters combine: "single" = one pick at a time (a pick replaces the rest);
+  // "mixed" = any within a section, all across sections ((a+b)·c); "any" = a note matching any
+  // pick shows (a+b+c); "all" = a note must match every pick (a·b·c).
+  const [filterMode, setFilterMode] = useHashParam("nfm", "mixed");
+  /** The filter sections: which values a note has in each (a pick matches when the note has it). */
+  const facets = useMemo(() => {
+    const only = (set, keep) => new Set([...set].filter((v) => keep.includes(v)));
+    return [
+      { key: "source", set: sourceSet, values: (n) => [n.source] },
+      { key: "list", set: listSet, values: (n) => ((n.tags || []).length ? n.tags : ["(unlisted)"]) },
+      { key: "purpose", set: purposeSet, values: (n) => [getNoteCategory(n) || "_none"] },
+      { key: "heart", set: only(statusSet, ["hearted", "notHearted"]), values: (n) => [n.hearted ? "hearted" : "notHearted"] },
+      { key: "link", set: only(statusSet, ["linked", "unlinked"]),
+        values: (n) => [n.matchedTouchstoneId && noteMatchMap[n.id] ? "linked" : "unlinked"] },
+      { key: "kind", set: kindSet, values: (n) => [n.kind || "unsorted"] },
+      { key: "genre", set: genreSet, values: (n) => {
+        const gs = n.genres || [];
+        if (!gs.length) return n.kind === "null" ? [] : ["_none"];
+        const out = new Set();
+        for (const g of gs) { out.add(g.id); out.add(g.id.split(".")[0]); }
+        return [...out];
+      } },
+    ];
+  }, [sourceSet, listSet, purposeSet, statusSet, kindSet, genreSet, getNoteCategory, noteMatchMap]);
+  /** Does a note pass the picked filters (optionally ignoring one section)? */
+  const passes = useCallback((n, skipKey) => {
+    const active = facets.filter((f) => f.set.size && f.key !== skipKey);
+    if (!active.length) return true;
+    const hit = (f) => { const vs = f.values(n); const picks = [...f.set];
+      return filterMode === "all" ? picks.every((v) => vs.includes(v)) : picks.some((v) => vs.includes(v)); };
+    return filterMode === "any" ? active.some(hit) : active.every(hit); // "single": one pick, any rule fits
+  }, [facets, filterMode]);
+  const allSetters = [setSourceSet, setListSet, setPurposeSet, setStatusSet, setKindSet, setGenreSet];
+  /** Pick a filter value: toggles it — or, in single mode, makes it the only pick (`toggle: false`
+   * keeps it on when it is already picked). */
+  const pickFilter = (setter, cur, v, { toggle = true } = {}) => {
+    if (filterMode === "single") {
+      const only = cur.has(v) && cur.size === 1 && facets.reduce((n, f) => n + f.set.size, 0) === 1;
+      for (const st of allSetters) st(new Set());
+      if (!(only && toggle)) setter(new Set([v]));
+    } else if (!toggle) {
+      if (!cur.has(v)) setter(new Set([...cur, v]));
+    } else toggleIn(setter, cur, v);
+    setPage(0);
+  };
+  /** Change the filter mode; going to single mode with several picks clears them. */
+  const changeFilterMode = (m) => {
+    if (m === "single" && facets.reduce((n, f) => n + f.set.size, 0) > 1) for (const st of allSetters) st(new Set());
+    setFilterMode(m);
+    setPage(0);
+  };
+  const searched = useMemo(() => {
+    if (!search) return notes;
+    const q = search.toLowerCase();
+    return notes.filter(n =>
+      n.text.toLowerCase().includes(q) ||
+      n.title.toLowerCase().includes(q) ||
+      (n.tags || []).some(t => t.toLowerCase().includes(q))
+    );
+  }, [notes, search]);
+
   const filtered = useMemo(() => {
-    let result = notes;
-    if (genFilter !== "all") result = result.filter(n => n.generation === genFilter);
-    if (sourceFilter !== "all") result = result.filter(n => n.source === sourceFilter);
-    if (tagFilter !== "all") {
-      if (tagFilter === "(unlisted)") {
-        result = result.filter(n => !n.tags || n.tags.length === 0);
-      } else {
-        result = result.filter(n => (n.tags || []).includes(tagFilter));
-      }
-    }
-    if (categoryFilter !== "all") {
-      result = result.filter(n => getNoteCategory(n) === categoryFilter);
-    }
-    if (heartFilter) {
-      result = result.filter(n => n.hearted);
-    }
-    if (noHeartFilter) {
-      result = result.filter(n => !n.hearted);
-    }
-    if (noCategoryFilter) {
-      result = result.filter(n => !getNoteCategory(n));
-    }
-    if (search) {
-      const q = search.toLowerCase();
-      result = result.filter(n =>
-        n.text.toLowerCase().includes(q) ||
-        n.title.toLowerCase().includes(q) ||
-        (n.tags || []).some(t => t.toLowerCase().includes(q))
-      );
-    }
+    let result = searched.filter((n) => passes(n));
     // Journal-only view: sort by date; otherwise sort by sortOrder
     const isJournalOnly = sourceFilter === "journal";
-    if (isJournalOnly) {
+    if (sortBy && sortBy !== "recent") {
+      // An explicit sort wins over the per-view orders below
+      const rank = (n) => (n.kind ? KIND_RANK[n.kind] ?? 6 : 7);
+      const cmp = {
+        kind: (a, b) => rank(a) - rank(b),
+        length: (a, b) => (b.text || "").length - (a.text || "").length,
+        genre: (a, b) => ((a.genres || [])[0]?.id || "~").localeCompare((b.genres || [])[0]?.id || "~", undefined, { numeric: true }),
+        unsure: (a, b) => (a.kindConfidence ?? (a.kind ? 1 : 2)) - (b.kindConfidence ?? (b.kind ? 1 : 2)),
+        date: (a, b) => (b.date || "").localeCompare(a.date || ""),
+        "date-asc": (a, b) => (!a.date) - (!b.date) || (a.date || "").localeCompare(b.date || ""),
+      }[sortBy];
+      if (cmp) result = [...result].sort((a, b) => cmp(a, b) || recency(b) - recency(a));
+    } else if (isJournalOnly) {
       result = [...result].sort((a, b) => {
         if (!a.date && !b.date) return 0;
         if (!a.date) return 1;
         if (!b.date) return -1;
         return journalSortDir === "desc" ? b.date.localeCompare(a.date) : a.date.localeCompare(b.date);
       });
-    } else {
+    } else if (tagFilter !== "all" && tagFilter !== "(unlisted)") {
+      // Inside one list the order is yours (drag to rearrange — setlists depend on it)
       result = [...result].sort((a, b) => {
         const oa = a.sortOrder ?? Infinity;
         const ob = b.sortOrder ?? Infinity;
         if (oa !== ob) return oa - ob;
-        if (!a.date && !b.date) return 0;
-        if (!a.date) return 1;
-        if (!b.date) return -1;
-        return a.date.localeCompare(b.date);
+        return recency(b) - recency(a);
       });
+    } else {
+      // Everywhere else: most recently written or edited first
+      result = [...result].sort((a, b) => recency(b) - recency(a));
     }
     return result;
-  }, [notes, genFilter, sourceFilter, tagFilter, categoryFilter, heartFilter, noHeartFilter, noCategoryFilter, search, getNoteCategory, journalSortDir]);
+  }, [searched, passes, journalSortDir, sortBy, sourceFilter, tagFilter]);
+
+  /** Sidebar counts: how many notes each pick would show, given the other picks. "any": its own
+   * notes; "mixed": among notes passing the other sections; "all": among the notes shown. */
+  const facetCounts = useMemo(() => {
+    const out = {};
+    for (const f of facets) {
+      const base = filterMode === "any" || filterMode === "single" ? searched
+        : filterMode === "all" ? searched.filter((n) => passes(n))
+        : searched.filter((n) => passes(n, f.key));
+      const c = {};
+      for (const n of base) for (const v of f.values(n)) c[v] = (c[v] || 0) + 1;
+      out[f.key] = c;
+    }
+    return out;
+  }, [facets, searched, passes, filterMode]);
+
+  useEffect(() => { getGenres().then(setGenreCatalog).catch(() => {}); }, []);
+
+  // Counts for the kind bar (over every note) and the genre menu
+  const kindCounts = useMemo(() => {
+    const c = { all: notes.length, unsorted: 0 };
+    for (const n of notes) { if (n.kind) c[n.kind] = (c[n.kind] || 0) + 1; else c.unsorted++; }
+    return c;
+  }, [notes]);
+  const genreCounts = useMemo(() => {
+    const g = {}; let none = 0;
+    for (const n of notes) {
+      if (!(n.genres || []).length) { if (n.kind && n.kind !== "null") none++; continue; }
+      const cats = new Set();
+      for (const x of n.genres) { g[x.id] = (g[x.id] || 0) + 1; cats.add(x.id.split(".")[0]); }
+      for (const k of cats) g[k] = (g[k] || 0) + 1;
+    }
+    return { ...g, _none: none };
+  }, [notes]);
+
+  /** Run a note job (kinds or genres) and show its progress. */
+  const [noteJobId, setNoteJobId] = useState(null); // the note a one-note job is running for
+  const runNoteJob = async (kind, body) => {
+    setAiResult(null);
+    setAiRunning("Starting…");
+    try {
+      const start = kind === "genres" ? classifyNoteGenres : classifyNoteKinds;
+      const job = await start({ ...body, ...providerBody(aiProvider) });
+      const final = await watchJob(job, (e) => { if (e.status === "running" && e.message) setAiRunning(e.message); });
+      setAiResult(final.status === "completed" ? final.result?.status
+        : final.status === "cancelled" ? "Stopped — batches already done are kept." : `Failed: ${final.error || final.status}`);
+    } catch (e) {
+      setAiResult(`Failed: ${e.message}`);
+    } finally {
+      setAiRunning(null);
+      setNoteJobId(null);
+      requestVaultSync(); // show the new kinds/genres now, even if a live event was missed
+    }
+  };
+  /** Joke genres for one note (always redone). */
+  const genresForNote = (noteId) => {
+    if (aiRunning) return;
+    setNoteJobId(noteId);
+    runNoteJob("genres", { note_ids: [noteId], only_missing: false });
+  };
+  const categorizeUnsorted = () => runNoteJob("kinds", { only_missing: true });
+  const categorizeShown = () => {
+    if (filtered.length > 300 && !window.confirm(`Re-categorize all ${filtered.length} notes shown? Kinds you set yourself are kept.`)) return;
+    runNoteJob("kinds", { note_ids: filtered.map((n) => n.id), only_missing: false });
+  };
+  const genresForShown = (redo = false) => {
+    const ids = filtered.filter((n) => n.kind !== "null").map((n) => n.id);
+    if (ids.length > 300 && !window.confirm(`Classify genres for ${ids.length} notes?`)) return;
+    runNoteJob("genres", { note_ids: ids, only_missing: !redo });
+  };
+  const setNoteKind = (noteId, kind) => onUpdateNote?.(noteId, kind
+    ? { kind, kindBy: "you", kindAt: new Date().toISOString(), kindConfidence: 1, kindWhy: "" }
+    : { kind: null, kindBy: null, kindAt: null, kindConfidence: null, kindWhy: null });
 
   // Count matched notes in current filtered view
   const matchedCount = useMemo(() => {
@@ -185,11 +329,9 @@ export function useNotesTab({
   }, [filtered, noteMatchMap]);
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  useEffect(() => {
-    if (page >= pageCount) setPage(Math.max(0, pageCount - 1));
-  }, [pageCount, page]);
-
-  const pageNotes = rearranging ? filtered : filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+  const pageNotes = rearranging ? filtered : filtered.slice(0, (page + 1) * PAGE_SIZE);
+  const hasMore = !rearranging && pageNotes.length < filtered.length;
+  const loadMore = useCallback(() => setPage((p) => p + 1), []);
 
   // FLIP animation: after reorder renders, animate cards from old position to new
   useEffect(() => {
@@ -442,13 +584,16 @@ export function useNotesTab({
 
   const assignTouchstone = async (e, noteId, tsId) => {
     e.stopPropagation();
-    await onUpdateNote(noteId, { matchedTouchstoneId: tsId });
+    // A link made by hand; the note becomes a Tag of that joke (unless you gave it another kind yourself)
+    const note = notes.find((n) => n.id === noteId);
+    const tag = note?.kindBy === "you" ? {} : { kind: "Tag", kindBy: "link", kindAt: new Date().toISOString(), kindConfidence: 1, kindWhy: "Attached to a touchstone" };
+    await onUpdateNote(noteId, { matchedTouchstoneId: tsId, matchAuto: false, matchScore: null, ...tag });
     setMatchingNoteId(null);
   };
 
   const unlinkTouchstone = async (e, noteId) => {
     e.stopPropagation();
-    await onUpdateNote(noteId, { matchedTouchstoneId: null });
+    await onUpdateNote(noteId, { matchedTouchstoneId: null, matchAuto: false, matchScore: null });
   };
 
   const filteredTouchstones = useMemo(() => {
@@ -510,37 +655,35 @@ export function useNotesTab({
     }
   }, [notes, embeddingStore, embeddingModel, topics, bitToTouchstone]);
 
+  /** Server job: notes are embedded once (cached by text) and compared with every bit; links made
+   *  by hand are never overwritten. Results arrive through the vault change feed. */
   const suggestMatchesBulk = useCallback(async () => {
-    if (!embeddingStore || !topics?.length || bulkSuggesting) return;
+    if (bulkSuggesting) return;
     setBulkSuggesting(true);
-    const unmatched = filtered.filter(n => !n.matchedTouchstoneId);
-    let matched = 0;
-    for (let i = 0; i < unmatched.length; i++) {
-      const note = unmatched[i];
-      setBulkProgress({ done: i, total: unmatched.length, matched });
-      try {
-        const vec = await embedText(note.text, embeddingModel || "qwen3-embedding:0.6b");
-        const nearest = embeddingStore.findNearestByVector(vec, 10, new Set());
-        let bestTs = null, bestScore = 0;
-        for (const { bitId, score } of nearest) {
-          const ts = bitToTouchstone[bitId];
-          if (ts && score > bestScore) { bestTs = ts; bestScore = score; }
-        }
-        if (bestTs && bestScore >= 0.65) {
-          await onUpdateNote(note.id, { matchedTouchstoneId: bestTs.id, matchScore: Math.round(bestScore * 100) });
-          matched++;
-        }
-      } catch (err) {
-        console.warn(`[NoteSuggest] Failed for note ${note.id}:`, err.message);
-      }
+    const ids = filtered.filter(n => !n.matchedTouchstoneId).map(n => n.id);
+    setBulkProgress({ done: 0, total: ids.length, matched: 0, message: "Starting…" });
+    try {
+      const job = await matchNotes({ note_ids: ids });
+      const final = await watchJob(job, (e) => {
+        if (e.status === "running") setBulkProgress((p) => ({ ...p, message: e.message, done: e.progress_current || 0, total: e.progress_total || p.total }));
+      });
+      const r = final.result || {};
+      setBulkProgress({ done: r.checked || ids.length, total: r.checked || ids.length, matched: r.matched || 0,
+        message: final.status === "completed" ? r.status : `Failed: ${final.error || final.status}` });
+    } catch (err) {
+      setBulkProgress((p) => ({ ...p, message: `Failed: ${err.message}` }));
+    } finally {
+      setBulkSuggesting(false);
     }
-    setBulkProgress({ done: unmatched.length, total: unmatched.length, matched });
-    setBulkSuggesting(false);
-  }, [embeddingStore, embeddingModel, topics, bitToTouchstone, filtered, onUpdateNote, bulkSuggesting]);
+  }, [filtered, bulkSuggesting]);
 
   const showSidebar = tagList.length > 0;
 
   return {
+    sourceSet, setSourceSet, listSet, setListSet, purposeSet, setPurposeSet, statusSet, setStatusSet,
+    kindSet, setKindSet, genreSet, setGenreSet, toggleIn, pickFilter, filterMode, setFilterMode: changeFilterMode, facetCounts, sortBy, setSortBy, aiProvider, setAiProvider,
+    aiRunning, aiResult, setAiResult, genreCatalog, kindCounts, genreCounts,
+    categorizeUnsorted, categorizeShown, genresForShown, setNoteKind, genresForNote, noteJobId,
     allTagNames,
     assignList,
     assignTouchstone,
@@ -549,7 +692,6 @@ export function useNotesTab({
     cancelEdit,
     cardRefsMap,
     catPickerNoteId,
-    categoryFilter,
     commitRename,
     confirmClear,
     confirmPromote,
@@ -574,10 +716,7 @@ export function useNotesTab({
     handleRemove,
     handleSetListCategory,
     handleStartRearrange,
-    heartFilter,
     importing,
-    journalSortDir,
-    listCategoryFilter,
     listInputRef,
     listMeta,
     listPickerNoteId,
@@ -586,13 +725,13 @@ export function useNotesTab({
     matchSearch,
     matchedCount,
     matchingNoteId,
-    noCategoryFilter,
-    noHeartFilter,
     noteMatchMap,
     openListPicker,
     openPromote,
     page,
     pageCount,
+    hasMore,
+    loadMore,
     pageNotes,
     promoteInputRef,
     promoteName,
@@ -605,21 +744,14 @@ export function useNotesTab({
     saveEdit,
     search,
     setCatPickerNoteId,
-    setCategoryFilter,
     setConfirmClear,
     setEditText,
     setExpanded,
-    setGenFilter,
-    setHeartFilter,
     setImporting,
-    setJournalSortDir,
-    setListCategoryFilter,
     setListPickerNoteId,
     setListPickerValue,
     setMatchSearch,
     setMatchingNoteId,
-    setNoCategoryFilter,
-    setNoHeartFilter,
     setNoteCategory,
     setPage,
     setPromoteName,

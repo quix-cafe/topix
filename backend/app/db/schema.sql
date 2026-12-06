@@ -233,3 +233,23 @@ CREATE TABLE IF NOT EXISTS vault_changes (
     created_at INTEGER NOT NULL,
     PRIMARY KEY (revision, entity, entity_id)
 );
+
+-- Every genre classification an LLM made (touchstone premises and notes) and every note-kind
+-- verdict, kept even after a later run overwrites the live value — so local vs Gemini vs Claude
+-- can be compared. (`facet` is added by services/genre_history on older databases.)
+-- `seeded` rows were captured from genres that existed before this history began.
+CREATE TABLE IF NOT EXISTS genre_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    target_type TEXT NOT NULL,  -- note | touchstone
+    target_id TEXT NOT NULL,
+    run_id TEXT,                -- one classify run (all its batches)
+    provider TEXT NOT NULL,     -- local | gemini | claude …
+    model TEXT,                 -- the model behind the provider, when known
+    at TEXT NOT NULL,           -- ISO time of the classification
+    genres_json TEXT NOT NULL,  -- [{id, weight}]
+    why TEXT,
+    version TEXT,               -- genre list version
+    seeded INTEGER NOT NULL DEFAULT 0,
+    facet TEXT NOT NULL DEFAULT 'genre'  -- genre | kind (genres_json then holds [{id: kind, weight: confidence}])
+);
+CREATE INDEX IF NOT EXISTS idx_genre_history_target ON genre_history(target_type, target_id, id);

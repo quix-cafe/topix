@@ -95,7 +95,7 @@ Rules:
 - Preserve Kai's voice, word choices, and natural speech patterns — don't make it sound "written"
 - If versions differ in punchline, pick the one that lands hardest
 - If one version has extra tags/callbacks that work, include them
-- Do NOT add new material — only combine and clean up what exists
+- Do NOT add new material — only combine and clean up what exists. The comedian's own notes, when given, count as existing material: work in the tags and lines that fit.
 - Formatting can include line breaks, bullets, or basic structure if it helps readability.
 
 Respond with JSON only:
@@ -288,7 +288,7 @@ async def _commune_touchstone(on_progress, tid: str, model: str | None, step: tu
         raise NotFound(f"Touchstone {tid} not found")
     _, ts = found
     user, generated = _criteria(ts)
-    totals = {"blessed": 0, "damned": 0, "removed": 0, "sainted": 0}
+    totals = {"blessed": 0, "damned": 0, "removed": 0, "sainted": 0, "external": 0}
     if not user and not generated:
         return {**totals, "status": f'No criteria to commune against for "{ts.get("name")}". Add reasons first.'}
     instances = list(ts.get("instances") or [])
@@ -301,8 +301,11 @@ async def _commune_touchstone(on_progress, tid: str, model: str | None, step: tu
         block = "GENERATED CRITERIA:\n" + "\n".join(f"{i + 1}. {r}" for i, r in enumerate(generated))
 
     for n, inst in enumerate(instances, start=1):
-        if inst.get("communionStatus") == "sainted":
+        if inst.get("communionStatus") == "sainted" or inst.get("userGraded"):  # your grades stand
             totals["sainted"] += 1
+            continue
+        if inst.get("externalVerdict"):  # an external LLM already judged it — that stands
+            totals["external"] += 1
             continue
         bit = bits.get(inst.get("bitId"))
         if not bit:
@@ -341,7 +344,8 @@ async def _commune_touchstone(on_progress, tid: str, model: str | None, step: tu
             break
 
     totals["status"] = (f'Communed "{ts.get("name")}": {totals["blessed"]} blessed, {totals["damned"]} damned, '
-                        f'{totals["removed"]} removed, {totals["sainted"]} sainted (skipped)')
+                        f'{totals["removed"]} removed, {totals["sainted"]} sainted (skipped)'
+                        + (f', {totals["external"]} judged by an external LLM (kept)' if totals["external"] else ""))
     return totals
 
 
@@ -401,7 +405,10 @@ async def run_synthesize(on_progress, touchstone_id: str, model: str | None = No
         if gen_reasons:
             reasons += "\nAUTO-DETECTED REASONS:\n" + "\n".join(f"{i + 1}. {r}" for i, r in enumerate(gen_reasons))
     n = len(use)
-    user_msg = f'TOUCHSTONE: "{ts.get("name")}"\n\n{n} performance{"s" if n > 1 else ""} of the same bit:{reasons}\n\n{texts}'
+    from app.services.notes_match import material_block  # (late: notes_match → vault_model)
+    with get_conn() as conn:
+        notes = material_block(conn, touchstone_id)
+    user_msg = f'TOUCHSTONE: "{ts.get("name")}"\n\n{n} performance{"s" if n > 1 else ""} of the same bit:{reasons}{notes}\n\n{texts}'
 
     on_progress(0, 1, f'Synthesizing ideal text for "{ts.get("name")}"...')
     result = await ollama_client.chat_structured(system=SYSTEM_SYNTHESIZE_TOUCHSTONE, user=user_msg,

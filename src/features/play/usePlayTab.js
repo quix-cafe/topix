@@ -8,10 +8,10 @@ import {
   listAudioFiles,
   rateAudioFile,
   renameAudioFile,
-  transcribeAudio,
   trimAudioFile,
 } from "../../api/audioFiles";
 import { analyzeLaughs, getAudioTimeline, getLaughs } from "../../api/audioAnalysis";
+import { clearTranscription, startTranscription, useTranscription } from "./transcribeStore";
 import { playReducer } from "./PlayTab.helpers";
 
 export function usePlayTab({
@@ -48,6 +48,8 @@ export function usePlayTab({
   });
 
   const { files, selectedHash, selectedDetail, search, saving, syncDiff, loading } = state;
+  const stateRef = useRef(state);
+  stateRef.current = state;
   const set = (field, value) => dispatch({ type: "SET", field, value });
 
   // URL-synced state
@@ -408,84 +410,31 @@ export function usePlayTab({
 
   // Track hashes currently awaiting transcription
   const [transcribingHashes, setTranscribingHashes] = useState(new Set());
-  const [transcribeStatus, setTranscribeStatus] = useState(null); // null=hidden, { status, lines[], filesDone, filesTotal }
-  const [transcribeRunning, setTranscribeRunning] = useState(false);
-  const transcribeRunningRef = useRef(false);
-
-  const startTranscribe = useCallback(async (singleFilename = null) => {
-    const targetFile = typeof singleFilename === "string" && singleFilename ? singleFilename : null;
-    if (transcribeRunningRef.current) return;
-    transcribeRunningRef.current = true;
-    const debugEntryId = `transcribe-${Date.now()}`;
-    const debugLabel = targetFile ? `whisper · ${targetFile}` : "whisper · batch";
-    onTranscribeDebug?.(debugEntryId, debugLabel, targetFile ? `Starting timed transcription for ${targetFile}...` : "Starting batch timed transcription...");
-    setTranscribeStatus({
-      status: targetFile ? `Timed transcribing ${targetFile}...` : "Starting timed transcription...",
-      lines: [],
-      filesDone: 0,
-      filesTotal: targetFile ? 1 : 0,
-    });
-    setTranscribeRunning(true);
-    try {
-      let filesDone = 0;
-      let filesTotal = 0;
-      let currentStatus = "Starting transcription...";
-      await transcribeAudio(targetFile ? { filename: targetFile, force: true } : {}, async (msg) => {
-        if (msg.done) {
-          transcribeRunningRef.current = false;
-          setTranscribeRunning(false);
-          setTranscribeStatus((prev) => ({
-            ...prev,
-            status: msg.code === 0 ? "Timed transcription & laugh analysis complete" : (prev?.status || "Transcription finished with error"),
-          }));
-          onTranscribeDebug?.(debugEntryId, debugLabel, msg.code === 0 ? "✓ Transcription & laugh analysis complete." : `✕ Exited with code ${msg.code}`);
-          fetchFiles();
-          if (msg.code === 0 && selectedHash) {
-            let updatedTr = null;
-            try {
-              const fresh = await getAudioFile(selectedHash);
-              if (targetFile && fresh.transcript_filename) {
-                updatedTr = await onRetranscribeReset?.(fresh.transcript_filename, fresh.text || "", selectedHash);
-              }
-            } catch {}
-            await selectFile(selectedHash);
-            setTimelineNonce((n) => n + 1);
-            // Automatically parse the freshly transcribed set with qwen3.5:9b
-            if (targetFile && updatedTr && parseAll) {
-              onTranscribeDebug?.(debugEntryId, debugLabel, `Auto-parsing ${updatedTr.name} with qwen3.5:9b...`);
-              parseAll([updatedTr]);
-            }
-          } else {
-            setTimelineNonce((n) => n + 1);
-          }
-        } else if (msg.error) {
-          onTranscribeDebug?.(debugEntryId, debugLabel, `ERROR: ${msg.error}`);
-          setTranscribeStatus((prev) => ({ ...prev, status: `Error: ${msg.error}` }));
-        } else if (msg.line) {
-          const text = msg.line;
-          onTranscribeDebug?.(debugEntryId, debugLabel, text);
-          currentStatus = text;
-          const countMatch = text.match(/\[(\d+)\/(\d+)\]/);
-          if (countMatch) {
-            filesDone = parseInt(countMatch[1]) - 1;
-            filesTotal = parseInt(countMatch[2]);
-          }
-          setTranscribeStatus((prev) => ({
-            ...prev,
-            status: currentStatus,
-            filesDone,
-            filesTotal,
-            lines: [...(prev?.lines || []).slice(-2), text],
-          }));
+  // The run lives on the server (a job) and in a store outside this tab, so it survives leaving
+  // the tab or reloading the page; its progress also shows in the debug panel's activity feed.
+  const transcribeStatus = useTranscription(async ({ ok, filename, hash }) => {
+    fetchFiles();
+    if (ok && filename && hash) {
+      let updatedTr = null;
+      try {
+        const fresh = await getAudioFile(hash);
+        if (fresh.transcript_filename) {
+          updatedTr = await onRetranscribeReset?.(fresh.transcript_filename, fresh.text || "", hash);
         }
-      });
-    } catch (err) {
-      onTranscribeDebug?.(debugEntryId, debugLabel, `ERROR: ${err.message}`);
-      setTranscribeStatus((prev) => ({ ...(prev || {}), status: `Error: ${err.message}` }));
-      transcribeRunningRef.current = false;
-      setTranscribeRunning(false);
+      } catch { /* keep going: the timeline still refreshes */ }
+      if (stateRef.current.selectedHash === hash) await selectFile(hash);
+      // Automatically parse the freshly transcribed set
+      if (updatedTr && parseAll) parseAll([updatedTr]);
     }
-  }, [fetchFiles, selectFile, selectedHash, onRetranscribeReset, onTranscribeDebug, parseAll]);
+    setTimelineNonce((n) => n + 1);
+  });
+  const transcribeRunning = !!transcribeStatus?.running;
+  const setTranscribeStatus = (v) => { if (v === null) clearTranscription(); };
+
+  const startTranscribe = useCallback((singleFilename = null) => {
+    const targetFile = typeof singleFilename === "string" && singleFilename ? singleFilename : null;
+    startTranscription(targetFile, targetFile ? stateRef.current.selectedHash : null);
+  }, []);
   const pollRef = useRef(null);
 
   // Poll for transcript arrival on transcribing files
@@ -705,6 +654,9 @@ export function usePlayTab({
   }, [syncDiff]);
 
   return {
+    files,
+    fetchFiles,
+    setTimelineNonce,
     activeBitId,
     analyzingLaughs,
     applying,

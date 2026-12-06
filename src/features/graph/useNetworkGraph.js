@@ -70,6 +70,8 @@ export function useNetworkGraph({ topics, matches, touchstones, onSelectBit }) {
     let activeNeighbors = null;
     let strongNeighbors = null;
     let activeTsIds = null; // primary tsId + any connected neighbor tsIds
+    let hoveredIsland = null; // Islands view: the island under the pointer (when not on a node)
+    let overNode = false;
 
     const recomputeFocus = () => {
       activeId = pinnedId || hoveredId;
@@ -113,7 +115,11 @@ export function useNetworkGraph({ topics, matches, touchstones, onSelectBit }) {
         });
       }
 
-      if (hoverLabelRef.current) {
+      if (hoverLabelRef.current && hoveredIsland && !pinnedId) {
+        const outside = [...activeTsIds].filter((t) => t !== hoveredIsland.id).length;
+        hoverLabelRef.current.textContent =
+          `[ISLAND] ${hoveredIsland.name} · ${hoveredIsland.members.length} bits · connected to ${outside} other touchstone${outside === 1 ? "" : "s"}`;
+      } else if (hoverLabelRef.current) {
         const pinTag = pinnedId ? "[PINNED — click stage or Esc to clear] " : "";
         hoverLabelRef.current.textContent =
           `${pinTag}${attrs.tsName ? `[${attrs.tsName}] ` : ""}${attrs.label} · ${activeNeighbors.size} connections · ${attrs.source}`;
@@ -396,6 +402,8 @@ export function useNetworkGraph({ topics, matches, touchstones, onSelectBit }) {
     if (hoverLabelRef.current) hoverLabelRef.current.textContent = defaultHint;
 
     renderer.on("enterNode", ({ node }) => {
+      overNode = true;
+      hoveredIsland = null;
       hoveredId = node;
       if (!pinnedId) {
         recomputeFocus();
@@ -408,12 +416,64 @@ export function useNetworkGraph({ topics, matches, touchstones, onSelectBit }) {
     });
 
     renderer.on("leaveNode", () => {
+      overNode = false;
       hoveredId = null;
       if (!pinnedId) {
         recomputeFocus();
       } else {
         recomputeFocus();
       }
+      renderer.refresh({ skipIndexation: true });
+    });
+
+    // Touchstone Islands: hovering anywhere inside an island's boundary (not just on a node)
+    // focuses the island — its bits and all their connections light up, as for a node hover.
+    let moveFrame = 0;
+    const islandAt = (x, y) => {
+      let best = null;
+      let bestRatio = Infinity;
+      for (const g of hullGroups) {
+        const pts = [];
+        for (const m of g.members) {
+          if (!graph.hasNode(m)) continue;
+          const a = graph.getNodeAttributes(m);
+          pts.push(renderer.graphToViewport({ x: a.x, y: a.y }));
+        }
+        if (pts.length < 2) continue;
+        const cx = pts.reduce((t, p) => t + p.x, 0) / pts.length;
+        const cy = pts.reduce((t, p) => t + p.y, 0) / pts.length;
+        const r = Math.max(...pts.map((p) => Math.hypot(p.x - cx, p.y - cy))) + 22; // the hull's padding
+        const ratio = Math.hypot(x - cx, y - cy) / r;
+        if (ratio <= 1 && ratio < bestRatio) { best = g; bestRatio = ratio; }
+      }
+      return best;
+    };
+    const representative = (g) => {
+      let rep = null;
+      let deg = -1;
+      for (const m of g.members) {
+        if (graph.hasNode(m) && graph.degree(m) > deg) { rep = m; deg = graph.degree(m); }
+      }
+      return rep;
+    };
+    renderer.on("moveBody", ({ event }) => {
+      if (viewModeRef.current !== "islands" || overNode || pinnedId) return;
+      cancelAnimationFrame(moveFrame);
+      const { x, y } = event;
+      moveFrame = requestAnimationFrame(() => {
+        const g = islandAt(x, y);
+        if ((g?.id || null) === (hoveredIsland?.id || null)) return;
+        hoveredIsland = g;
+        hoveredId = g ? representative(g) : null;
+        recomputeFocus();
+        renderer.refresh({ skipIndexation: true });
+      });
+    });
+    renderer.on("leaveStage", () => {
+      if (!hoveredIsland || pinnedId) return;
+      hoveredIsland = null;
+      hoveredId = null;
+      recomputeFocus();
       renderer.refresh({ skipIndexation: true });
     });
 

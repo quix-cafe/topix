@@ -1,6 +1,7 @@
 import { parseFilenameClient, ratingColor, RATING_FONT } from "../../shared/filenameUtils";
 import { usePlayTab } from "./usePlayTab";
 import "./PlayTab.css";
+import { AnalyzeLaughsAll } from "./AnalyzeLaughsAll";
 
 
 const FILTERS = [
@@ -48,6 +49,9 @@ export function PlayTab({
     autoScroll,
     bitsBoxRef,
     displayFiles,
+    files,
+    fetchFiles,
+    setTimelineNonce,
     editRating,
     editTitle,
     editTrimEnd,
@@ -135,10 +139,12 @@ export function PlayTab({
                 <span className="play-filter-count">{filterCounts[f.key] ?? 0}</span>
               </button>
             ))}
+            <AnalyzeLaughsAll files={files} onDone={() => { fetchFiles?.(); setTimelineNonce?.((n) => n + 1); }} />
             <button
               disabled={transcribeRunning}
               onClick={startTranscribe}
               className="play-transcribe-btn"
+              title="Timed transcription (per-line timestamps + laugh timing) for every recording that has no transcript yet"
             >
               {transcribeRunning ? "Transcribing..." : "Transcribe"}
             </button>
@@ -243,6 +249,17 @@ export function PlayTab({
                 {/* Title */}
                 <span className="play-file-title">
                   {f._parsed?.title || f.audio_filename}
+                </span>
+
+                {/* Timed transcript (clock) / laugh timing (orb) */}
+                <span className="play-file-flags">
+                  <svg className={`play-clock ${f.has_timing ? "on" : ""}`} viewBox="0 0 16 16" aria-label={f.has_timing ? "Timed transcript" : "No timed transcript"}>
+                    <title>{f.has_timing ? "Timed transcript (exact line timestamps)" : "No timed transcript yet — run Timed Transcribe"}</title>
+                    <circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" strokeWidth="1.8" />
+                    <path d="M8 4.3V8l2.6 1.7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                  <span className={`play-orb ${f.has_laughs ? "on" : ""}`} role="img" aria-label={f.has_laughs ? "Laugh timing" : "No laugh timing"}
+                    title={f.has_laughs ? "Laugh timing analysed" : "No laugh timing yet — run Analyze Laughs"} />
                 </span>
 
                 {/* Bit count pill or Parse button */}

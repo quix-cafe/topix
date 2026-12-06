@@ -1,3 +1,5 @@
+import { GenreTable } from "./GenreTable";
+import { GenreHistory } from "./GenreHistory";
 import { useMemo } from "react";
 import { getSimilarityStats } from "../../engine/similaritySearch";
 import "./AnalyticsDashboard.css";
@@ -51,7 +53,7 @@ const SECTION_HEADER = {
 /**
  * AnalyticsDashboard - Comprehensive statistics and insights
  */
-export function AnalyticsDashboard({ topics, matches, touchstones, transcripts, onMergeTags, processing, tagMergeResult, onDismissMergeResult, tagMergePreview, onConfirmMergePreview, onCancelMergePreview }) {
+export function AnalyticsDashboard({ onGoToTouchstone, topics, matches, touchstones, transcripts, onMergeTags, processing, tagMergeResult, onDismissMergeResult, tagMergePreview, onConfirmMergePreview, onCancelMergePreview }) {
   const stats = useMemo(
     () => calculateStats(topics, matches, touchstones, transcripts),
     [topics, matches, touchstones, transcripts]
@@ -184,6 +186,12 @@ export function AnalyticsDashboard({ topics, matches, touchstones, transcripts, 
         </div>
       )}
 
+      {/* Premises & Punchlines — joke genres, classified on demand */}
+      <div style={{ gridColumn: "1 / -1" }}><GenreTable touchstones={touchstones} onGoToTouchstone={onGoToTouchstone} /></div>
+
+      {/* Every genre verdict any model made (notes + touchstones): disagreements and drift */}
+      <GenreHistory onGoToTouchstone={onGoToTouchstone} />
+
       {/* Connection Analysis */}
       <div style={CARD_STYLE}>
         <h3 style={SECTION_HEADER}>Connection Analysis</h3>
@@ -233,6 +241,7 @@ export function AnalyticsDashboard({ topics, matches, touchstones, transcripts, 
           </div>
         </div>
       )}
+
       </div>
     </div>
   );

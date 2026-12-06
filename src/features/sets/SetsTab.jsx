@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useSetsTab } from "./useSetsTab";
 import "./SetsTab.css";
 
@@ -20,6 +21,12 @@ const TOUCHSTONE_PALETTE = [
 ];
 function hashStr(str) { let h = 0; for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) & 0xffffffff; return Math.abs(h); }
 function tsColor(tsId) { return TOUCHSTONE_PALETTE[hashStr(tsId) % TOUCHSTONE_PALETTE.length]; }
+/** A deep shade of the tile's own colour — readable on it, and of a piece with it. */
+function shade(hex, amount = 0.62) {
+  const n = parseInt(hex.slice(1), 16);
+  const f = (c) => Math.round(c * (1 - amount));
+  return `rgb(${f(n >> 16)}, ${f((n >> 8) & 255)}, ${f(n & 255)})`;
+}
 
 function KeywordBadge({ keyword }) {
   if (!keyword) return null;
@@ -92,7 +99,6 @@ export default function SetsTab({
     handlePromotePending,
     handleSaveGroupField,
     handleTopDragOver,
-    handleUnmatchItem,
     hoveredTimelineIdx,
     matchQuery,
     matchResults,
@@ -139,6 +145,7 @@ export default function SetsTab({
     viewMode,
     viewingPendingList,
   } = useSetsTab({ sets, touchstones, topics, notes, onCreateSet, onDeleteSet, onRenameSet, onUpdateSetItems, onAddItem, onRemoveItem, onUpdateItem, onImportFromNote, onGoToTouchstone });
+  const [flashItemId, setFlashItemId] = useState(null); // item briefly highlighted after a timeline click
 
   const renderTsRow = (ts, onClick, opts = {}) => {
     const dur = getTouchstoneDuration(ts.id);
@@ -287,7 +294,6 @@ export default function SetsTab({
     const dur = getItemDuration(item);
     const childCount = (item.children || []).filter((c) => c.type !== "hr").length;
     const isEditingTitle = editingGroupField?.id === item.id && editingGroupField.field === "title";
-    const isEditingNote = editingGroupField?.id === item.id && editingGroupField.field === "note";
     const isAddingHere = addingToGroupId === item.id;
 
     const isDropTargetEnd = dropTarget?.kind === "groupEnd" && dropTarget.groupId === item.id && dragItemId !== item.id;
@@ -327,12 +333,6 @@ export default function SetsTab({
               {childCount} bit{childCount !== 1 ? "s" : ""}
               {dur > 0 && <span className="sets-tab-9f58a2">{formatDuration(dur)}</span>}
             </span>
-            <button className="btn-sm sets-tab-0c50ca"
-              onClick={() => {
-                setEditingGroupField({ id: item.id, field: "note" });
-                setEditGroupValue(item.note || "");
-              }}
-              title={item.note ? "Edit note" : "Add note"}>{item.note ? "edit note" : "+ note"}</button>
             {confirmRemoveItemId === item.id ? (
               <>
                 <button className="btn-sm btn-red sets-tab-0c50ca"
@@ -345,17 +345,6 @@ export default function SetsTab({
             )}
           </div>
 
-          {/* Note */}
-          {isEditingNote ? (
-            <form onSubmit={(e) => { e.preventDefault(); handleSaveGroupField(); }}>
-              <input value={editGroupValue} onChange={(e) => setEditGroupValue(e.target.value)}
-                onBlur={handleSaveGroupField}
-                onKeyDown={(e) => { if (e.key === "Escape") setEditingGroupField(null); }}
-                placeholder="Optional group note..." className="dark-input sets-tab-d0231b" autoFocus />
-            </form>
-          ) : item.note ? (
-            <div className="sets-tab-30d34b">{item.note}</div>
-          ) : null}
 
           {/* Children */}
           {(() => {
@@ -463,8 +452,8 @@ export default function SetsTab({
         {!inGroup && dropTarget?.kind === "top" && dropTarget.idx === idx && dragItemId !== item.id && (
           <div className="sets-tab-a518a7" />
         )}
-        <div
-          className={`${`set-item ${ts ? "touchstone" : "text"} ${dragItemId === item.id ? "dragging" : ""}`} sets-tab-696b8a`}
+        <div id={`set-item-${item.id}`}
+          className={`${`set-item ${ts ? "touchstone" : "text"} ${dragItemId === item.id ? "dragging" : ""} ${flashItemId === item.id ? "flash" : ""}`} sets-tab-696b8a`}
           onDragOver={!inGroup ? (e) => handleTopDragOver(e, idx) : (e) => handleChildDragOver(e, opts.groupId, idx)}
           onDragEnd={handleDragEnd}
         >
@@ -492,7 +481,6 @@ export default function SetsTab({
                   </>
                 )}
               </span>
-              {item.text && <span className="sets-tab-09b84b">{item.text}</span>}
             </span>
           ) : isEditingNote ? (
             <form className="sets-tab-ee3d55" onSubmit={(e) => { e.preventDefault(); handleItemEditSave(); }}>
@@ -512,19 +500,10 @@ export default function SetsTab({
           {dur > 0 && <span className="sets-tab-b8b0f0">{formatDuration(dur)}</span>}
 
           <span className="sets-tab-11f519">
-            {ts && (
-              <button className="btn-sm sets-tab-0c50ca"
-                onClick={(e) => { e.stopPropagation(); setEditingItemId(item.id); setEditItemText(item.text || ""); }}
-                title={item.text ? "Edit note" : "Add note"}>{item.text ? "edit note" : "+ note"}</button>
-            )}
             {!ts && !isMatching && (
               <button className="btn-sm sets-tab-0c50ca"
                 onClick={() => { setMatchingItemId(item.id); setMatchQuery(""); }}
                 title="Match to touchstone">match</button>
-            )}
-            {ts && (
-              <button className="btn-sm sets-tab-c6a52c"
-                onClick={() => handleUnmatchItem(item.id)} title="Remove touchstone match">unmatch</button>
             )}
             {confirmRemoveItemId === item.id ? (
               <>
@@ -536,14 +515,6 @@ export default function SetsTab({
             )}
           </span>
 
-          {ts && isEditingNote && (
-            <form className="sets-tab-033326" onSubmit={(e) => { e.preventDefault(); handleItemEditSave(); }}>
-              <input value={editItemText} onChange={(e) => setEditItemText(e.target.value)}
-                onBlur={handleItemEditSave}
-                onKeyDown={(e) => { if (e.key === "Escape") setEditingItemId(null); }}
-                placeholder="Add a note..." className="dark-input sets-tab-d0231b" autoFocus />
-            </form>
-          )}
 
           {isExpanded && idealText && (
             <div className="sets-tab-bf1ac1">
@@ -566,6 +537,17 @@ export default function SetsTab({
         </div>
       </div>
     );
+  };
+
+  // Timeline click: open the item in the edit view, scroll to it, flash it
+  const revealItem = (itemId) => {
+    if (viewMode !== "edit") setViewMode("edit");
+    if (!detailView) setExpandedItemId(itemId);
+    setFlashItemId(itemId);
+    setTimeout(() => {
+      document.getElementById(`set-item-${itemId}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 60);
+    setTimeout(() => setFlashItemId((cur) => (cur === itemId ? null : cur)), 1600);
   };
 
   // --- editor ---
@@ -655,11 +637,13 @@ export default function SetsTab({
                   const border = ts ? "none" : "1px solid var(--border-strong)";
                   const keyword = ts?.keyword;
                   return (
-                    <div className="sets-tab-26b871" key={item.id} style={{ width: `${pct}%`, background: bg, border, borderRadius: 2, opacity: hoveredTimelineIdx !== null && hoveredTimelineIdx !== idx ? 0.4 : 0.85 }}
+                    <div className="sets-tab-26b871 set-tile" key={item.id} style={{ width: `${pct}%`, background: bg, border, borderRadius: 2, opacity: hoveredTimelineIdx !== null && hoveredTimelineIdx !== idx ? 0.45 : 1 }}
                       onMouseEnter={() => setHoveredTimelineIdx(idx)}
+                      onClick={() => revealItem(item.id)}
+                      title="Show this in the set"
                     >
                       {keyword && pct > 3 && (
-                        <span className="sets-tab-377ea3">
+                        <span className="set-tile-label" style={{ color: ts ? shade(tsColor(ts.id)) : "var(--text-muted)" }}>
                           {keyword}
                         </span>
                       )}
@@ -690,12 +674,12 @@ export default function SetsTab({
           const pushItem = (item) => {
             if (item.type === "hr") { textBlocks.push({ type: "hr" }); return; }
             const ts = item.touchstoneId ? getTouchstone(item.touchstoneId) : null;
-            const text = ts?.idealText || item.text || "";
+            const text = ts ? ts.idealText || "" : item.text || "";
             if (text) textBlocks.push({ type: "text", text, name: ts?.name || item.text, keyword: ts?.keyword });
           };
           for (const item of selectedSet.items) {
             if (item.type === "group") {
-              textBlocks.push({ type: "groupHeader", title: item.title, note: item.note });
+              textBlocks.push({ type: "groupHeader", title: item.title });
               for (const c of item.children || []) pushItem(c);
             } else {
               pushItem(item);
@@ -708,7 +692,6 @@ export default function SetsTab({
                 if (block.type === "groupHeader") return (
                   <div className="sets-tab-adc4a7" key={i}>
                     <div className="sets-tab-e5afa5">{block.title || "Group"}</div>
-                    {block.note && <div className="sets-tab-04c35d">{block.note}</div>}
                   </div>
                 );
                 return (
@@ -755,7 +738,6 @@ export default function SetsTab({
                         <span className="sets-tab-3b0c10">{item.title || "Group"}</span>
                         {dur > 0 && <span className="sets-tab-e0aff0">{formatDuration(dur)}</span>}
                       </div>
-                      {item.note && <div className="sets-tab-1da824">{item.note}</div>}
                       {(item.children || []).map((c) => renderRow(c, true))}
                     </div>
                   );

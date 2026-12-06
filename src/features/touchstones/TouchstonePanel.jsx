@@ -1,12 +1,12 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { searchTouchstones } from "../../shared/touchstoneSearch";
 import { onQueueChange, getQueueSnapshot, cancelPendingGenerations } from "../../llm/ollama";
-import { KeywordBadge, StyledFilename, COMMUNION_STATUS_CONFIG, pctColor } from "./touchstoneShared";
+import { KeywordBadge, StyledFilename, FitBar, pctColor } from "./touchstoneShared";
+import { summarize, formatDuration } from "./touchstoneStats";
 import { TouchstoneDetail } from "./TouchstoneDetail";
 import { useTouchstonePanel } from "./useTouchstonePanel";
 import "./TouchstonePanel.css";
-
-
+import "./TouchstoneSplit.css";
 
 function LLMQueueStatus() {
   const [queue, setQueue] = useState(getQueueSnapshot);
@@ -29,407 +29,389 @@ function LLMQueueStatus() {
   );
 }
 
+const SORTS = {
+  size: { label: "Most performances", fn: (a, b) => b.s.performances - a.s.performances },
+  fit: { label: "Best match", fn: (a, b) => b.s.avgPct - a.s.avgPct },
+  weak: { label: "Weakest match", fn: (a, b) => a.s.avgPct - b.s.avgPct },
+  shows: { label: "Most shows", fn: (a, b) => b.s.shows - a.s.shows },
+  length: { label: "Longest", fn: (a, b) => b.s.duration - a.s.duration },
+  name: { label: "Name", fn: (a, b) => (a.ts.name || "").localeCompare(b.ts.name || "") },
+};
+
 /**
- * TouchstonePanel - Display and explore touchstones (recurring jokes across transcripts)
+ * Touchstones — recurring bits across shows. Split view: the list (review queue, confirmed,
+ * rejected) on the left; the selected touchstone, or an overview with the tools, on the right.
+ * ↑/↓ (or j/k) step through the list, Esc closes the touchstone.
  */
-
-export function TouchstonePanel({
-  touchstones, bits, matches, notes, onSelectBit, onHunt, onRectifyOverlaps, huntProgress, processing,
-  onGenerateTitle, onRenameTouchstone, onRemoveInstance, onRemoveTouchstone, onConfirmTouchstone, onRestoreTouchstone, onCreateTouchstone,
-  onUpdateInstanceRelationship, onGoToMix, onMergeTouchstone, onRefreshReasons, onUpdateTouchstoneEdits,
-  onCommuneTouchstone, onSynthesizeTouchstone, onMassTouchstoneCommunion, onPruneTouchstone, onMassPrune, onRecalcScores, onCullWeakMatches, onSaintInstance, onToggleCoreBit,
-  onRelateTouchstone, onUnrelateTouchstone, onAutoRelateAll, onRejectCoreless, onRedetect, onAbsorbUnmatched,
-  onGenerateTags, onGenerateAllTags, onModernizeTitles,
-  initialTouchstoneId, onConsumeInitialTouchstone, onGoToNote,
-  universalCorrections,
-  selectedModel,
-}) {
+export function TouchstonePanel(props) {
   const {
-    allTouchstones,
-    autoOpenMerge,
-    autoOpenRelate,
-    confirmed,
-    creatingFrom,
-    newTouchstoneName,
-    possible,
-    rejected,
-    selectedTag,
-    selectedTouchstone,
-    selectedTouchstoneId,
-    setAutoOpenMerge,
-    setAutoOpenRelate,
-    setCreatingFrom,
-    setNewTouchstoneName,
-    setSelectedTag,
-    setSelectedTouchstoneId,
-    setTouchstoneFilter,
-    tagCloud,
-    touchstoneFilter,
-  } = useTouchstonePanel({ touchstones, bits, matches, notes, onSelectBit, onHunt, onRectifyOverlaps, huntProgress, processing, onGenerateTitle, onRenameTouchstone, onRemoveInstance, onRemoveTouchstone, onConfirmTouchstone, onRestoreTouchstone, onCreateTouchstone, onUpdateInstanceRelationship, onGoToMix, onMergeTouchstone, onRefreshReasons, onUpdateTouchstoneEdits, onCommuneTouchstone, onSynthesizeTouchstone, onMassTouchstoneCommunion, onPruneTouchstone, onMassPrune, onRecalcScores, onCullWeakMatches, onSaintInstance, onToggleCoreBit, onRelateTouchstone, onUnrelateTouchstone, onAutoRelateAll, onRejectCoreless, onRedetect, onAbsorbUnmatched, onGenerateTags, onGenerateAllTags, onModernizeTitles, initialTouchstoneId, onConsumeInitialTouchstone, onGoToNote, universalCorrections, selectedModel });
+    touchstones, bits, matches, notes, onSelectBit, onHunt, onRectifyOverlaps, huntProgress, processing,
+    onGenerateTitle, onRenameTouchstone, onRemoveInstance, onRemoveTouchstone, onConfirmTouchstone, onRestoreTouchstone, onCreateTouchstone,
+    onUpdateInstanceRelationship, onGoToMix, onMergeTouchstone, onRefreshReasons, onUpdateTouchstoneEdits,
+    onCommuneTouchstone, onSynthesizeTouchstone, onMassTouchstoneCommunion, onPruneTouchstone, onMassPrune, onRecalcScores, onCullWeakMatches, onSaintInstance, onToggleCoreBit,
+    onRelateTouchstone, onUnrelateTouchstone, onAutoRelateAll, onRejectCoreless, onRedetect, onAbsorbUnmatched,
+    onGenerateTags, onGenerateAllTags, onModernizeTitles,
+    onGoToNote, universalCorrections, selectedModel, onAutofixTouchstone, onAddToTouchstone,
+  } = props;
+  const {
+    allTouchstones, autoOpenMerge, autoOpenRelate, confirmed, creatingFrom, newTouchstoneName, possible, rejected,
+    selectedTag, selectedTouchstone, selectedTouchstoneId, setAutoOpenMerge, setAutoOpenRelate, setCreatingFrom,
+    setNewTouchstoneName, setSelectedTag, setSelectedTouchstoneId, setTouchstoneFilter, touchstoneFilter,
+  } = useTouchstonePanel(props);
 
-  if (!selectedTouchstone && !creatingFrom && confirmed.length === 0 && possible.length === 0 && rejected.length === 0) {
-    const matchCount = (matches || []).length;
-    const sameBitCount = (matches || []).filter((m) => m.relationship === "same_bit").length;
+  const [sortKey, setSortKey] = useState("size");
+  const [open, setOpen] = useState({ possible: true, confirmed: true, rejected: false });
+
+  const bitById = useMemo(() => new Map((bits || []).map((b) => [b.id, b])), [bits]);
+  const notesByTs = useMemo(() => {
+    const m = new Map();
+    for (const n of notes || []) if (n.matchedTouchstoneId) m.set(n.matchedTouchstoneId, (m.get(n.matchedTouchstoneId) || 0) + 1);
+    return m;
+  }, [notes]);
+  const stats = useMemo(() => new Map(allTouchstones.map((t) => [t.id, summarize(t, bitById, notesByTs.get(t.id) || 0)])),
+    [allTouchstones, bitById, notesByTs]);
+
+  // A possible touchstone that's mostly a confirmed one's material (held bits, or ≥ 85 % matches
+  // into it) — the same rule Autofix's free pre-check uses
+  const overlapHint = useMemo(() => {
+    const t = selectedTouchstone;
+    if (!t || t.category !== "possible") return null;
+    const mine = new Set(t.bitIds || []);
+    if (mine.size < 2) return null;
+    const strong = (matches || []).filter((m) => (m.matchPercentage || (m.confidence || 0) * 100) >= 85
+      && (mine.has(m.sourceId) !== mine.has(m.targetId)));
+    let best = null;
+    for (const o of confirmed) {
+      const theirs = new Set(o.bitIds || []);
+      const covered = new Set([...mine].filter((b) => theirs.has(b)));
+      for (const m of strong) {
+        const [a, b] = mine.has(m.sourceId) ? [m.sourceId, m.targetId] : [m.targetId, m.sourceId];
+        if (theirs.has(b)) covered.add(a);
+      }
+      if (covered.size / mine.size >= 0.5 && (!best || covered.size > best.n)) best = { other: o, n: covered.size, of: mine.size };
+    }
+    return best;
+  }, [selectedTouchstone, matches, confirmed]);
+
+  // Filter (search + theme) and sort each group
+  const q = touchstoneFilter.trim();
+  const groups = useMemo(() => {
+    const prep = (list, filterable) => {
+      let l = list;
+      if (filterable && selectedTag) l = l.filter((t) => (t.themeTags || []).includes(selectedTag));
+      if (filterable && q) l = searchTouchstones(l, q);
+      return l.map((ts) => ({ ts, s: stats.get(ts.id) })).filter((x) => x.s).sort(SORTS[sortKey].fn);
+    };
+    return [
+      { key: "possible", label: "Review", hint: "possible touchstones — confirm, merge or reject", items: prep(possible, true) },
+      { key: "confirmed", label: "Confirmed", items: prep(confirmed, true) },
+      { key: "rejected", label: "Rejected", items: q || selectedTag ? [] : prep(rejected, false) },
+    ];
+  }, [possible, confirmed, rejected, stats, q, selectedTag, sortKey]);
+  const visibleOrder = groups.flatMap((g) => (open[g.key] ? g.items.map((x) => x.ts.id) : []));
+
+  // Keyboard: ↑/↓ or j/k move through the visible list, Esc closes
+  const orderRef = useRef(visibleOrder);
+  orderRef.current = visibleOrder;
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = (e.target?.tagName || "").toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select" || e.target?.isContentEditable) return;
+      const order = orderRef.current;
+      const idx = order.indexOf(selectedTouchstoneId);
+      if (e.key === "ArrowDown" || e.key === "j") {
+        const next = order[Math.min(order.length - 1, idx + 1)];
+        if (next) { e.preventDefault(); setSelectedTouchstoneId(next); }
+      } else if (e.key === "ArrowUp" || e.key === "k") {
+        const prev = order[Math.max(0, idx - 1)];
+        if (prev && idx > 0) { e.preventDefault(); setSelectedTouchstoneId(prev); }
+      } else if (e.key === "Escape" && selectedTouchstoneId) {
+        setSelectedTouchstoneId(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selectedTouchstoneId]);
+
+  // Keep the selected row in view in the list
+  const listRef = useRef(null);
+  useEffect(() => {
+    if (!selectedTouchstoneId || !listRef.current) return;
+    const el = listRef.current.querySelector(`[data-ts-row="${selectedTouchstoneId}"]`);
+    el?.scrollIntoView({ block: "nearest" });
+    const cat = selectedTouchstone?.category;
+    if (cat && !open[cat]) setOpen((o) => ({ ...o, [cat]: true }));
+  }, [selectedTouchstoneId]);
+
+  // Nothing at all yet
+  if (!creatingFrom && confirmed.length === 0 && possible.length === 0 && rejected.length === 0) {
     const transcriptCount = new Set((bits || []).map((b) => b.sourceFile)).size;
-
     return (
       <div className="touchstone-panel-681c5e">
         <div className="touchstone-panel-c57416">{"🔄"}</div>
         <div className="touchstone-panel-303c51">No recurring touchstones detected yet.</div>
-
-        {transcriptCount >= 2 && onHunt && (
-          <HuntButton onHunt={onHunt} huntProgress={huntProgress} processing={processing} />
-        )}
+        {transcriptCount >= 2 && onHunt && <HuntButton onHunt={onHunt} huntProgress={huntProgress} processing={processing} />}
         {(bits || []).length > 0 && <CreateTouchstoneFromBit bits={bits} onCreateTouchstone={onCreateTouchstone} allTouchstones={allTouchstones} />}
       </div>
     );
   }
 
-  // Create new touchstone flow
+  // Create-from-bit flow
   if (creatingFrom) {
+    const create = () => {
+      if (!newTouchstoneName.trim()) return;
+      onCreateTouchstone(newTouchstoneName.trim(), creatingFrom.id);
+      setCreatingFrom(null);
+      setNewTouchstoneName("");
+    };
     return (
       <div>
-        <button className="touchstone-panel-5f3eb6" onClick={() => { setCreatingFrom(null); setNewTouchstoneName(""); }}>
-          &larr; Cancel
-        </button>
+        <button className="touchstone-panel-5f3eb6" onClick={() => { setCreatingFrom(null); setNewTouchstoneName(""); }}>&larr; Cancel</button>
         <h3 className="touchstone-panel-138a94">Create Touchstone from "{creatingFrom.title}"</h3>
-        <p className="touchstone-panel-cc00b5">
-          This creates a new touchstone seeded with this bit. Future matching will find other instances across transcripts.
-        </p>
+        <p className="touchstone-panel-cc00b5">This creates a new touchstone seeded with this bit. Future matching will find other instances across transcripts.</p>
         <div className="touchstone-panel-06dbe6">
-          <input className="touchstone-panel-eb6a21"
-            type="text"
-            value={newTouchstoneName}
-            onChange={(e) => setNewTouchstoneName(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && newTouchstoneName.trim()) {
-                onCreateTouchstone(newTouchstoneName.trim(), creatingFrom.id);
-                setCreatingFrom(null);
-                setNewTouchstoneName("");
-              }
-            }}
-            placeholder="Touchstone name (e.g. the punchline or topic)"
-            autoFocus
-          />
-          <button className="touchstone-panel-43fbb6"
-            onClick={() => {
-              if (newTouchstoneName.trim()) {
-                onCreateTouchstone(newTouchstoneName.trim(), creatingFrom.id);
-                setCreatingFrom(null);
-                setNewTouchstoneName("");
-              }
-            }}
-            disabled={!newTouchstoneName.trim()}
-            style={{ background: newTouchstoneName.trim() ? "#51cf66" : "#333", color: newTouchstoneName.trim() ? "#000" : "#666", cursor: newTouchstoneName.trim() ? "pointer" : "default" }}
-          >
-            Create
-          </button>
+          <input className="touchstone-panel-eb6a21" type="text" value={newTouchstoneName} autoFocus
+            onChange={(e) => setNewTouchstoneName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") create(); }}
+            placeholder="Touchstone name (e.g. the punchline or topic)" />
+          <button className="btn-sm" onClick={create} disabled={!newTouchstoneName.trim()}>Create</button>
         </div>
-        {creatingFrom.fullText && (
-          <div className="touchstone-panel-95cc18">
-            {creatingFrom.fullText}
-          </div>
-        )}
+        {creatingFrom.fullText && <div className="touchstone-panel-95cc18">{creatingFrom.fullText}</div>}
       </div>
     );
   }
 
-  if (selectedTouchstone) {
-    return (
-      <TouchstoneDetail
-        key={selectedTouchstone.id}
-        touchstone={selectedTouchstone}
-        bits={bits}
-        allTouchstones={allTouchstones}
-        onSelectBit={onSelectBit}
-        onBack={() => setSelectedTouchstoneId(null)}
-        onGenerateTitle={onGenerateTitle}
-        onRenameTouchstone={onRenameTouchstone}
-        onRemoveInstance={onRemoveInstance}
-        onRemoveTouchstone={onRemoveTouchstone ? (id) => { onRemoveTouchstone(id); setSelectedTouchstoneId(null); } : null}
-        onConfirmTouchstone={onConfirmTouchstone && selectedTouchstone?.category === "possible" ? (id) => { onConfirmTouchstone(id); } : null}
-        onRestoreTouchstone={onRestoreTouchstone && selectedTouchstone?.category === "rejected" ? (id) => { onRestoreTouchstone(id); setSelectedTouchstoneId(null); } : null}
-        onUpdateInstanceRelationship={onUpdateInstanceRelationship}
-        onGoToMix={onGoToMix}
-        onMergeTouchstone={onMergeTouchstone}
-        onRefreshReasons={onRefreshReasons}
-        mergeTargets={allTouchstones.filter((t) => t.id !== selectedTouchstoneId && t.category !== "rejected")}
-        processing={processing}
-        autoOpenMerge={autoOpenMerge}
-        onConsumeAutoOpenMerge={() => setAutoOpenMerge(false)}
-        autoOpenRelate={autoOpenRelate}
-        onConsumeAutoOpenRelate={() => setAutoOpenRelate(false)}
-        onUpdateTouchstoneEdits={onUpdateTouchstoneEdits}
-        onCommuneTouchstone={onCommuneTouchstone}
-        onPruneTouchstone={onPruneTouchstone}
-        onToggleCoreBit={onToggleCoreBit}
-        onSynthesizeTouchstone={onSynthesizeTouchstone}
-        onSaintInstance={onSaintInstance}
-        onRelateTouchstone={onRelateTouchstone}
-        onUnrelateTouchstone={onUnrelateTouchstone}
-        onNavigateToTouchstone={(id) => { setSelectedTouchstoneId(id); }}
-        notes={notes}
-        onGoToNote={onGoToNote}
-        universalCorrections={universalCorrections}
-        selectedModel={selectedModel}
-        onGenerateTags={onGenerateTags}
-      />
-    );
-  }
+  // Reviewing: after confirming/rejecting a possible touchstone, move on to the next one
+  const nextInReview = (id) => {
+    const ids = groups[0].items.map((x) => x.ts.id);
+    const i = ids.indexOf(id);
+    if (i < 0) return null;
+    return ids[i + 1] || ids[i - 1] || null;
+  };
+  const shownCount = groups[0].items.length + groups[1].items.length;
 
   return (
-    <div>
-      {/* Hunt / Rectify / Commune — single row */}
-      <div className="touchstone-panel-1b698f">
-        {onHunt && (
-          <button className="touchstone-panel-a64083" onClick={onHunt} disabled={processing} title="Scan all bits across transcripts using hybrid retrieval + LLM to find matching jokes and group touchstones" style={{ background: processing ? "#33333a" : "#4ecdc4", color: processing ? "#888" : "#000", cursor: processing ? "default" : "pointer" }}>
-            {processing && huntProgress && huntProgress.current < huntProgress.total
-              ? `Finding Matches... ${huntProgress.current}/${huntProgress.total}`
-              : "Find Matches"}
-          </button>
-        )}
-        {onRectifyOverlaps && possible.length > 0 && (
-          <button className="touchstone-panel-eb07ea" onClick={onRectifyOverlaps} disabled={processing} title="Resolve overlapping candidate touchstones — merge groups that share bits, keeping the strongest matches" style={{ background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#ffa94d", cursor: processing ? "default" : "pointer" }}>
-            Merge Overlaps
-          </button>
-        )}
-        {onRecalcScores && (
-          <button className="touchstone-panel-c715d3" onClick={onRecalcScores} disabled={processing} style={{ background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#ffd43b", cursor: processing ? "default" : "pointer" }}
-            title="Cap inflated LLM match scores using actual text similarity — instant, no LLM calls">
-            Recalc Scores
-          </button>
-        )}
-        {onCullWeakMatches && (
-          <button className="touchstone-panel-e8c5ef"
-            onClick={() => {
-              if (!confirm("Remove weak false-positive bridge matches (calibrator score < 45%) and re-run Leiden clustering?")) return;
-              onCullWeakMatches();
-            }}
-            disabled={processing}
-            style={{ background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#ff8787", cursor: processing ? "default" : "pointer" }}
-            title="Use your trained active-learning calibrator to strip noisy v1 bridge matches (<45%) that cause bloated clusters — instant, no LLM calls"
-          >
-            Cull Weak Matches
-          </button>
-        )}
-        {onMassPrune && (confirmed.length + possible.length + rejected.length) > 0 && (
-          <button className="touchstone-panel-10ca02" onClick={onMassPrune} disabled={processing} title="LLM-verify every bit in every touchstone and remove bits that don't actually match the joke" style={{ background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#ff6b6b", cursor: processing ? "default" : "pointer" }}>
-            Prune Bad Fits
-          </button>
-        )}
-        {onMassTouchstoneCommunion && (confirmed.length + possible.length + rejected.length) > 0 && (
-          <button className="touchstone-panel-4016dc" onClick={onMassTouchstoneCommunion} disabled={processing} title="LLM-score every bit against its touchstone's premise — grade each as Sainted, Blessed, Purgatory, or Damned" style={{ background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#c4b5fd", cursor: processing ? "default" : "pointer" }}>
-            {processing ? "Scoring Fits..." : `Score All Fits (${confirmed.length + possible.length + rejected.length})`}
-          </button>
-        )}
-        {onAutoRelateAll && (confirmed.length + possible.length) >= 2 && (
-          <button className="touchstone-panel-0589a4" onClick={() => {
-            const changed = onAutoRelateAll();
-            if (!changed) alert("No new flow relations found (need 3+ adjacent appearances across setlists).");
-          }} disabled={processing} title="Automatically link touchstones that frequently appear back-to-back in your setlists" style={{ background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#e599f7", cursor: processing ? "default" : "pointer" }}>
-            Link Set Neighbors
-          </button>
-        )}
-        {onRejectCoreless && (confirmed.length + possible.length) > 0 && (
-          <button className="touchstone-panel-10ca02" onClick={() => {
-            const count = onRejectCoreless();
-            if (!count) alert("All touchstones have core or sainted bits.");
-          }} disabled={processing} title="Reject touchstones that have no starred core or sainted anchor bits (unverified groups that may drift)" style={{ background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#ff6b6b", cursor: processing ? "default" : "pointer" }}>
-            Reject Unanchored
-          </button>
-        )}
-        {onAbsorbUnmatched && (
-          <button className="touchstone-panel-6d156c" onClick={async () => {
-            const count = await onAbsorbUnmatched();
-            if (!count) alert("No unmatched bits to assign — all strong matches are already in touchstones.");
-          }} disabled={processing} title="Automatically assign unassigned bits into touchstones they strongly match (85%+ single match, or 90%+ to 2+ members)" style={{ background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#63e6be", cursor: processing ? "default" : "pointer" }}>
-            Auto-Assign Matches
-          </button>
-        )}
-        {onGenerateAllTags && (confirmed.length + possible.length) > 0 && (
-          <button className="touchstone-panel-117192" onClick={async () => {
-            const count = await onGenerateAllTags();
-            if (!count) alert("All touchstones already have tags.");
-          }} disabled={processing} title="Auto-generate thematic tags for all untagged touchstones using local Ollama (qwen3.5:9b)" style={{ background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#4ecdc4", cursor: processing ? "default" : "pointer" }}>
-            Auto Tag
-          </button>
-        )}
-        {onRedetect && (
-          <button className="touchstone-panel-d7e26a" onClick={onRedetect} disabled={processing} title="Re-run touchstone detection from scratch using current matches — rebuilds all possible groupings" style={{ background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#74c0fc", cursor: processing ? "default" : "pointer" }}>
-            Re-detect
-          </button>
-        )}
-        {onModernizeTitles && (() => {
-          const autoCount = [...confirmed, ...possible, ...rejected].filter(t => t.name && !t.manualName).length;
-          if (autoCount === 0) return null;
-          return (
-            <button className="touchstone-panel-4016dc"
-              onClick={async () => {
-                if (!confirm(`Modernize ${autoCount} auto-generated title${autoCount !== 1 ? "s" : ""} via local Ollama? This will not affect manually-edited titles.`)) return;
-                await onModernizeTitles();
-              }}
-              disabled={processing}
-              title="One-time: rename every auto-generated title (skips manually-edited ones) via local Ollama, using ideal text + why-matched reasons. New titles will not show as 'edited'."
-              style={{ background: processing ? "#33333a" : "#1e1e30", color: processing ? "#666" : "#c4b5fd", cursor: processing ? "default" : "pointer" }}>
-              Modernize Titles ({autoCount})
+    <div className={`ts-split ${selectedTouchstone ? "has-selection" : ""}`}>
+      {/* ── List ─────────────────────────────────────────── */}
+      <aside className="ts-list-pane" ref={listRef}>
+        <div className="ts-list-controls">
+          <div className="ts-search">
+            <input type="text" value={touchstoneFilter} onChange={(e) => setTouchstoneFilter(e.target.value)}
+              placeholder="Filter by name, keyword, theme, text…" className="play-search-input" />
+            {touchstoneFilter && <button onClick={() => setTouchstoneFilter("")} className="play-search-clear" aria-label="Clear touchstone filter">✕</button>}
+          </div>
+          <div className="ts-list-sortrow">
+            <label className="ts-muted">Sort
+              <select value={sortKey} onChange={(e) => setSortKey(e.target.value)} className="ts-select">
+                {Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+              </select>
+            </label>
+            {(q || selectedTag) && <span className="ts-muted">{shownCount} shown</span>}
+            {selectedTag && <button className="ts-theme on" onClick={() => setSelectedTag("")} title="Clear theme filter">{selectedTag} ✕</button>}
+          </div>
+        </div>
+
+        {groups.map((g) => (g.items.length > 0 || g.key !== "rejected") && (
+          <section key={g.key} className={`ts-group ${g.key}`}>
+            <button className="ts-group-head" onClick={() => setOpen((o) => ({ ...o, [g.key]: !o[g.key] }))} aria-expanded={!!open[g.key]}>
+              <span className="ts-caret">{open[g.key] ? "▾" : "▸"}</span>
+              <span className="ts-group-label">{g.label}</span>
+              <span className="mono ts-group-count">{g.items.length}</span>
             </button>
-          );
-        })()}
+            {open[g.key] && g.items.length === 0 && <div className="ts-empty-group">{q || selectedTag ? "No matches." : "Nothing here."}</div>}
+            {open[g.key] && g.items.map(({ ts, s }) => (
+              <TouchstoneRow key={ts.id} ts={ts} s={s} selected={ts.id === selectedTouchstoneId} processing={processing}
+                onOpen={() => setSelectedTouchstoneId(ts.id)}
+                onConfirm={ts.category === "possible" ? onConfirmTouchstone : null}
+                onReject={ts.category !== "rejected" ? onRemoveTouchstone : null}
+                onRestore={ts.category === "rejected" ? onRestoreTouchstone : null} />
+            ))}
+          </section>
+        ))}
+      </aside>
+
+      {/* ── Detail or overview ───────────────────────────── */}
+      <main className="ts-main-pane">
+        {selectedTouchstone ? (
+          <TouchstoneDetail
+            key={selectedTouchstone.id}
+            touchstone={selectedTouchstone}
+            stats={stats.get(selectedTouchstone.id)}
+            bits={bits}
+            bitById={bitById}
+            allTouchstones={allTouchstones}
+            onSelectBit={onSelectBit}
+            onBack={() => setSelectedTouchstoneId(null)}
+            onGenerateTitle={onGenerateTitle}
+            onRenameTouchstone={onRenameTouchstone}
+            onRemoveInstance={onRemoveInstance}
+            onRemoveTouchstone={onRemoveTouchstone && selectedTouchstone.category !== "rejected" ? (id) => { const next = nextInReview(id); onRemoveTouchstone(id); if (next) setSelectedTouchstoneId(next); } : null}
+            onConfirmTouchstone={onConfirmTouchstone && selectedTouchstone.category === "possible" ? (id) => { const next = nextInReview(id); onConfirmTouchstone(id); if (next) setSelectedTouchstoneId(next); } : null}
+            onRestoreTouchstone={onRestoreTouchstone && selectedTouchstone.category === "rejected" ? (id) => onRestoreTouchstone(id) : null}
+            onUpdateInstanceRelationship={onUpdateInstanceRelationship}
+            onGoToMix={onGoToMix}
+            onMergeTouchstone={onMergeTouchstone}
+            onRefreshReasons={onRefreshReasons}
+            onAutofixTouchstone={onAutofixTouchstone}
+            overlapHint={overlapHint}
+            onAddToTouchstone={onAddToTouchstone}
+            mergeTargets={allTouchstones.filter((t) => t.id !== selectedTouchstoneId && t.category !== "rejected")}
+            processing={processing}
+            autoOpenMerge={autoOpenMerge}
+            onConsumeAutoOpenMerge={() => setAutoOpenMerge(false)}
+            autoOpenRelate={autoOpenRelate}
+            onConsumeAutoOpenRelate={() => setAutoOpenRelate(false)}
+            onUpdateTouchstoneEdits={onUpdateTouchstoneEdits}
+            onCommuneTouchstone={onCommuneTouchstone}
+            onPruneTouchstone={onPruneTouchstone}
+            onToggleCoreBit={onToggleCoreBit}
+            onSynthesizeTouchstone={onSynthesizeTouchstone}
+            onSaintInstance={onSaintInstance}
+            onRelateTouchstone={onRelateTouchstone}
+            onUnrelateTouchstone={onUnrelateTouchstone}
+            onNavigateToTouchstone={(id) => setSelectedTouchstoneId(id)}
+            notes={notes}
+            onGoToNote={onGoToNote}
+            universalCorrections={universalCorrections}
+            selectedModel={selectedModel}
+            onGenerateTags={onGenerateTags}
+          />
+        ) : (
+          <Overview {...{ confirmed, possible, rejected, bits, stats, groups, huntProgress, processing, onHunt,
+            onRectifyOverlaps, onRecalcScores, onCullWeakMatches, onMassPrune, onMassTouchstoneCommunion, onAutoRelateAll,
+            onRejectCoreless, onAbsorbUnmatched, onGenerateAllTags, onRedetect, onModernizeTitles, onCreateTouchstone,
+            allTouchstones, isFiltered: !!(q || selectedTag) }}
+            onStartReview={() => groups[0].items[0] && setSelectedTouchstoneId(groups[0].items[0].ts.id)} />
+        )}
+      </main>
+    </div>
+  );
+}
+
+function TouchstoneRow({ ts, s, selected, processing, onOpen, onConfirm, onReject, onRestore }) {
+  const tip = [
+    (ts.themeTags || []).length ? `Themes: ${ts.themeTags.join(", ")}` : "",
+    ts.idealText ? ts.idealText.slice(0, 280) : ts.matchInfo?.reasons?.[0] || "",
+  ].filter(Boolean).join("\n\n");
+  const stop = (fn) => (e) => { e.stopPropagation(); fn(ts.id); };
+  return (
+    <div role="button" tabIndex={-1} data-ts-row={ts.id} className={`ts-row ${selected ? "selected" : ""}`} onClick={onOpen} title={tip}>
+      <div className="ts-row-top">
+        <span className="ts-row-name">
+          <KeywordBadge keyword={ts.keyword} />
+          <span className="ts-row-title">{ts.name}</span>
+        </span>
+        <span className="mono ts-row-pct" style={{ color: pctColor(s.avgPct) }}>{s.avgPct}%</span>
+      </div>
+      <div className="ts-row-meta">
+        <span className="mono">{s.performances}×</span>
+        <span className="mono">{s.shows} show{s.shows !== 1 ? "s" : ""}</span>
+        {s.duration > 0 && <span className="mono">{formatDuration(s.duration)}</span>}
+        <FitBar fit={s.fit} compact />
+        {!s.anchored && ts.category !== "rejected" && <span className="ts-flag warn" title="No core or sainted bit — may drift">no core</span>}
+        {s.noteCount > 0 && <span className="ts-flag" title={`${s.noteCount} matched note(s)`}>✎{s.noteCount}</span>}
+        {s.flowCount > 0 && <span className="ts-flag" title={`${s.flowCount} flow neighbor(s)`}>⇄{s.flowCount}</span>}
+        {ts.manualName && <span className="ts-flag" title="Title edited by hand">edited</span>}
+        <span className="ts-row-actions">
+          {onConfirm && <button className="ts-icon-btn ok" disabled={processing} onClick={stop(onConfirm)} title="Confirm" aria-label="Confirm">✓</button>}
+          {onRestore && <button className="ts-icon-btn" disabled={processing} onClick={stop(onRestore)} title="Restore" aria-label="Restore">↺</button>}
+          {onReject && <button className="ts-icon-btn bad" disabled={processing} onClick={stop(onReject)} title="Reject" aria-label="Reject">✕</button>}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function Overview({ confirmed, possible, rejected, bits, stats, groups, huntProgress, processing, onHunt, onStartReview,
+  onRectifyOverlaps, onRecalcScores, onCullWeakMatches, onMassPrune, onMassTouchstoneCommunion, onAutoRelateAll,
+  onRejectCoreless, onAbsorbUnmatched, onGenerateAllTags, onRedetect, onModernizeTitles, onCreateTouchstone, allTouchstones, isFiltered }) {
+  const live = [...groups[0].items, ...groups[1].items];
+  const totalSecs = live.reduce((sum, x) => sum + x.s.duration, 0);
+  const clustered = new Set([...confirmed, ...possible].flatMap((t) => t.bitIds || [])).size;
+  const all = confirmed.length + possible.length + rejected.length;
+  const autoCount = [...confirmed, ...possible, ...rejected].filter((t) => t.name && !t.manualName).length;
+  const unanchored = [...confirmed, ...possible].filter((t) => !stats.get(t.id)?.anchored).length;
+
+  const tools = [
+    { group: "Find & group", items: [
+      onRectifyOverlaps && possible.length > 0 && { label: "Merge Overlaps", run: onRectifyOverlaps, desc: "Merge candidate touchstones that share bits, keeping the strongest matches." },
+      onAbsorbUnmatched && { label: "Auto-Assign Matches", run: async () => { if (!(await onAbsorbUnmatched())) alert("No unmatched bits to assign — all strong matches are already in touchstones."); },
+        desc: "Put unassigned bits into touchstones they strongly match (85%+ single, or 90%+ to 2+ members)." },
+      onRedetect && { label: "Re-detect", run: onRedetect, desc: "Re-run detection from the current matches and rebuild the possible groupings." },
+      onAutoRelateAll && (confirmed.length + possible.length) >= 2 && { label: "Link Set Neighbors",
+        run: () => { if (!onAutoRelateAll()) alert("No new flow relations found (need 3+ adjacent appearances across setlists)."); },
+        desc: "Link touchstones that often appear back-to-back in your sets." },
+    ] },
+    { group: "Quality", items: [
+      onRecalcScores && { label: "Recalc Scores", run: onRecalcScores, desc: "Cap inflated match scores using actual text similarity. Instant, no LLM." },
+      onCullWeakMatches && { label: "Cull Weak Matches", run: () => { if (confirm("Remove weak false-positive bridge matches (calibrator score < 45%) and re-run Leiden clustering?")) onCullWeakMatches(); },
+        desc: "Use the trained calibrator to strip noisy bridge matches (<45%) that bloat clusters. Instant." },
+      onMassPrune && all > 0 && { label: "Prune Bad Fits", run: onMassPrune, desc: "Remove bits that don't fit their touchstone's anchors, everywhere." },
+      onMassTouchstoneCommunion && all > 0 && { label: `Score All Fits (${all})`, run: onMassTouchstoneCommunion,
+        desc: "LLM-grade every bit against its touchstone: sainted, blessed, purgatory or damned." },
+      onRejectCoreless && (confirmed.length + possible.length) > 0 && { label: `Reject Unanchored${unanchored ? ` (${unanchored})` : ""}`,
+        run: () => { if (!onRejectCoreless()) alert("All touchstones have core or sainted bits."); },
+        desc: "Reject touchstones without a core or sainted anchor bit (unverified groups that may drift)." },
+    ] },
+    { group: "Names & tags", items: [
+      onGenerateAllTags && (confirmed.length + possible.length) > 0 && { label: "Auto Tag", run: async () => { if (!(await onGenerateAllTags())) alert("All touchstones already have tags."); },
+        desc: "Generate theme tags for every untagged touchstone." },
+      onModernizeTitles && autoCount > 0 && { label: `Modernize Titles (${autoCount})`,
+        run: async () => { if (confirm(`Modernize ${autoCount} auto-generated title${autoCount !== 1 ? "s" : ""} via local Ollama? This will not affect manually-edited titles.`)) await onModernizeTitles(); },
+        desc: "Rename every auto-generated title from its ideal text and reasons. Hand-edited titles are kept." },
+    ] },
+  ].map((g) => ({ ...g, items: g.items.filter(Boolean) })).filter((g) => g.items.length);
+
+  return (
+    <div className="ts-overview">
+      <div className="ts-overview-stats">
+        <Stat value={confirmed.length + possible.length} label="touchstones" />
+        <Stat value={confirmed.length} label="confirmed" tone="ok" />
+        <Stat value={possible.length} label="to review" tone="warn" />
+        {rejected.length > 0 && <Stat value={rejected.length} label="rejected" tone="dim" />}
+        <Stat value={`${(bits || []).length ? Math.round((clustered / bits.length) * 100) : 0}%`} label={`of ${(bits || []).length} bits grouped`} />
+        {totalSecs > 0 && <Stat value={formatDuration(totalSecs)} label={isFiltered ? `material (${live.length} shown)` : "of material"} />}
       </div>
 
-      {/* LLM Queue Status */}
-      <LLMQueueStatus />
-
-      {/* Hunt progress bar */}
-      {huntProgress && huntProgress.total > 0 && (
-        <div className="touchstone-panel-72d6c3">
-          <div className="touchstone-panel-4b7ac8">
-            <div className="touchstone-panel-e6f518" style={{ width: `${(huntProgress.current / huntProgress.total) * 100}%`, background: huntProgress.current === huntProgress.total ? "#51cf66" : "#4ecdc4" }} />
+      {possible.length > 0 && (
+        <div className="ts-callout">
+          <div>
+            <strong>{possible.length} possible touchstone{possible.length !== 1 ? "s" : ""}</strong> waiting for review.
+            <div className="ts-muted">Step through them with ↑/↓; confirm (✓) or reject (✕) from the list or the detail.</div>
           </div>
-          <div className="touchstone-panel-be4915">
-            <span className="touchstone-panel-f59598">{huntProgress.status}</span>
-            {huntProgress.found > 0 && <span className="touchstone-panel-b1d018">{huntProgress.found} found</span>}
-          </div>
+          <button className="ts-btn primary" onClick={onStartReview}>Start review</button>
         </div>
       )}
 
-      {/* Search filter */}
-      <div className="touchstone-panel-561eb1">
-        <input
-          type="text"
-          value={touchstoneFilter}
-          onChange={(e) => setTouchstoneFilter(e.target.value)}
-          placeholder="Filter touchstones by name, keyword, theme, or content..."
-          className="play-search-input"
-        />
-        {touchstoneFilter && (
-          <button
-            onClick={() => setTouchstoneFilter("")}
-            className="play-search-clear"
-            aria-label="Clear touchstone filter"
-          >
-            ✕
-          </button>
-        )}
+      {onHunt && <HuntButton onHunt={onHunt} huntProgress={huntProgress} processing={processing} label="Find Matches" />}
+      <LLMQueueStatus />
+
+      <div className="ts-tools">
+        {tools.map((g) => (
+          <div key={g.group} className="ts-tool-group">
+            <div className="ts-section-label">{g.group}</div>
+            {g.items.map((t) => (
+              <div key={t.label} className="ts-tool">
+                <button className="ts-btn" onClick={t.run} disabled={processing}>{t.label}</button>
+                <span className="ts-muted">{t.desc}</span>
+              </div>
+            ))}
+          </div>
+        ))}
       </div>
 
-      {(() => {
-        const q = touchstoneFilter.trim();
-        const tagFilter = (list) => selectedTag ? list.filter(ts => (ts.themeTags || []).includes(selectedTag)) : list;
-        const filterList = (list) => {
-          const tagged = tagFilter(list);
-          return q ? searchTouchstones(tagged, q) : tagged;
-        };
-        const fConfirmed = filterList(confirmed);
-        const fPossible = filterList(possible);
-        const fRejected = q || selectedTag ? [] : rejected;
+      {(bits || []).length > 0 && onCreateTouchstone && (
+        <CreateTouchstoneFromBit bits={bits} onCreateTouchstone={onCreateTouchstone} allTouchstones={allTouchstones} />
+      )}
+    </div>
+  );
+}
 
-        // Compute total duration of displayed touchstones
-        const displayedTs = [...fConfirmed, ...fPossible];
-        const totalDurationSecs = displayedTs.reduce((sum, ts) => {
-          if (ts.idealText) {
-            return sum + (ts.idealText.trim().split(/\s+/).length / WORDS_PER_MINUTE) * 60;
-          }
-          const instanceBits = (ts.instances || []).map(i => (bits || []).find(b => b.id === i.bitId)).filter(Boolean);
-          const durations = instanceBits.map(b => b.fullText ? (b.fullText.split(/\s+/).length / WORDS_PER_MINUTE) * 60 : 0).filter(d => d > 0);
-          if (durations.length === 0) return sum;
-          return sum + durations.reduce((a, b) => a + b, 0) / durations.length;
-        }, 0);
-        const isFiltered = q || !!selectedTag;
-
-        return (
-          <>
-            {/* Stats bar with duration */}
-            <div className="ts-stats-bar">
-              <span><strong className="touchstone-panel-29dc4c">{confirmed.length + possible.length}</strong> touchstones</span>
-              <span className="touchstone-panel-2b84b5">{confirmed.length} confirmed</span>
-              <span className="touchstone-panel-da1c1b">{possible.length} possible</span>
-              {rejected.length > 0 && <span className="touchstone-panel-527cd5">{rejected.length} rejected</span>}
-              <span>{(bits || []).length} total bits</span>
-              {totalDurationSecs > 0 && (
-                <span className="touchstone-panel-7a1b61">
-                  {formatDuration(totalDurationSecs)}{isFiltered ? ` (${displayedTs.length} shown)` : ''}
-                </span>
-              )}
-            </div>
-
-            {/* Theme Tag cloud */}
-            {tagCloud.length > 0 && (
-              <div className="ts-tag-bar">
-                {tagCloud.map(({ tag, count }) => {
-                  const active = selectedTag === tag;
-                  return (
-                    <button
-                      key={tag}
-                      onClick={() => setSelectedTag(active ? "" : tag)}
-                      className={`bits-tag-chip ${active ? "active" : ""}`}
-                    >
-                      {tag} <span className="mono touchstone-panel-70e5ef">{count}</span>
-                    </button>
-                  );
-                })}
-                {selectedTag && (
-                  <button
-                    onClick={() => setSelectedTag("")}
-                    className="btn-sm btn-red touchstone-panel-2ad7a3"
-                  >
-                    Clear
-                  </button>
-                )}
-              </div>
-            )}
-
-            {fConfirmed.length > 0 && (
-              <div className="touchstone-panel-8d7033">
-                <div className="touchstone-panel-c0068f">
-                  <h3 className="ts-section-heading touchstone-panel-2ab631">
-                    Confirmed Touchstones ({fConfirmed.length})
-                  </h3>
-                  {fPossible.length > 0 && (
-                    <button
-                      onClick={() => document.getElementById("touchstone-possible-section")?.scrollIntoView({ behavior: "smooth", block: "start" })}
-                      className="btn-sm touchstone-panel-ec64a9"
-                    >
-                      {fPossible.length} possible ↓
-                    </button>
-                  )}
-                </div>
-                <div className="ts-grid">
-                  {fConfirmed.map((touchstone) => (
-                    <TouchstoneCard key={touchstone.id} touchstone={touchstone} bits={bits} notes={notes} onClick={() => setSelectedTouchstoneId(touchstone.id)} onRemove={onRemoveTouchstone} onMerge={onMergeTouchstone ? (id) => { setSelectedTouchstoneId(id); setAutoOpenMerge(true); } : null} onRelate={onRelateTouchstone ? (id) => { setSelectedTouchstoneId(id); setAutoOpenRelate(true); } : null} processing={processing} allTouchstones={allTouchstones} />
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {fPossible.length > 0 && (
-              <div className="touchstone-panel-8d7033" id="touchstone-possible-section">
-                <h3 className="ts-section-heading touchstone-panel-e6a631">
-                  Possible Matches ({fPossible.length})
-                </h3>
-                <div className="ts-grid">
-                  {fPossible.map((touchstone) => (
-                    <TouchstoneCard key={touchstone.id} touchstone={touchstone} bits={bits} notes={notes} onClick={() => setSelectedTouchstoneId(touchstone.id)} onRemove={onRemoveTouchstone} onConfirm={onConfirmTouchstone} onMerge={onMergeTouchstone ? (id) => { setSelectedTouchstoneId(id); setAutoOpenMerge(true); } : null} onRelate={onRelateTouchstone ? (id) => { setSelectedTouchstoneId(id); setAutoOpenRelate(true); } : null} processing={processing} allTouchstones={allTouchstones} />
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {fRejected.length > 0 && (
-              <div>
-                <h3 className="ts-section-heading touchstone-panel-a312e8">
-                  Rejected ({fRejected.length})
-                </h3>
-                <div className="ts-grid">
-                  {fRejected.map((touchstone) => (
-                    <TouchstoneCard key={touchstone.id} touchstone={touchstone} bits={bits} notes={notes} onClick={() => setSelectedTouchstoneId(touchstone.id)} onRestore={onRestoreTouchstone} onMerge={onMergeTouchstone ? (id) => { setSelectedTouchstoneId(id); setAutoOpenMerge(true); } : null} onRelate={onRelateTouchstone ? (id) => { setSelectedTouchstoneId(id); setAutoOpenRelate(true); } : null} processing={processing} allTouchstones={allTouchstones} />
-                  ))}
-                </div>
-              </div>
-            )}
-          </>
-        );
-      })()}
+function Stat({ value, label, tone }) {
+  return (
+    <div className={`ts-stat ${tone || ""}`}>
+      <div className="mono ts-stat-value">{value}</div>
+      <div className="ts-stat-label">{label}</div>
     </div>
   );
 }
@@ -496,186 +478,14 @@ function CreateTouchstoneFromBit({ bits, onSelect, onCreateTouchstone, allTouchs
   );
 }
 
-function CommunionStatusBadge({ instance }) {
-  const status = instance.communionStatus || (typeof instance.communionScore === 'number' ? (instance.communionScore >= 70 ? 'blessed' : 'damned') : 'purgatory');
-  const cfg = COMMUNION_STATUS_CONFIG[status] || COMMUNION_STATUS_CONFIG.purgatory;
-  return (
-    <span className="touchstone-panel-0dbf0a" style={{ borderRadius: 3, background: cfg.bg, color: cfg.color, border: `1px solid ${cfg.border}` }}>
-      {cfg.icon} {cfg.label}{typeof instance.communionScore === 'number' ? ` ${instance.communionScore}%` : ''}
-    </span>
-  );
-}
-
-function formatDuration(seconds) {
-  if (!seconds || seconds <= 0) return null;
-  const mins = Math.floor(seconds / 60);
-  const secs = Math.round(seconds % 60);
-  return mins > 0 ? `~${mins}:${String(secs).padStart(2, '0')}` : `~${secs}s`;
-}
-
-const WORDS_PER_MINUTE = 150;
-
-function TouchstoneCard({ touchstone, onClick, onRemove, onConfirm, onRestore, onMerge, onRelate, processing, bits, notes, allTouchstones }) {
-  const instances = touchstone.instances || [];
-  const sourceCount = new Set(instances.map((i) => { const b = bits.find(b => b.id === i.bitId); return b?.sourceFile || i.sourceFile; })).size;
-  const instanceCount = instances.length;
-  const sameBitCount = instances.filter((i) => i.relationship === "same_bit").length;
-  const evolvedCount = instances.filter((i) => i.relationship === "evolved").length;
-  const noteCount = (notes || []).filter(n => n.matchedTouchstoneId === touchstone.id).length;
-
-  const avgDuration = useMemo(() => {
-    // Prefer idealText (the synthesized "best version") for duration
-    if (touchstone.idealText) {
-      const words = touchstone.idealText.trim().split(/\s+/).length;
-      return (words / WORDS_PER_MINUTE) * 60;
-    }
-    // Fall back to average across instance fullTexts
-    if (!bits || instances.length === 0) return null;
-    const durations = instances.map((inst) => {
-      const bit = bits.find((b) => b.id === inst.bitId);
-      if (!bit?.fullText) return 0;
-      return (bit.fullText.split(/\s+/).length / WORDS_PER_MINUTE) * 60;
-    }).filter((d) => d > 0);
-    if (durations.length === 0) return null;
-    return durations.reduce((a, b) => a + b, 0) / durations.length;
-  }, [touchstone.idealText, instances, bits]);
-
-  const isConfirmed = touchstone.category === "confirmed";
-  const isRejected = touchstone.category === "rejected";
-  const avgPct = instances.length >= 2
-    ? Math.round(instances.reduce((sum, i) => sum + (i.confidence || 0), 0) / instances.length * 100)
-    : touchstone.matchInfo?.avgMatchPercentage || 0;
-
-  const hasCore = (touchstone.coreBitIds || []).length > 0;
-  const hasSainted = instances.some((i) => i.communionStatus === 'sainted');
-  const saintedCount = instances.filter((i) => i.communionStatus === 'sainted').length;
-  const blessedCount = instances.filter((i) => i.communionStatus === 'blessed').length;
-  const damnedCount = instances.filter((i) => i.communionStatus === 'damned').length;
-  const purgatoryCount = instances.filter((i) => {
-    const status = i.communionStatus || (typeof i.communionScore === 'number' ? (i.communionScore >= 70 ? 'blessed' : 'damned') : 'purgatory');
-    return status === 'purgatory';
-  }).length;
-  const hasCommunionData = instances.length > 0;
-
-  const cardStateClass = isConfirmed ? "confirmed" : isRejected ? "rejected" : "possible";
-  const matchColor = pctColor(avgPct);
-  const cardBtn = (bg, border, color, extra) => ({
-    background: bg, border: `1px solid ${border}`, color, borderRadius: 5,
-    padding: "3px 8px", fontSize: 10.5, cursor: extra?.disabled ? "default" : "pointer",
-    fontWeight: 600, opacity: extra?.disabled ? 0.4 : 1, ...extra,
-  });
-
-  return (
-    <div className={`card ts-card ${cardStateClass}`} onClick={onClick}>
-      <div className="touchstone-panel-839c9e">
-        {/* Left column: content */}
-        <div className="touchstone-panel-15fa32">
-          {/* Title */}
-          <div className="ts-card-title">
-            <KeywordBadge keyword={touchstone.keyword} />
-            <span>{touchstone.name}</span>
-            {touchstone.manualName && <span className="touchstone-panel-6ceb54">edited</span>}
-            {!isRejected && !hasCore && !hasSainted && <span className="touchstone-panel-73430a" title="No core bit — may drift">no core</span>}
-          </div>
-          {/* Tags */}
-          {(touchstone.themeTags || []).length > 0 && (
-            <div className="touchstone-panel-f7d863">
-              {touchstone.themeTags.map(tag => (
-                <span key={tag} className="ts-theme-pill">{tag}</span>
-              ))}
-            </div>
-          )}
-
-          {/* Ideal text preview */}
-          {touchstone.idealText ? (
-            <div className="ts-ideal-preview">
-              <span className="touchstone-panel-d871e4" style={{ color: touchstone.manualIdealText ? "var(--accent)" : "var(--info)" }}>
-                {touchstone.manualIdealText ? "Edited" : "Synth"}{" \u2014 "}
-              </span>
-              {touchstone.idealText.slice(0, 400)}{touchstone.idealText.length > 400 ? "..." : ""}
-              <div className="ts-ideal-fade" />
-            </div>
-          ) : touchstone.matchInfo?.reasons?.[0] ? (
-            <div className="ts-reason-preview">
-              {touchstone.matchInfo.reasons[0]}
-            </div>
-          ) : null}
-
-          {/* Communion badges */}
-          {hasCommunionData && (
-            <div className="touchstone-panel-e9cc02">
-              {saintedCount > 0 && <Badge bg={COMMUNION_STATUS_CONFIG.sainted.bg} color={COMMUNION_STATUS_CONFIG.sainted.color}>{COMMUNION_STATUS_CONFIG.sainted.icon} {saintedCount} sainted</Badge>}
-              {blessedCount > 0 && <Badge bg={COMMUNION_STATUS_CONFIG.blessed.bg} color={COMMUNION_STATUS_CONFIG.blessed.color}>{COMMUNION_STATUS_CONFIG.blessed.icon} {blessedCount} blessed</Badge>}
-              {purgatoryCount > 0 && <Badge bg={COMMUNION_STATUS_CONFIG.purgatory.bg} color={COMMUNION_STATUS_CONFIG.purgatory.color}>{COMMUNION_STATUS_CONFIG.purgatory.icon} {purgatoryCount} purgatory</Badge>}
-              {damnedCount > 0 && <Badge bg={COMMUNION_STATUS_CONFIG.damned.bg} color={COMMUNION_STATUS_CONFIG.damned.color}>{COMMUNION_STATUS_CONFIG.damned.icon} {damnedCount} damned</Badge>}
-            </div>
-          )}
-        </div>
-
-        {/* Right column: stats + actions */}
-        <div className="touchstone-panel-a6736a">
-          {/* Rating — top right */}
-          <div className="mono touchstone-panel-7fa272" style={{ background: matchColor }}>
-            {avgPct}%
-          </div>
-          {/* Time estimate */}
-          {avgDuration && <span className="mono touchstone-panel-a37d7e">{formatDuration(avgDuration)}</span>}
-          {/* Bit counts */}
-          <div className="mono touchstone-panel-0c1f38">
-            {sameBitCount > 0 && <span className="touchstone-panel-2ab631">{sameBitCount} same</span>}
-            {sameBitCount > 0 && evolvedCount > 0 && " · "}
-            {evolvedCount > 0 && <span className="touchstone-panel-7e65b6">{evolvedCount} evol</span>}
-          </div>
-          {(noteCount > 0 || (touchstone.relatedTouchstoneIds || []).length > 0) && (
-            <div className="mono touchstone-panel-0c1f38">
-              {noteCount > 0 && <span className="touchstone-panel-62e782">{noteCount} note{noteCount !== 1 ? "s" : ""}</span>}
-              {noteCount > 0 && (touchstone.relatedTouchstoneIds || []).length > 0 && " · "}
-              {(touchstone.relatedTouchstoneIds || []).length > 0 && <span className="touchstone-panel-91b434">{(touchstone.relatedTouchstoneIds || []).length} flow</span>}
-            </div>
-          )}
-
-          {/* Action buttons — single column */}
-          <div className="touchstone-panel-2ccff5">
-            {onConfirm && (
-              <button onClick={(e) => { e.stopPropagation(); onConfirm(touchstone.id); }}
-                style={cardBtn("var(--success-soft)", "var(--success-border)", "var(--success)")}>Confirm</button>
-            )}
-            {onRestore && (
-              <button onClick={(e) => { e.stopPropagation(); onRestore(touchstone.id); }}
-                style={cardBtn("var(--info-soft)", "var(--info-border)", "var(--info)")}>Restore</button>
-            )}
-            {onMerge && (
-              <button onClick={(e) => { e.stopPropagation(); onMerge(touchstone.id); }}
-                style={cardBtn("var(--warning-soft)", "var(--warning-border)", "var(--warning)")}>Merge</button>
-            )}
-            {onRelate && (
-              <button onClick={(e) => { e.stopPropagation(); onRelate(touchstone.id); }}
-                style={cardBtn("var(--accent-soft)", "var(--accent-border)", "var(--accent)")}>Relate</button>
-            )}
-            {onRemove && (
-              <button onClick={(e) => { e.stopPropagation(); onRemove(touchstone.id); }}
-                style={cardBtn("var(--danger-soft)", "var(--danger-border)", "var(--danger)")}>Reject</button>
-            )}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function Badge({ bg, color, children }) {
-  return <span className="touchstone-panel-be065e" style={{ background: bg, color }}>{children}</span>;
-}
-
-
-function HuntButton({ onHunt, huntProgress, processing }) {
+function HuntButton({ onHunt, huntProgress, processing, label = "Hunt for Touchstones" }) {
   const isHunting = processing && huntProgress && huntProgress.current < huntProgress.total;
   const isDone = huntProgress && huntProgress.current === huntProgress.total && huntProgress.total > 0;
 
   return (
     <div className="touchstone-panel-045aac">
       <button className="touchstone-panel-9dd3a1" onClick={onHunt} disabled={processing} style={{ background: processing ? "#33333a" : "#4ecdc4", color: processing ? "#888" : "#000", cursor: processing ? "default" : "pointer" }}>
-        {isHunting ? `Hunting... ${huntProgress.current}/${huntProgress.total}` : "Hunt for Touchstones"}
+        {isHunting ? `Finding Matches... ${huntProgress.current}/${huntProgress.total}` : label}
       </button>
       {huntProgress && (
         <div className="touchstone-panel-36ca0a">
@@ -758,11 +568,3 @@ function HuntButton({ onHunt, huntProgress, processing }) {
   );
 }
 
-function StatBox({ label, value, color }) {
-  return (
-    <div className="card touchstone-panel-3044b1">
-      <div className="touchstone-panel-21ee2a" style={{ color }}>{value}</div>
-      <div className="touchstone-panel-a02ee9">{label}</div>
-    </div>
-  );
-}

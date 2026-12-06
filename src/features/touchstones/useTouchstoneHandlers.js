@@ -1,12 +1,25 @@
 import { useCallback } from "react";
-import { saveVaultState } from "../../storage/database";
-import { mergeTouchstones, modernizeTouchstoneTitles, refreshTouchstoneReasons, touchstoneThemeTags } from "../../api/jobs";
+import { flushVaultSaves, saveVaultState } from "../../storage/database";
+import { autofixTouchstone, considerReasonRefresh, mergeTouchstones, modernizeTouchstoneTitles, refreshTouchstoneReasons, touchstoneThemeTags } from "../../api/jobs";
+import { watchReasonRefresh } from "./useTouchstoneDetection";
 import { runServerJob } from "../../app/serverJobs";
 import { autoRelateTouchstones } from "../../engine/flowRelations";
 
 
+/** What a rejected touchstone remembers about its bits, so detection can recognise the group
+ * again after its bits are re-parsed or re-transcribed (they get new ids). */
+function rejectionMemory(ts, topics) {
+  const ids = [...new Set([...(ts.bitIds || []), ...(ts.instances || []).map((i) => i.bitId)])];
+  const prior = ts.rejectedMemory || [];
+  const known = new Set(prior.map((m) => m.bitId));
+  return [...prior, ...ids.filter((id) => !known.has(id)).map((id) => {
+    const b = (topics || []).find((t) => t.id === id);
+    return { bitId: id, sourceFile: b?.sourceFile || null, title: b?.title || "", text: (b?.fullText || "").slice(0, 800) };
+  })];
+}
+
 export function useTouchstoneHandlers(ctx) {
-  const { dispatch, stateRef, touchstoneNameCache, reasonRefreshQueue, lastReasonBitCount, lastReasonRefreshTime, reasonRefreshFailCount } = ctx;
+  const { dispatch, stateRef, touchstoneNameCache } = ctx;
   const set = (field, value) => dispatch({ type: 'SET', field, value });
   const update = (field, fn) => dispatch({ type: 'UPDATE', field, fn });
 
@@ -32,7 +45,8 @@ export function useTouchstoneHandlers(ctx) {
         return {
           confirmed: (prev.confirmed || []).filter((t) => t.id !== touchstoneId),
           possible: (prev.possible || []).filter((t) => t.id !== touchstoneId),
-          rejected: [...(prev.rejected || []), { ...fromConfirmedOrPossible, category: "rejected", bitIds: [], instances: [] }],
+          rejected: [...(prev.rejected || []), { ...fromConfirmedOrPossible, category: "rejected", bitIds: [], instances: [],
+            rejectedMemory: rejectionMemory(fromConfirmedOrPossible, stateRef.current.topics) }],
         };
       } else if (alreadyRejected) {
         // Already rejected — just clear bitIds/instances
@@ -113,8 +127,9 @@ export function useTouchstoneHandlers(ctx) {
   }, []);
 
   /** LLM-verified merge on the server: accepted bits join the target, the source is removed. */
-  const onMergeTouchstone = useCallback(async (sourceTouchstoneId, targetTouchstoneId) => {
-    const res = await runServerJob(ctx, (model) => mergeTouchstones({ source_id: sourceTouchstoneId, target_id: targetTouchstoneId, model }),
+  /** `trusted`: an external LLM already called them the same joke — merge without the local check. */
+  const onMergeTouchstone = useCallback(async (sourceTouchstoneId, targetTouchstoneId, { trusted = false, by = null } = {}) => {
+    const res = await runServerJob(ctx, (model) => mergeTouchstones({ source_id: sourceTouchstoneId, target_id: targetTouchstoneId, model, trusted, by }),
       { exclusive: true, label: "Merge" });
     return res ? { accepted: res.accepted || 0, rejected: res.rejected || 0 } : { accepted: 0, rejected: 0 };
   }, []);
@@ -124,6 +139,14 @@ export function useTouchstoneHandlers(ctx) {
     const res = await runServerJob(ctx, (model) => refreshTouchstoneReasons(touchstoneId, { model }),
       { exclusive: true, label: "Refresh reasons" });
     if (!res) throw new Error("Refresh reasons did not complete");
+    return res;
+  }, []);
+
+  /** Local autofix: center → judge every performance → overlap check → ideal text → prune. → report */
+  const onAutofixTouchstone = useCallback(async (touchstoneId) => {
+    const res = await runServerJob(ctx, (model) => autofixTouchstone(touchstoneId, { model }),
+      { exclusive: true, label: "Autofix" });
+    if (!res) throw new Error("Autofix did not complete");
     return res;
   }, []);
 
@@ -144,6 +167,7 @@ export function useTouchstoneHandlers(ctx) {
         if (edits.idealTextVersions !== undefined) updated.idealTextVersions = edits.idealTextVersions;
         if (edits.highEndCommunionResults !== undefined) updated.highEndCommunionResults = edits.highEndCommunionResults;
         if (edits.highEndVerifyResults !== undefined) updated.highEndVerifyResults = edits.highEndVerifyResults;
+        if (edits.autofixSuggestions !== undefined) updated.autofixSuggestions = edits.autofixSuggestions;
         if (edits.name !== undefined) {
           updated.name = edits.name;
           const key = [...updated.bitIds].sort().join(",");
@@ -177,10 +201,12 @@ export function useTouchstoneHandlers(ctx) {
     const prev = stateRef.current.touchstones;
     const updateIn = (list) => list.map((t) => {
       if (t.id !== touchstoneId) return t;
-      const updated = { ...t, instances: t.instances.map((inst) => inst.bitId === bitId ? { ...inst, communionStatus: newStatus } : inst) };
-      // Sainted bits automatically become core bits
+      // A grade you set by hand is yours: models don't overrule it, and erosion respects it
+      const updated = { ...t, instances: t.instances.map((inst) => inst.bitId === bitId ? { ...inst, communionStatus: newStatus, userGraded: true } : inst) };
+      // Sainted bits automatically become core bits (yours)
       if (newStatus === 'sainted' && !(t.coreBitIds || []).includes(bitId)) {
         updated.coreBitIds = [...(t.coreBitIds || []), bitId];
+        updated.userCoreBitIds = [...new Set([...(t.userCoreBitIds || []), bitId])];
       }
       return updated;
     });
@@ -221,8 +247,10 @@ export function useTouchstoneHandlers(ctx) {
         if (t.bitIds.includes(bitId)) return t;
         return {
           ...t,
-          instances: [...t.instances, { bitId, sourceFile: bit.sourceFile, title: bit.title, instanceNumber: t.instances.length + 1, confidence: 1, relationship: "same_bit", communionStatus: "sainted" }],
+          // Added by hand: your call (sainted, yours), and no longer on the removed list
+          instances: [...t.instances, { bitId, sourceFile: bit.sourceFile, title: bit.title, instanceNumber: t.instances.length + 1, confidence: 1, relationship: "same_bit", communionStatus: "sainted", userGraded: true }],
           bitIds: [...t.bitIds, bitId],
+          removedBitIds: (t.removedBitIds || []).filter((x) => x !== bitId),
           frequency: t.instances.length + 1,
           sourceCount: new Set([...t.instances.map((i) => i.sourceFile), bit.sourceFile]).size,
           autoNamed: t.autoNamed,
@@ -230,27 +258,17 @@ export function useTouchstoneHandlers(ctx) {
       });
       return { confirmed: addTo(prev.confirmed || []), possible: addTo(prev.possible || []), rejected: addTo(prev.rejected || []) };
     });
-    // Queue reason refresh if growth threshold met or no reasons yet
-    if (reasonRefreshQueue && !reasonRefreshQueue.current.includes(touchstoneId)) {
-      const s = stateRef.current;
-      const allTs = [...(s.touchstones?.confirmed || []), ...(s.touchstones?.possible || []), ...(s.touchstones?.rejected || [])];
-      const ts = allTs.find(t => t.id === touchstoneId);
-      if (ts && ts.bitIds.length >= 2) {
-        const noReasons = !ts.matchInfo?.reasons || ts.matchInfo.reasons.length === 0;
-        const baseline = lastReasonBitCount?.current.get(touchstoneId);
-        const newCount = ts.bitIds.length + (ts.bitIds.includes(bitId) ? 0 : 1);
-        const growth = baseline ? (newCount - baseline) / baseline : 1;
-        const lastTime = lastReasonRefreshTime?.current.get(touchstoneId);
-        const cooldownOk = !lastTime || (Date.now() - lastTime) >= 120_000;
-        if (cooldownOk && (noReasons || growth >= 0.25)) {
-          reasonRefreshQueue.current.push(touchstoneId);
-          lastReasonBitCount?.current.set(touchstoneId, newCount);
-        }
-      }
-    }
     setTimeout(async () => {
       const s = stateRef.current;
-      try { await saveVaultState({ topics: s.topics, matches: s.matches, transcripts: s.transcripts, touchstones: s.touchstones }); } catch {}
+      try {
+        await saveVaultState({ topics: s.topics, matches: s.matches, transcripts: s.transcripts, touchstones: s.touchstones });
+        // Once saved, the server refreshes "why matched" if the touchstone has no reasons yet
+        // or has grown ≥ 25 % (services/reason_refresh.py).
+        if (await flushVaultSaves()) {
+          const { job } = await considerReasonRefresh({ touchstone_ids: [touchstoneId], model: s.selectedModel });
+          if (job) watchReasonRefresh(job, (field, value) => dispatch({ type: 'SET', field, value }));
+        }
+      } catch {}
     }, 100);
   }, []);
 
@@ -321,8 +339,9 @@ export function useTouchstoneHandlers(ctx) {
     const updateIn = (list) => list.map((t) => {
       if (t.id !== touchstoneId) return t;
       const core = new Set(t.coreBitIds || []);
-      if (core.has(bitId)) { core.delete(bitId); } else { core.add(bitId); }
-      return { ...t, coreBitIds: [...core] };
+      const mine = new Set(t.userCoreBitIds || []); // stars you set yourself outrank any model's verdict
+      if (core.has(bitId)) { core.delete(bitId); mine.delete(bitId); } else { core.add(bitId); mine.add(bitId); }
+      return { ...t, coreBitIds: [...core], userCoreBitIds: [...mine] };
     });
     const updatedTouchstones = { confirmed: updateIn(prev.confirmed || []), possible: updateIn(prev.possible || []), rejected: updateIn(prev.rejected || []) };
     set('touchstones', updatedTouchstones);
@@ -395,7 +414,7 @@ export function useTouchstoneHandlers(ctx) {
   return {
     onRenameTouchstone, onRemoveTouchstone, onConfirmTouchstone, onRestoreTouchstone,
     onRemoveInstance, onUpdateInstanceRelationship,
-    onMergeTouchstone, onRefreshReasons, onUpdateTouchstoneEdits,
+    onMergeTouchstone, onRefreshReasons, onAutofixTouchstone, onUpdateTouchstoneEdits,
     onSaintInstance, onRemoveFromTouchstone, onAddToTouchstone,
     onRelateTouchstone, onUnrelateTouchstone, onAutoRelateAll, onToggleCoreBit, onRejectCoreless,
     onGenerateTags, onGenerateAllTags,

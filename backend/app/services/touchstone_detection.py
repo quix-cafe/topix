@@ -339,11 +339,17 @@ def assemble_and_merge(detected: dict, prev: dict, topics: list[dict], matches: 
         bits_by_id.setdefault(b["id"], b)
     det = detected.get("possible") or []
     confirmed_keys = {_key(ts): ts for ts in prev.get("confirmed") or []}
-    rejected = prev.get("rejected") or []
+    rejected = [with_rejection_memory(r, bits_by_id) for r in prev.get("rejected") or []]
+    rejected_sets = [s for s in (resolve_rejection(r, topics) for r in rejected) if s]
 
     def subset_of_rejected(dts: dict) -> bool:
+        """A group you rejected, found again — even when its bits were re-parsed (new ids)."""
         dset = set(dts["bitIds"])
-        return any(len(dset) >= len(set(r["bitIds"])) and all(i in dset for i in set(r["bitIds"])) for r in rejected)
+        for ids in rejected_sets:
+            need = len(ids) if len(ids) < 3 else max(2, math.ceil(0.6 * len(ids)))
+            if len(ids & dset) >= need:
+                return True
+        return False
 
     all_existing = [*(prev.get("confirmed") or []), *(prev.get("possible") or [])]
     global_removed: dict[str, list[str]] = {}
@@ -486,7 +492,7 @@ def assemble_and_merge(detected: dict, prev: dict, topics: list[dict], matches: 
                                      lastNamedBitCount=_g(existing, "lastNamedBitCount")))
 
     return {"confirmed": updated_confirmed, "possible": [*updated_possible, *new_possible],
-            "rejected": prev.get("rejected") or []}
+            "rejected": rejected}
 
 
 # ─── flow relations (= flowRelations.autoRelateTouchstones) ─────────────────────
@@ -601,6 +607,12 @@ def _write_grouped(conn, before: dict, after: dict, now_ms: int, change: ChangeL
     return n
 
 
+def external_centered(ts: dict) -> bool:
+    """Its center (premise, punchline, reasons) was set by an external model."""
+    by = (ts.get("center") or {}).get("by")
+    return bool(by) and by != "local"
+
+
 def detect_once(rename_grown: bool) -> dict:
     """Leiden → assemble with the current touchstones → flow relations → write; returns the
     touchstones that want (re)naming. One short transaction, run off the event loop."""
@@ -613,6 +625,7 @@ def detect_once(rename_grown: bool) -> dict:
         detected = leiden_detect(topics, matches, 2)
         assembled = assemble_and_merge(detected, prev, topics, matches, cache)
         assembled["_unlinkedPairs"] = prev.get("_unlinkedPairs") or []
+        assembled, settled = drop_settled_possibles(assembled)
         result = auto_relate(assembled, topics)
         now_ms = int(time.time() * 1000)
         change = ChangeLog()
@@ -622,7 +635,7 @@ def detect_once(rename_grown: bool) -> dict:
         vault_events.publish({"revision": revision})
 
     def wants_name(ts: dict) -> bool:
-        if _truthy(ts.get("manualName")):
+        if _truthy(ts.get("manualName")):  # only titles you set by hand are left alone
             return False
         if not _truthy(ts.get("autoNamed")) and not find_cached_name(cache, ts["bitIds"]):
             return True
@@ -631,7 +644,11 @@ def detect_once(rename_grown: bool) -> dict:
         return False
 
     summary = [{"id": t["id"], "bitCount": len(t.get("bitIds") or []), "instanceCount": len(t.get("instances") or []),
-                "hasReasons": bool((t.get("matchInfo") or {}).get("reasons"))}
+                "hasReasons": bool((t.get("matchInfo") or {}).get("reasons")),
+                "reasonsBitCount": t.get("reasonsBitCount"),
+                # external ground truth: the reason refresh only needs to look at bits it hasn't judged
+                "externalCenter": external_centered(t),
+                "unjudged": sum(1 for i in t.get("instances") or [] if not i.get("externalVerdict") and not i.get("localChecked"))}
                for cat in CATEGORIES for t in result.get(cat) or []]
     return {
         "status": (f"Re-detected touchstones (Leiden v2): {len(result.get('confirmed') or [])} confirmed, "
@@ -724,6 +741,12 @@ class Detector:
                 if not self.again:
                     break
             to_name = res.pop("to_name")
+            from app.services.reason_refresh import (
+                reason_refresher,  # (imports llm_edits → this module)
+            )
+            reasons_job = reason_refresher.consider(job_manager, res.get("summary") or [], model)
+            if reasons_job:
+                res["reasons_job"] = reasons_job
             if naming and to_name:
                 async def _name(progress):
                     return await run_naming(progress, to_name, model)
@@ -737,3 +760,79 @@ class Detector:
 
 
 detector = Detector()
+
+
+# ─── rejection memory ───────────────────────────────────────────────────────────
+# A rejected touchstone remembers its bits by text, not just id: re-parsing or re-transcribing a
+# recording replaces its bits with new ones (new ids), and the rejection must still hold.
+
+def _words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z']+", (text or "").lower()) if len(w) > 2}
+
+
+def with_rejection_memory(ts: dict, bits_by_id: dict[str, dict]) -> dict:
+    """Add the touchstone's live bits to its `rejectedMemory` (id, source, title, text sample)."""
+    memory = list(ts.get("rejectedMemory") or [])
+    known = {m.get("bitId") for m in memory}
+    added = False
+    for bid in [*(ts.get("bitIds") or []), *(i.get("bitId") for i in ts.get("instances") or [])]:
+        b = bits_by_id.get(bid)
+        if b and bid not in known:
+            memory.append({"bitId": bid, "sourceFile": b.get("sourceFile"), "title": b.get("title") or "",
+                           "text": (b.get("fullText") or "")[:800]})
+            known.add(bid)
+            added = True
+    return {**ts, "rejectedMemory": memory} if added else ts
+
+
+REMEMBER_MIN = 0.35
+
+
+def resolve_rejection(ts: dict, topics: list[dict]) -> set[str]:
+    """The live bits a rejected touchstone stands for: the same ids when they still exist, else
+    the bit from the same recording whose text matches best."""
+    by_id = {b["id"]: b for b in topics}
+    by_source: dict[str, list[dict]] = {}
+    for b in topics:
+        by_source.setdefault(b.get("sourceFile") or "", []).append(b)
+    out: set[str] = set()
+    for m in ts.get("rejectedMemory") or []:
+        if m.get("bitId") in by_id:
+            out.add(m["bitId"])
+            continue
+        mine = _words(m.get("text") or m.get("title"))
+        best, best_s = None, 0.0
+        for b in by_source.get(m.get("sourceFile") or "", []):
+            theirs = _words(b.get("fullText") or b.get("title"))
+            if mine and theirs:
+                s = len(mine & theirs) / len(mine | theirs)
+                if s > best_s:
+                    best, best_s = b["id"], s
+        if best and best_s >= REMEMBER_MIN:
+            out.add(best)
+    return out
+
+
+# ─── settled bits ───────────────────────────────────────────────────────────────
+
+SETTLED_SHARE = 0.6
+
+
+def drop_settled_possibles(grouped: dict) -> tuple[dict, list[dict]]:
+    """Leave out automatic possibles made mostly (≥ 60 %) of bits that already belong to confirmed
+    touchstones. The match graph still links those bits after a merge or a move (Autofix), and
+    Leiden keeps rebuilding them into "new" groups that straddle two confirmed jokes — the same
+    group coming back under a new id, again and again. Possibles you or an external model worked
+    on (manual, a premise, graded bits) are kept."""
+    confirmed_bits = {b for t in grouped.get("confirmed") or [] for b in t.get("bitIds") or []}
+
+    def worked_on(t: dict) -> bool:
+        return bool(t.get("manual") or t.get("center") or t.get("manualName")
+                    or any(i.get("userGraded") or i.get("externalVerdict") for i in t.get("instances") or []))
+
+    kept, dropped = [], []
+    for t in grouped.get("possible") or []:
+        ids = t.get("bitIds") or []
+        share = sum(1 for b in ids if b in confirmed_bits) / len(ids) if ids else 0
+        (dropped if share >= SETTLED_SHARE and not worked_on(t) else kept).append(t)
+    return ({**grouped, "possible": kept}, dropped) if dropped else (grouped, [])

@@ -5,15 +5,15 @@
 .database-tab-37dbfd.database-tab-37dbfd.database-tab-37dbfd { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .database-tab-a750f8.database-tab-a750f8.database-tab-a750f8 { position: relative; flex: 1; min-width: 220px; max-width: 360px; }
 .database-tab-35c0ac.database-tab-35c0ac.database-tab-35c0ac { width: 100%; padding-right: 28px; }
-.database-tab-eefff2.database-tab-eefff2.database-tab-eefff2 { font-size: 13px; }
+.database-tab-eefff2.database-tab-eefff2.database-tab-eefff2 { font-size: 13.5px; }
 .database-tab-3c82d2.database-tab-3c82d2.database-tab-3c82d2 { font-size: 11.5px; color: var(--text-muted); }
 .database-tab-556be5.database-tab-556be5.database-tab-556be5 { font-size: 11.5px; }
 .database-tab-a29de4.database-tab-a29de4.database-tab-a29de4 { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
 .database-tab-467828.database-tab-467828.database-tab-467828 { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; flex-wrap: wrap; }
 .database-tab-892b1b.database-tab-892b1b.database-tab-892b1b { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
-.database-tab-3eb03e.database-tab-3eb03e.database-tab-3eb03e { font-size: 11px; color: var(--info); }
+.database-tab-3eb03e.database-tab-3eb03e.database-tab-3eb03e { font-size: 11.5px; color: var(--info); }
 .database-tab-5404ea.database-tab-5404ea.database-tab-5404ea { display: flex; flex-wrap: wrap; gap: 4px; }
 .database-tab-5fef0d.database-tab-5fef0d.database-tab-5fef0d { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; padding-top: 4px; border-top: 1px solid var(--border-subtle); }
-.database-tab-e2cdc3.database-tab-e2cdc3.database-tab-e2cdc3 { font-size: 10px; color: var(--text-muted); }
-.database-tab-9090ec.database-tab-9090ec.database-tab-9090ec { padding: 0 5px; font-size: 10px; line-height: 16px; font-weight: 700; }
+.database-tab-e2cdc3.database-tab-e2cdc3.database-tab-e2cdc3 { font-size: 10.5px; color: var(--text-muted); }
+.database-tab-9090ec.database-tab-9090ec.database-tab-9090ec { padding: 0 5px; font-size: 10.5px; line-height: 16px; font-weight: 700; }
 .database-tab-c63b6a.database-tab-c63b6a.database-tab-c63b6a { display: flex; flex-wrap: wrap; gap: 5px; }

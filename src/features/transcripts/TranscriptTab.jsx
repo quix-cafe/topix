@@ -1,3 +1,4 @@
+import { reapplyTouchstones } from "../../api/jobs";
 import { callLlm } from "../../api/llm";
 import { useState, useEffect, useRef } from "react";
 import { MixPanel } from "./MixPanel";
@@ -321,7 +322,7 @@ export function TranscriptTab({
     sortedRows,
     timelineScrollBitId,
     unmatchedCount,
-  } = useTranscriptTab({ transcripts, topics, touchstones, matches, selectedTranscript, selectedTopic, processing, selectedModel, parseAll, parseUnparsed, setShouldStop, abortControllerRef, setSelectedTranscript, setSelectedTopic, reParseTranscript, onImportParsedJSON, purgeTranscriptData, removeTranscript, onHuntTranscript, onJoinBits, onSplitBit, onTakeOverlap, onDeleteBit, onScrollBoundary, onGenerateTitle, onConfirmRename, onAddPhantomBit, onReParseGap, onViewBitDetail, mixTranscriptInit, mixBitInit, mixGapInit, onConsumeMixInit, approvedGaps, onApproveGap, onGoToPlay, onRemoveOrphans, onAbsorbUnmatched, onCreateSetFromTranscript, sortColProp, sortDirProp, onSortChange });
+  } = useTranscriptTab({ transcripts, topics, touchstones, matches, selectedTranscript, selectedTopic, processing, selectedModel, parseAll, parseUnparsed, setShouldStop, abortControllerRef, setSelectedTranscript, setSelectedTopic, reParseTranscript, onImportParsedJSON, purgeTranscriptData, removeTranscript, onHuntTranscript, onJoinBits, onSplitBit, onTakeOverlap, onDeleteBit, onScrollBoundary, onGenerateTitle, onConfirmRename, onAddPhantomBit, onReParseGap, onViewBitDetail, mixTranscriptInit, mixBitInit, mixGapInit, onConsumeMixInit, approvedGaps, onApproveGap, onGoToPlay, onRemoveOrphans, onAbsorbUnmatched, onCreateSetFromTranscript, sortCol: sortColProp, sortDir: sortDirProp, onSortChange });
 
   if (transcripts.length === 0) {
     return (
@@ -439,6 +440,19 @@ export function TranscriptTab({
           <div className="transcript-tab-d4b45f">
             <button onClick={() => onHuntTranscript?.(freshTranscript)} disabled={processing || !selectedRow?.bitsParsed.length} style={actionBtnStyle("#a78bfa", { disabled: processing || !selectedRow?.bitsParsed.length })}>Hunt</button>
             <ReParseMenu transcript={freshTranscript} processing={processing} reParseTranscript={reParseTranscript} onImportParsedJSON={onImportParsedJSON} actionBtnStyle={actionBtnStyle} selectedModel={selectedModel} />
+            {(freshTranscript?.priorTouchstones || []).length > 0 && (
+              <button disabled={processing || !selectedRow?.bitsParsed.length}
+                onClick={async () => {
+                  try {
+                    const r = await reapplyTouchstones(freshTranscript.id);
+                    window.alert(r.status + (r.lines?.length ? "\n\n" + r.lines.map((l) => `• ${l.touchstone}: ${l.result}${l.now ? ` → "${l.now}"` : ""}`).join("\n") : ""));
+                  } catch (e) { window.alert(`Couldn't re-apply: ${e.message}`); }
+                }}
+                title={`Before re-transcribing, ${freshTranscript.priorTouchstones.length} bit(s) here belonged to touchstones (${[...new Set(freshTranscript.priorTouchstones.map((p) => p.touchstoneName))].join(", ")}). Match them to the new bits and add them back.`}
+                style={actionBtnStyle("#2dd4bf", { disabled: processing || !selectedRow?.bitsParsed.length })}>
+                Re-apply touchstones ({freshTranscript.priorTouchstones.length})
+              </button>
+            )}
             <button onClick={() => purgeTranscriptData(freshTranscript)} disabled={processing} style={actionBtnStyle("#f87171", { disabled: processing })}>Purge</button>
           </div>
         </div>

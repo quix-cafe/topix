@@ -15,7 +15,7 @@ import math
 import time
 
 from app.db.connection import get_conn
-from app.services import vault_events
+from app.services import activity, vault_events
 from app.services.hunt import _overlap, _word_bag, recalc_match_scores
 from app.services.vault_model import (
     CATEGORIES,
@@ -211,6 +211,8 @@ def compute_prune(v: dict, bits: dict[str, dict], touchstone_id: str | None = No
     stats = {"capped": 0, "downgraded": 0, "removed": 0, "removedBits": 0, "prunedTouchstones": 0}
     for cat in CATEGORIES:
         out = []
+        if cat == "rejected":  # a rejection is a memory, not a group to prune
+            continue
         for ts in after[cat]:
             if touchstone_id and ts["id"] != touchstone_id:
                 out.append(ts)
@@ -234,26 +236,76 @@ def compute_prune(v: dict, bits: dict[str, dict], touchstone_id: str | None = No
     return matches, after, stats
 
 
+def drop_damned(touchstones: dict, touchstone_id: str | None, titles: dict[str, str]) -> tuple[dict, list[dict]]:
+    """Remove performances graded damned (by Score Fits, Commune, Autofix or an external model) —
+    never core or sainted ones. → (new grouped touchstones, [{touchstone, bitId, title}])."""
+    out = {c: [] for c in CATEGORIES}
+    out["_unlinkedPairs"] = touchstones.get("_unlinkedPairs")
+    removed: list[dict] = []
+    for cat in CATEGORIES:
+        for ts in touchstones.get(cat) or []:
+            if (touchstone_id and ts["id"] != touchstone_id) or cat == "rejected":
+                out[cat].append(ts)
+                continue
+            core = set(ts.get("coreBitIds") or [])
+            gone = [i["bitId"] for i in ts.get("instances") or [] if i.get("communionStatus") == "damned" and i["bitId"] not in core]
+            if not gone:
+                out[cat].append(ts)
+                continue
+            removed += [{"touchstone": ts.get("name"), "bitId": b, "title": titles.get(b, b)} for b in gone]
+            g = set(gone)
+            inst = [i for i in ts.get("instances") or [] if i["bitId"] not in g]
+            if not inst and not ts.get("manual"):
+                continue
+            out[cat].append({**ts, "instances": inst, "bitIds": [b for b in ts.get("bitIds") or [] if b not in g],
+                             "removedBitIds": list(dict.fromkeys([*(ts.get("removedBitIds") or []), *gone])),
+                             "frequency": len(inst), "sourceCount": len({i.get("sourceFile") for i in inst})})
+    return out, removed
+
+
 def prune(touchstone_id: str | None = None) -> dict:
-    """One touchstone (or all): cap its internal match scores by text overlap, rebuild its
-    match info, prune bits the text doesn't support, rebuild again."""
+    """One touchstone (or all): remove damned performances, cap the internal match scores by text
+    overlap, rebuild match info, prune bits the text doesn't support. "Why matched" reasons are
+    kept (the text pass would otherwise replace them with raw pair reasons)."""
     with get_conn() as conn:
         v, bits = _load(conn)
-        matches, after, st = compute_prune(v, bits, touchstone_id)
+        titles = {b["id"]: b.get("title") or b["id"] for b in v["topics"]}
+        undamned, damned = drop_damned(v["touchstones"], touchstone_id, titles)
+        matches, after, st = compute_prune({**v, "touchstones": undamned}, bits, touchstone_id)
+        before_reasons = {t["id"]: (t.get("matchInfo") or {}).get("reasons") for c in CATEGORIES for t in v["touchstones"].get(c) or []}
+        for c in CATEGORIES:
+            after[c] = [{**t, "matchInfo": {**(t.get("matchInfo") or {}), "reasons": before_reasons[t["id"]]}}
+                        if before_reasons.get(t["id"]) else t for t in after[c]]
+        text_removed = []
+        for c in CATEGORIES:
+            new_ids = {t["id"]: set(t.get("bitIds") or []) for t in after[c]}
+            for t in undamned.get(c) or []:
+                if t["id"] in new_ids:
+                    text_removed += [{"touchstone": t.get("name"), "bitId": b, "title": titles.get(b, b)}
+                                     for b in t.get("bitIds") or [] if b not in new_ids[t["id"]]]
         revision, changed = _write(conn, v["matches"], matches, v["touchstones"], after)
+    st = {**st, "damnedRemoved": len(damned), "removedBits": st["removedBits"] + len(damned)}
+    activity.emit("prune", f"Prune{' (one touchstone)' if touchstone_id else ''}: {len(damned)} damned removed, "
+                  f"{len(text_removed)} removed by text check, {st['capped']} scores capped",
+                  damned=damned[:200], text_removed=text_removed[:200])
     if touchstone_id:
         name = next((t.get("name") for c in CATEGORIES for t in v["touchstones"].get(c) or [] if t["id"] == touchstone_id), touchstone_id)
+        bits_msg = []
+        if damned:
+            bits_msg.append(f"removed {len(damned)} damned")
+        if text_removed:
+            bits_msg.append(f"{len(text_removed)} the text doesn't support")
         parts = [f"{st['capped']} scores capped"] if st["capped"] else []
         parts += [f"{st['downgraded']} downgraded"] if st["downgraded"] else []
         parts += [f"{st['removed']} matches removed"] if st["removed"] else []
-        status = f'"{name}": {"removed " + str(st["removedBits"]) + " bit(s)" if st["removedBits"] else "no bits pruned"}' + \
-                 (f", {', '.join(parts)}" if parts else "") + "."
+        status = f'"{name}": {", ".join(bits_msg) if bits_msg else "no bits pruned"}' + (f", {', '.join(parts)}" if parts else "") + "."
     elif not st["removedBits"] and not st["capped"]:
         status = "All touchstones well-connected — nothing to prune or recalc."
     else:
-        status = (f"Mass prune: {st['prunedTouchstones']} touchstone(s) pruned ({st['removedBits']} bits removed), "
-                  f"{st['capped']} match scores recalculated.")
-    return {**st, "changed": changed, "revision": revision, "status": status}
+        status = (f"Mass prune: {len(damned)} damned performances removed, {st['prunedTouchstones']} touchstone(s) pruned by "
+                  f"text ({st['removedBits'] - len(damned)} bits), {st['capped']} match scores recalculated.")
+    return {**st, "changed": changed, "revision": revision, "status": status,
+            "prunedBits": damned + text_removed}
 
 
 def compute_recalc(v: dict, bits: dict[str, dict], bit_id: str | None = None):

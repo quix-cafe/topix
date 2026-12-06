@@ -232,7 +232,9 @@ export function useNotes(ctx) {
     const current = [...stateRef.current.notes];
     const idx = current.findIndex(n => n.id === noteId);
     if (idx === -1) return;
-    current[idx] = { ...current[idx], ...changes };
+    // Content changes count as an edit (sorts it to the top); touchstone links don't
+    const edited = ["text", "title", "tags", "hearted", "category", "listCategory"].some((k) => k in changes);
+    current[idx] = { ...current[idx], ...changes, ...(edited ? { editedAt: Date.now() } : {}) };
     dispatch({ type: "MERGE", payload: { notes: current } });
     await commitNotes(current, prevNotes);
   }, []);

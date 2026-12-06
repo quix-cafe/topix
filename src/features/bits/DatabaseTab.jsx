@@ -1,4 +1,5 @@
-import { parseFilenameClient, ratingColor, RATING_FONT } from "../../shared/filenameUtils";
+import { useMemo, useState } from "react";
+import { parseFilenameClient, ratingColor, ratingValue, RATING_FONT } from "../../shared/filenameUtils";
 import { useDatabaseTab } from "./useDatabaseTab";
 import "./DatabaseTab.css";
 
@@ -36,6 +37,9 @@ export function DatabaseTab({
     toggleTag,
     touchstoneBitIds,
   } = useDatabaseTab({ topics, setSelectedTopic, getMatchesForTopic, touchstones, onAddToTouchstone });
+  const [ratingFilter, setRatingFilter] = useState("any"); // any | 5..0 | down | none
+  const [ratingSort, setRatingSort] = useState("none"); // none | best | worst
+  const unassignedBits = useMemo(() => topics.filter((t) => !touchstoneBitIds.has(t.id)), [topics, touchstoneBitIds]);
 
   if (topics.length === 0) {
     return (
@@ -48,7 +52,20 @@ export function DatabaseTab({
   // When tags are selected, show tag results instead of normal bit list
   const showingTagResults = tagsOpen && selectedTags.size > 0;
   const showingMaybes = showMaybes && !searchResults && !showingTagResults;
-  const bitsToShow = showingTagResults ? tagFilteredBits : (searchResults || (showingMaybes ? maybeBits.map(m => m.bit) : displayedBits));
+  const baseBits = showingTagResults ? tagFilteredBits : (searchResults || (showingMaybes ? maybeBits.map(m => m.bit) : null));
+  // Rating filter / sort: in the default view they apply to every unassigned bit, not the random 20
+  const ratingActive = ratingFilter !== "any" || ratingSort !== "none";
+  const ratedPool = baseBits || (ratingActive ? unassignedBits : displayedBits);
+  const ratingOf = (b) => ratingValue(parseFilenameClient(b.sourceFile || "").rating);
+  let bitsToShow = ratingFilter === "any" ? ratedPool : ratedPool.filter((b) => {
+    const v = ratingOf(b);
+    if (ratingFilter === "none") return v === -99;
+    if (ratingFilter === "down") return v < 0 && v !== -99;
+    return v === Number(ratingFilter);
+  });
+  if (ratingSort !== "none") bitsToShow = [...bitsToShow].sort((a, b) => (ratingSort === "best" ? ratingOf(b) - ratingOf(a) : ratingOf(a) - ratingOf(b)));
+  const ratingTotal = bitsToShow.length;
+  if (!baseBits && ratingActive) bitsToShow = bitsToShow.slice(0, 100);
 
   return (
     <div>
@@ -94,7 +111,20 @@ export function DatabaseTab({
             </button>
           )}
 
-          {!searchResults && !showingMaybes && !showingTagResults && (
+          <select className="bits-select" value={ratingFilter} onChange={(e) => setRatingFilter(e.target.value)} title="Filter by the transcript's rating">
+            <option value="any">Any rating</option>
+            {[5, 4, 3, 2, 1].map((n) => <option key={n} value={n}>{"+".repeat(n) + "_".repeat(5 - n)}</option>)}
+            <option value="0">_____ (neutral)</option>
+            <option value="down">x… (rated down)</option>
+            <option value="none">no rating</option>
+          </select>
+          <select className="bits-select" value={ratingSort} onChange={(e) => setRatingSort(e.target.value)} title="Sort by the transcript's rating">
+            <option value="none">{showingTagResults || searchResults || showingMaybes ? "Default order" : "Random"}</option>
+            <option value="best">Best rated first</option>
+            <option value="worst">Worst rated first</option>
+          </select>
+
+          {!searchResults && !showingMaybes && !showingTagResults && !ratingActive && (
             <button className="btn-sm database-tab-9ece07" onClick={reshuffle}>
               Reshuffle
             </button>
@@ -165,7 +195,9 @@ export function DatabaseTab({
               ? `${searchResults.length} result${searchResults.length !== 1 ? "s" : ""} for "${search.trim()}"`
               : showingMaybes
                 ? `${maybeBits.length} unassigned bit${maybeBits.length !== 1 ? "s" : ""} with touchstone match candidates`
-                : `${orphanCount} unassigned bits — showing 20 random`
+                : ratingActive
+                  ? `${ratingTotal} unassigned bit${ratingTotal !== 1 ? "s" : ""}${ratingFilter !== "any" ? " with that rating" : ""}${ratingTotal > 100 ? " — showing the first 100" : ""}`
+                  : `${orphanCount} unassigned bits — showing 20 random`
           }
         </span>
         <span className="mono database-tab-556be5">
@@ -203,8 +235,8 @@ export function DatabaseTab({
               })()}
             </div>
 
-            {topic.summary && (
-              <div className="bits-card-summary">{topic.summary}</div>
+            {(topic.fullText || topic.summary) && (
+              <div className="bits-card-text">{topic.fullText || topic.summary}</div>
             )}
 
             {(topic.tags || []).length > 0 && (
@@ -238,6 +270,7 @@ export function DatabaseTab({
                 const tsList = bitTouchstoneMap.get(otherId);
                 if (tsList) {
                   for (const ts of tsList) {
+                    if ((ts.removedBitIds || []).includes(topic.id)) continue;
                     if (!matchedTs.has(ts.id)) matchedTs.set(ts.id, { ...ts, matchPct: m.matchPercentage || (m.confidence || 0) * 100 });
                   }
                 }

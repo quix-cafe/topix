@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useRef } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useHashParam } from "../../shared/useHashParam";
 
 export function useTouchstonePanel({
@@ -13,26 +13,11 @@ export function useTouchstonePanel({
   selectedModel,
 }) {
   const [selectedTouchstoneId, setSelectedTouchstoneIdRaw] = useHashParam("tsid", "", { pushHistory: true });
-  const savedScrollY = useRef(0);
-  const prevTouchstoneId = useRef(selectedTouchstoneId);
+  // Split view: the list stays put on the left; a newly opened touchstone starts at its top.
   const setSelectedTouchstoneId = (id) => {
-    if (id) {
-      savedScrollY.current = window.scrollY;
-      setSelectedTouchstoneIdRaw(id);
-      window.scrollTo(0, 0);
-    } else {
-      setSelectedTouchstoneIdRaw("");
-      requestAnimationFrame(() => window.scrollTo(0, savedScrollY.current));
-    }
+    setSelectedTouchstoneIdRaw(id || "");
+    if (id) window.scrollTo(0, 0);
   };
-
-  // Restore scroll when navigating back via browser back button (popstate updates value directly)
-  useEffect(() => {
-    if (prevTouchstoneId.current && !selectedTouchstoneId) {
-      requestAnimationFrame(() => window.scrollTo(0, savedScrollY.current));
-    }
-    prevTouchstoneId.current = selectedTouchstoneId;
-  }, [selectedTouchstoneId]);
 
   const [autoOpenMerge, setAutoOpenMerge] = useState(false);
   const [autoOpenRelate, setAutoOpenRelate] = useState(false);

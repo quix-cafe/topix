@@ -40,6 +40,7 @@ class SimpleRequest(BaseModel):
     prompt: str
     gemini_model: str | None = None
     thinking_level: str | None = None
+    session: str | None = None  # Gemini: continue the chat opened by the last request with this session
 
 class ChatMessage(BaseModel):
     role: str
@@ -76,7 +77,8 @@ async def ask(req: SimpleRequest):
     log.info("Request to %s: %s", provider, req.prompt[:80])
     try:
         if provider == "gemini":
-            response = await send_to_gemini(req.prompt, gemini_model=req.gemini_model, thinking_level=req.thinking_level)
+            response = await send_to_gemini(req.prompt, gemini_model=req.gemini_model, thinking_level=req.thinking_level,
+                                            session=req.session)
         else:
             response = await PROVIDERS[provider](req.prompt)
     except Exception as e:

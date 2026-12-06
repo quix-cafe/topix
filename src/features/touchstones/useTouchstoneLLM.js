@@ -1,276 +1,130 @@
-import { callLlm } from "../../api/llm";
 import { useState } from "react";
-import { SYSTEM_SYNTHESIZE_TOUCHSTONE, SYSTEM_TOUCHSTONE_COMMUNE, SYSTEM_TOUCHSTONE_VERIFY } from "../../llm/prompts";
-import { parseGeminiVariant } from "../../llm/geminiModels";
+import { discardAutofixCheckpoint, externalTouchstoneTask, getExternalPrompt, postExternalReply, watchJob } from "../../api/jobs";
+import { parseGeminiVariant, GEMINI_VARIANTS, DEFAULT_GEMINI_VARIANT } from "../../llm/geminiModels";
 
-function tryParseJSON(text) {
-  const cleaned = text.replace(/```json\s?|```/g, "").trim();
-  const attempts = [cleaned];
-  const objMatch = cleaned.match(/\{[\s\S]*\}/);
-  if (objMatch) attempts.push(objMatch[0]);
-  const arrMatch = cleaned.match(/\[[\s\S]*\]/);
-  if (arrMatch) attempts.push(arrMatch[0]);
+/**
+ * External-LLM work on one touchstone. The server builds the prompts, calls the passthru (as a
+ * job, so it survives closing the tab), parses the reply and applies it as ground truth; the
+ * result is a report of what happened. With the "copy & paste" provider the prompt goes to the
+ * clipboard and the pasted reply goes through the same parser.
+ *
+ * Tasks: autofix · verify ("why matched") · commune · synthesize
+ */
+export const EXTERNAL_PROVIDERS = [
+  ...GEMINI_VARIANTS.map((v) => ({ id: `gemini-${v.id}`, label: `Gemini ${v.label}` })),
+  { id: "claude", label: "Claude (web)" },
+  { id: "ollama-high", label: "Ollama high-end" },
+  { id: "manual", label: "Copy & paste…" },
+];
+export const TASK_LABELS = { autofix: "Autofix", verify: "Why Matched", commune: "Commune", synthesize: "Synthesize" };
+const PROVIDER_KEY = "topix.externalProvider";
 
-  for (const raw of attempts) {
-    try { return JSON.parse(raw); } catch {}
-    try {
-      const fixed = raw.replace(/"(?:[^"\\]|\\.)*"/g, (m) =>
-        m.replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\t/g, "\\t")
-      );
-      return JSON.parse(fixed);
-    } catch {}
-  }
-
-  for (const raw of attempts) {
-    try {
-      const fixed = raw.replace(/:\s*"([\s\S]*?)"\s*([,\]\}])/g, (match, inner, after) => {
-        try { JSON.parse(`{"k":"${inner}"}`); return match; } catch {}
-        const escaped = inner
-          .replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\t/g, "\\t")
-          .replace(/(?<!\\)"/g, '\\"');
-        return `: "${escaped}"${after}`;
-      });
-      const result = JSON.parse(fixed);
-      if (result) return result;
-    } catch {}
-  }
-
-  const idealMatch = cleaned.match(/"idealText"\s*:\s*"([\s\S]*?)"\s*,\s*"notes"\s*:\s*"([\s\S]*?)"\s*\}?\s*$/);
-  if (idealMatch) {
-    return { idealText: idealMatch[1].replace(/\\n/g, "\n").replace(/\\"/g, '"'), notes: idealMatch[2].replace(/\\n/g, "\n").replace(/\\"/g, '"') };
-  }
-  const idealIdx = cleaned.indexOf('"idealText"');
-  const notesIdx = cleaned.indexOf('"notes"');
-  if (idealIdx !== -1 && notesIdx !== -1) {
-    try {
-      const between = cleaned.substring(idealIdx, notesIdx);
-      const valMatch = between.match(/"idealText"\s*:\s*"([\s\S]*)"\s*,?\s*$/);
-      const notesRest = cleaned.substring(notesIdx);
-      const notesMatch = notesRest.match(/"notes"\s*:\s*"([\s\S]*)"\s*\}?\s*$/);
-      if (valMatch && notesMatch) {
-        return { idealText: valMatch[1].replace(/\\n/g, "\n").replace(/\\"/g, '"'), notes: notesMatch[1].replace(/\\n/g, "\n").replace(/\\"/g, '"') };
-      }
-    } catch {}
-  }
-  return null;
+function loadProvider() {
+  try {
+    const v = localStorage.getItem(PROVIDER_KEY);
+    if (v && EXTERNAL_PROVIDERS.some((p) => p.id === v)) return v;
+  } catch { /* private mode */ }
+  return `gemini-${DEFAULT_GEMINI_VARIANT}`;
 }
 
-export function useTouchstoneLLM({ touchstone, bits, instances, userReasons, rejectedReasons, notes, applyCorrections, onUpdateTouchstoneEdits }) {
-  const [copyPromptOpen, setCopyPromptOpen] = useState(false);
-  const [copyFeedback, setCopyFeedback] = useState(null);
-  const [pasteResponseType, setPasteResponseType] = useState(null);
-  const [pasteText, setPasteText] = useState("");
-  const [sendingTo, setSendingTo] = useState(null);
-  const [llmResponse, setLlmResponse] = useState(null);
-  const [sendPromptType, setSendPromptType] = useState(null);
+// A report whose touchstone was merged away follows it to the survivor (the detail remounts there)
+const carriedReports = new Map();
 
-  const buildPrompt = (type) => {
-    const instanceBits = instances.map((i) => bits.find((b) => b.id === i.bitId)).filter(Boolean);
-    if (instanceBits.length === 0) return null;
-
-    let system, user;
-    if (type === "synthesize") {
-      const instanceTexts = instanceBits.map((b, idx) =>
-        `[Instance ${idx + 1} from "${b.sourceFile}"]:\n${applyCorrections(b.fullText || b.summary)}`
-      ).join('\n\n---\n\n');
-      system = SYSTEM_SYNTHESIZE_TOUCHSTONE;
-      const generatedReasons = touchstone.matchInfo?.reasons || [];
-      let reasonsBlock = '';
-      if (userReasons.length > 0 || generatedReasons.length > 0) {
-        reasonsBlock = '\n\n--- WHY THESE ARE THE SAME BIT ---';
-        if (userReasons.length > 0) {
-          reasonsBlock += `\nCOMEDIAN-PROVIDED REASONS (trust these heavily):\n${userReasons.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
-        }
-        if (generatedReasons.length > 0) {
-          reasonsBlock += `\nAUTO-DETECTED REASONS:\n${generatedReasons.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
-        }
-      }
-      user = `TOUCHSTONE: "${touchstone.name}"\n\n${instanceBits.length} performance${instanceBits.length > 1 ? 's' : ''} of the same bit:${reasonsBlock}\n\n${instanceTexts}`;
-    } else if (type === "commune") {
-      const userCriteria = touchstone.userReasons || [];
-      const generatedCriteria = touchstone.matchInfo?.reasons || [];
-      const allBitTexts = instanceBits.map((b) => {
-        const hasUserCriteria = userCriteria.length > 0;
-        const criteriaBlock = hasUserCriteria
-          ? `USER CRITERIA (high-confidence signals from the comedian):\n${userCriteria.map((r, idx) => `${idx + 1}. ${r}`).join('\n')}\n\nGENERATED CRITERIA (auto-generated):\n${generatedCriteria.map((r, idx) => `${idx + 1}. ${r}`).join('\n')}`
-          : `GENERATED CRITERIA:\n${generatedCriteria.map((r, idx) => `${idx + 1}. ${r}`).join('\n')}`;
-        return `TOUCHSTONE: "${touchstone.name}"\n\n${criteriaBlock}\n\nBIT TO EVALUATE:\nTitle: ${b.title}\nSource: ${b.sourceFile}\nFull text: ${applyCorrections(b.fullText || b.summary)}`;
-      }).join('\n\n========================================\n\n');
-      system = SYSTEM_TOUCHSTONE_COMMUNE;
-      user = allBitTexts;
-    } else if (type === "why_matched") {
-      const anchorBit = instanceBits[0];
-      const candidateBits = instanceBits.slice(1);
-      const anchorText = `EXISTING 1 (from "${anchorBit.sourceFile}"):\nTitle: ${applyCorrections(anchorBit.title)}\n${applyCorrections(anchorBit.fullText || anchorBit.summary)}`;
-      const candidateText = candidateBits.map((b, i) => `CANDIDATE ${i + 1} (from "${b.sourceFile}"):\nTitle: ${applyCorrections(b.title)}\n${applyCorrections(b.fullText || b.summary)}`).join('\n\n');
-      const userReasonsBlock = userReasons.length > 0
-        ? `\n\n--- USER-CONFIRMED REASONING ---\n${userReasons.map((r, i) => `${i + 1}. ${r}`).join('\n')}` : '';
-      const rejectedBlock = rejectedReasons.length > 0
-        ? `\n\n--- REJECTED REASONING ---\n${rejectedReasons.map((r, i) => `${i + 1}. ${r}`).join('\n')}` : '';
-      const attachedNotes = (notes || []).filter(n => n.matchedTouchstoneId === touchstone.id);
-      const notesBlock = attachedNotes.length > 0
-        ? `\n\n--- ATTACHED NOTES (${attachedNotes.length}) ---\n${attachedNotes.map((n, i) => {
-            const title = n.title ? `[${n.title}]` : '';
-            const body = applyCorrections(n.text || '');
-            return `NOTE ${i + 1}${title ? ' ' + title : ''}:\n${body}`;
-          }).join('\n\n')}`
-        : '';
-      system = SYSTEM_TOUCHSTONE_VERIFY;
-      user = `TOUCHSTONE: "${touchstone.name}"\n\n--- GROUP (1 anchor instance) ---\n${anchorText}${userReasonsBlock}${rejectedBlock}${notesBlock}\n\n--- CANDIDATES TO EVALUATE (${candidateBits.length}) ---\n${candidateText}`;
+export function useTouchstoneLLM({ touchstone, onNavigate }) {
+  const [provider, setProviderRaw] = useState(loadProvider);
+  const [running, setRunning] = useState(null); // {task, message, startedAt}
+  const [report, setReportRaw] = useState(() => {
+    const r = carriedReports.get(touchstone.id);
+    carriedReports.delete(touchstone.id);
+    return r || null;
+  }); // job result / pasted-reply result, or {task, error}
+  /** Show a report; if Autofix merged this touchstone into another, go there and show it there. */
+  const setReport = (r) => {
+    if (r?.mergedInto?.id && r.mergedInto.id !== touchstone.id && onNavigate) {
+      carriedReports.set(r.mergedInto.id, r);
+      onNavigate(r.mergedInto.id);
+      return;
     }
-    return { system, user };
+    setReportRaw(r);
+  };
+  const [paste, setPaste] = useState(null); // {task, layout, text, copied, prompt}
+
+  const setProvider = (id) => {
+    setProviderRaw(id);
+    try { localStorage.setItem(PROVIDER_KEY, id); } catch { /* ignore */ }
   };
 
-  const buildAndCopyPrompt = async (type) => {
-    const prompt = buildPrompt(type);
-    if (!prompt) return;
-    const fullPrompt = `SYSTEM:\n${prompt.system}\n\n---\n\nUSER:\n${prompt.user}`;
+  /** Continue an interrupted Autofix from its checkpoint, with the model it was using. */
+  const resumeAutofix = async () => {
+    const cp = touchstone.autofixResume;
+    if (!cp) return;
+    setReport(null);
+    setRunning({ task: "autofix", message: `Resuming at ${cp.step}…`, startedAt: Date.now() });
     try {
-      await navigator.clipboard.writeText(fullPrompt);
-      setCopyFeedback(type);
-      setTimeout(() => setCopyFeedback(null), 2000);
-    } catch {}
-    setCopyPromptOpen(false);
-  };
-
-  const applyParsedResponse = (responseText, type, source) => {
-    const parsed = tryParseJSON(responseText);
-
-    if (type === "synthesize") {
-      const idealText = parsed?.idealText || parsed?.ideal_text || responseText;
-      const notesField = parsed?.notes || "";
-      setLlmResponse({ provider: source, type, text: idealText, parsed: true });
-      const versions = [...(touchstone.idealTextVersions || [])];
-      versions.push({ idealText, notes: notesField, model: source, source: source === "paste" ? "paste" : "send-to", date: new Date().toISOString() });
-      onUpdateTouchstoneEdits?.(touchstone.id, { idealTextVersions: versions });
-
-    } else if (type === "commune") {
-      if (parsed && typeof parsed.generated_criteria_score === "number") {
-        const userScore = typeof parsed.user_criteria_score === "number" ? parsed.user_criteria_score : null;
-        const genScore = parsed.generated_criteria_score;
-        const hasUserCriteria = userScore !== null;
-        const finalScore = hasUserCriteria ? Math.round(userScore * 0.51 + genScore * 0.49) : genScore;
-        const status = finalScore >= 70 ? "blessed" : finalScore >= 40 ? "damned" : "removed";
-        const communionResult = {
-          provider: source,
-          userScore,
-          generatedScore: genScore,
-          finalScore,
-          status,
-          reasoning: parsed.reasoning || "",
-          date: new Date().toISOString(),
-        };
-        const prevResults = [...(touchstone.highEndCommunionResults || [])];
-        prevResults.push(communionResult);
-        onUpdateTouchstoneEdits?.(touchstone.id, { highEndCommunionResults: prevResults });
-        setLlmResponse({ provider: source, type, text: `Score: ${finalScore} (user: ${userScore ?? "n/a"}, gen: ${genScore}) → ${status}\n\n${parsed.reasoning || ""}`, parsed: true, communionResult });
-      } else {
-        setLlmResponse({ provider: source, type, text: responseText });
-      }
-
-    } else if (type === "why_matched") {
-      const hasReasoning = parsed && (Array.isArray(parsed.group_reasoning) ? parsed.group_reasoning.length > 0 : !!parsed.group_reasoning);
-      const hasCandidates = parsed && Array.isArray(parsed.candidates) && parsed.candidates.length > 0;
-      if (parsed && (hasReasoning || hasCandidates)) {
-        const reasoning = hasReasoning
-          ? (Array.isArray(parsed.group_reasoning) ? parsed.group_reasoning : [parsed.group_reasoning])
-          : [];
-        const rejectedSet = new Set((rejectedReasons || []).map((r) => r.toLowerCase().trim()));
-        const llmReasons = reasoning.filter((r) => !rejectedSet.has(r.toLowerCase().trim())).slice(0, 5);
-        const finalReasons = llmReasons.slice(0, 6);
-
-        const instanceBits = instances.map((i) => bits.find((b) => b.id === i.bitId)).filter(Boolean);
-        const anchorBit = instanceBits[0];
-        const candidateBits = instanceBits.slice(1);
-        const candidateScores = new Map();
-        for (const c of (parsed.candidates || [])) {
-          if (typeof c.candidate === 'number' && typeof c.confidence === 'number') {
-            const idx = c.candidate - 1;
-            if (idx >= 0 && idx < candidateBits.length) {
-              candidateScores.set(candidateBits[idx].id, { confidence: c.confidence, relationship: c.relationship || 'same_bit' });
-            }
-          }
-        }
-
-        const updatedInstances = instances.map((inst) => {
-          if (inst.bitId === anchorBit?.id) return { ...inst, confidence: 1, relationship: 'same_bit' };
-          const score = candidateScores.get(inst.bitId);
-          if (!score) return inst;
-          return { ...inst, confidence: score.confidence, relationship: score.relationship };
-        });
-        const avgConf = updatedInstances.length > 0 ? updatedInstances.reduce((s, i) => s + (i.confidence || 0), 0) / updatedInstances.length : 0;
-
-        const verifyResult = { provider: source, candidates: parsed.candidates || [], group_reasoning: reasoning, date: new Date().toISOString() };
-        const prevVerify = [...(touchstone.highEndVerifyResults || [])];
-        prevVerify.push(verifyResult);
-        onUpdateTouchstoneEdits?.(touchstone.id, {
-          reasons: finalReasons.length > 0 ? finalReasons : undefined,
-          highEndVerifyResults: prevVerify,
-          instances: updatedInstances,
-          matchInfo: {
-            ...(touchstone.matchInfo || {}),
-            reasons: finalReasons.length > 0 ? finalReasons : touchstone.matchInfo?.reasons || [],
-            totalMatches: updatedInstances.length,
-            sameBitCount: updatedInstances.filter((i) => i.relationship === "same_bit").length,
-            evolvedCount: updatedInstances.filter((i) => i.relationship === "evolved").length,
-            avgConfidence: avgConf,
-            avgMatchPercentage: Math.round(avgConf * 100),
-          },
-        });
-
-        const lines = [`Group reasoning (${source}):`];
-        reasoning.forEach((r, i) => lines.push(`${i + 1}. ${r}`));
-        if (parsed.candidates) {
-          lines.push("", "Candidates:");
-          parsed.candidates.forEach((c) => {
-            lines.push(`  #${c.candidate}: ${c.accepted ? "✓" : "✗"} ${c.relationship} (${Math.round(c.confidence * 100)}%)`);
-          });
-        }
-        setLlmResponse({ provider: source, type, text: lines.join("\n"), parsed: true, verifyResult: parsed });
-      } else {
-        setLlmResponse({ provider: source, type, text: responseText });
-      }
-    } else {
-      setLlmResponse({ provider: source, type, text: responseText });
-    }
-  };
-
-  const handlePasteSubmit = () => {
-    if (!pasteText.trim() || !pasteResponseType || pasteResponseType === "pick") return;
-    applyParsedResponse(pasteText.trim(), pasteResponseType, "paste");
-    setPasteResponseType(null);
-    setPasteText("");
-  };
-
-  const sendToProvider = async (providerId, type) => {
-    const prompt = buildPrompt(type);
-    if (!prompt) return;
-    setSendingTo(providerId);
-    setSendPromptType(null);
-    setCopyPromptOpen(false);
-    setLlmResponse(null);
-    const geminiMatch = providerId.match(/^gemini-(.+)$/);
-    const provider = geminiMatch ? "gemini" : providerId;
-    const { geminiModel, thinkingLevel } = geminiMatch ? parseGeminiVariant(geminiMatch[1]) : {};
-    try {
-      const result = await callLlm({ provider, system: prompt.system, user: prompt.user, geminiModel, thinkingLevel });
-      applyParsedResponse(result, type, provider);
+      const job = await externalTouchstoneTask(touchstone.id, "autofix", {
+        provider: cp.provider, gemini_model: cp.gemini_model, thinking_level: cp.thinking_level, resume: true });
+      const final = await watchJob(job, (e) => {
+        if (e.status === "running" && e.message) setRunning((r) => r && { ...r, message: e.message });
+      });
+      if (final.status === "completed") setReport({ ...final.result, task: "autofix" });
+      else setReport({ task: "autofix", error: final.error || final.status });
     } catch (e) {
-      setLlmResponse({ provider, type, text: `Error: ${e.message}` });
+      setReport({ task: "autofix", error: e.message });
+    } finally {
+      setRunning(null);
     }
-    setSendingTo(null);
+  };
+  const discardAutofix = () => discardAutofixCheckpoint(touchstone.id).catch(() => {});
+
+  const runExternal = async (task) => {
+    setReport(null);
+    if (provider === "manual") {
+      try {
+        const p = await getExternalPrompt(touchstone.id, task);
+        let copied = false;
+        try { await navigator.clipboard.writeText(p.text); copied = true; } catch { /* no clipboard */ }
+        setPaste({ task, layout: p.layout, text: "", copied, prompt: p.text, stepName: p.stepName, steps: [] });
+      } catch (e) {
+        setReport({ task, error: e.message });
+      }
+      return;
+    }
+    const geminiMatch = provider.match(/^gemini-(.+)$/);
+    const { geminiModel, thinkingLevel } = geminiMatch ? parseGeminiVariant(geminiMatch[1]) : {};
+    const body = { provider: geminiMatch ? "gemini" : provider, gemini_model: geminiModel, thinking_level: thinkingLevel };
+    setRunning({ task, message: `Sending to ${EXTERNAL_PROVIDERS.find((p) => p.id === provider)?.label}…`, startedAt: Date.now() });
+    try {
+      const job = await externalTouchstoneTask(touchstone.id, task, body);
+      const final = await watchJob(job, (e) => {
+        if (e.status === "running" && e.message) setRunning((r) => r && { ...r, message: e.message });
+      });
+      if (final.status === "completed") setReport({ ...final.result, task });
+      else setReport({ task, error: final.error || final.status });
+    } catch (e) {
+      setReport({ task, error: e.message });
+    } finally {
+      setRunning(null);
+    }
   };
 
-  return {
-    copyPromptOpen, setCopyPromptOpen,
-    copyFeedback,
-    pasteResponseType, setPasteResponseType,
-    pasteText, setPasteText,
-    sendingTo,
-    llmResponse, setLlmResponse,
-    sendPromptType, setSendPromptType,
-    buildAndCopyPrompt,
-    handlePasteSubmit,
-    sendToProvider,
+  const submitPaste = async () => {
+    if (!paste?.text.trim()) return;
+    try {
+      const res = await postExternalReply(touchstone.id, paste.task, { text: paste.text, layout: paste.layout });
+      if (res.partial) {
+        // Autofix by copy & paste is a conversation: the reply was applied, here's the next step
+        let copied = false;
+        try { await navigator.clipboard.writeText(res.text); copied = true; } catch { /* needs a click */ }
+        setPaste({ task: paste.task, layout: res.layout, text: "", copied, prompt: res.text, stepName: res.stepName,
+                   steps: res.steps || [], status: res.status });
+        return;
+      }
+      setReport({ ...res, task: paste.task });
+      setPaste(null);
+    } catch (e) {
+      setReport({ task: paste.task, error: e.message });
+    }
   };
+
+  return { provider, setProvider, running, report, setReport, paste, setPaste, runExternal, submitPaste, resumeAutofix, discardAutofix };
 }

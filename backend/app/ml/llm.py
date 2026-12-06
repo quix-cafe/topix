@@ -11,6 +11,7 @@ import httpx
 from pydantic import BaseModel
 
 from app.config import settings
+from app.services import activity
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -42,7 +43,9 @@ def extract_json_object(raw: str) -> str:
 
 
 async def _passthru_structured(spec: tuple[str, str | None, str | None], system: str, user: str, schema: type[T]) -> T:
-    from app.services import llm_proxy  # local import: services → ml is the normal direction
+    from app.services import (
+        llm_proxy,  # local import: services → ml is the normal direction
+    )
 
     provider, gemini_model, effort = spec
     schema_json = json.dumps(schema.model_json_schema())
@@ -112,16 +115,32 @@ class OllamaClient:
             },
         }
 
-        async with _gpu_lock:
-            async with httpx.AsyncClient(timeout=self.timeout_sec) as client:
-                resp = await client.post(f"{self.base_url}/api/chat", json=payload)
-                resp.raise_for_status()
-                data = resp.json()
+        mdl = payload["model"]
+        with activity.timed() as t:
+            try:
+                async with _gpu_lock:
+                    async with httpx.AsyncClient(timeout=self.timeout_sec) as client:
+                        resp = await client.post(f"{self.base_url}/api/chat", json=payload)
+                        resp.raise_for_status()
+                        data = resp.json()
+            except Exception as exc:
+                activity.emit("llm", f"{mdl} · {schema.__name__} failed: {exc}", level="error",
+                              model=mdl, schema=schema.__name__, system=system, user=user)
+                raise
 
         raw = (data.get("message") or {}).get("content") or ""
         cleaned = re.sub(r"<think>[\s\S]*?</think>", "", raw).strip()
         cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned).strip()
-        return schema.model_validate_json(cleaned)
+        try:
+            out = schema.model_validate_json(cleaned)
+        except Exception as exc:
+            activity.emit("llm", f"{mdl} · {schema.__name__}: reply didn't fit the schema", level="error",
+                          duration_ms=t.ms, model=mdl, schema=schema.__name__, system=system, user=user, reply=raw, error=str(exc))
+            raise
+        activity.emit("llm", f"{mdl} · {schema.__name__} ({len(user)} → {len(raw)} chars)", duration_ms=t.ms,
+                      model=mdl, schema=schema.__name__, system=system, user=user, reply=raw,
+                      tokens={"prompt": data.get("prompt_eval_count"), "reply": data.get("eval_count")})
+        return out
 
     async def chat_text(
         self,
@@ -151,11 +170,19 @@ class OllamaClient:
                     "num_predict": num_predict or settings.llm_num_predict,
                 },
             }
-            async with _gpu_lock:
-                async with httpx.AsyncClient(timeout=self.timeout_sec) as client:
-                    resp = await client.post(f"{self.base_url}/api/chat", json=payload)
-                    resp.raise_for_status()
-                    raw = (resp.json().get("message") or {}).get("content") or ""
+            with activity.timed() as t:
+                try:
+                    async with _gpu_lock:
+                        async with httpx.AsyncClient(timeout=self.timeout_sec) as client:
+                            resp = await client.post(f"{self.base_url}/api/chat", json=payload)
+                            resp.raise_for_status()
+                            raw = (resp.json().get("message") or {}).get("content") or ""
+                except Exception as exc:
+                    activity.emit("llm", f"{payload['model']} · text failed: {exc}", level="error",
+                                  model=payload["model"], system=system, user=user)
+                    raise
+            activity.emit("llm", f"{payload['model']} · text ({len(user)} → {len(raw)} chars)", duration_ms=t.ms,
+                          model=payload["model"], system=system, user=user, reply=raw)
         return re.sub(r"<think>[\s\S]*?</think>", "", raw or "").strip()
 
     async def embed_batch(
@@ -167,6 +194,7 @@ class OllamaClient:
         """Embed texts via Ollama /api/embed in GPU-safe batches."""
         emb_model = model or settings.embed_model
         results: list[list[float]] = []
+        t = activity.timed().__enter__()
 
         async with _gpu_lock:
             async with httpx.AsyncClient(timeout=self.timeout_sec) as client:
@@ -183,6 +211,9 @@ class OllamaClient:
                             f"Expected {len(batch)} embeddings, got {len(embs)}"
                         )
                     results.extend(embs)
+        t.__exit__(None, None, None)
+        activity.emit("llm", f"{emb_model} · embedded {len(texts)} text(s)", duration_ms=t.ms, model=emb_model,
+                      sample=(texts[0][:300] if texts else None))
         return results
 
 

@@ -275,6 +275,11 @@ def _record_changes(conn, log: ChangeLog, now_ms: int) -> int:
     )
     conn.execute("DELETE FROM vault_changes WHERE revision <= ?", (rev - CHANGES_KEEP_REVISIONS,))
     conn.execute("INSERT OR REPLACE INTO metadata(key, value_json) VALUES ('vault:revision', ?)", (json.dumps(rev),))
+    from app.services import activity  # (late: activity imports nothing from here, but keep the model import-light)
+    parts = [f"{e} +{len(ids)}" for e, ids in log.upserted.items() if ids] + [f"{e} −{len(ids)}" for e, ids in log.deleted.items() if ids]
+    activity.emit("vault", f"rev {rev}: " + ", ".join(parts),
+                  upserted={e: list(ids)[:30] for e, ids in log.upserted.items() if ids},
+                  deleted={e: list(ids)[:30] for e, ids in log.deleted.items() if ids})
     return rev
 
 

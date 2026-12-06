@@ -144,7 +144,7 @@ async def communion(ctx: Ctx):
     if not ctx.check("found a touchstone to commune", ts is not None):
         return
     pg = await ctx.page(f"touchstones/{ts['id']}")
-    await pg.get_by_role("button", name="Score Bit Fits").click()
+    await pg.locator(".tsd-action-row.local").get_by_role("button", name="Score Fits").click()
     deadline = time.time() + 60
     while time.time() < deadline and any(j["status"] in ("queued", "running") for j in ctx.stack.get("/jobs?limit=3")["jobs"]):
         await asyncio.sleep(0.5)
@@ -152,7 +152,7 @@ async def communion(ctx: Ctx):
     after = next(t for c in ("confirmed", "possible", "rejected") for t in ctx.stack.get("/state/load")["touchstones"][c] if t["id"] == ts["id"])
     statuses = {i.get("communionStatus") for i in after["instances"]} - {None, "sainted"}
     ctx.check("Score Bit Fits graded the instances", bool(statuses), f"{len(ts['instances'])} → {len(after['instances'])} instances, {sorted(statuses)}")
-    await pg.get_by_role("button", name="Re-synthesize Ideal" if after.get("idealText") else "Synthesize Ideal").click()
+    await pg.locator(".tsd-action-row.local").get_by_role("button", name="Synthesize", exact=True).click()
     await pg.wait_for_timeout(4000)
     ctx.check("Synthesize shows the new ideal text", await pg.get_by_text("E2E IDEAL TEXT").count() > 0)
     await pg.close()
@@ -208,6 +208,20 @@ async def detection(ctx: Ctx):
     if not ctx.check("detection created a possible touchstone", bool(new)):
         return
     ctx.check("naming job named it", bool(new[0].get("autoNamed")), new[0]["name"])
+    # Grow it 2 → 3 bits (≥ 25 %): the next detection has the server refresh "why matched" on its own
+    c = next(x for x in orphans if x["id"] not in (a["id"], b["id"]))
+    ctx.stack.post("/vault/batch", {"matches": {"upsert": [{"id": "e2edet02", "sourceId": b["id"], "targetId": c["id"],
+                                                           "confidence": .97, "matchPercentage": 97, "relationship": "same_bit",
+                                                           "reason": "e2e", "timestamp": 1}]}})
+    deadline = time.time() + 40
+    reasons = []
+    while time.time() < deadline and reasons[:1] != ["E2E reason one"]:
+        await asyncio.sleep(1)
+        t = next((t for cat in ("confirmed", "possible") for t in ctx.stack.get("/state/load")["touchstones"][cat]
+                  if a["id"] in t["bitIds"]), None)
+        reasons = ((t or {}).get("matchInfo") or {}).get("reasons") or []
+    ctx.check("after it grew, the server refreshed its why-matched reasons on its own",
+              reasons[:1] == ["E2E reason one"], reasons)
     await pages[0].wait_for_timeout(1500)
     for i, pg in enumerate(pages):
         ctx.check(f"tab {i + 1} shows it", await pg.get_by_text(new[0]["name"], exact=False).count() > 0)
@@ -246,11 +260,19 @@ async def edits(ctx: Ctx):
     await pg.wait_for_timeout(4000)
     t = next(x for x in ctx.stack.get("/state/load")["touchstones"]["confirmed"] if x["id"] == ts["id"])
     ctx.check("AI Tag set theme tags", t.get("themeTags") == ["dark humor", "family"], t.get("themeTags"))
-    await pg.get_by_role("button", name="Refresh", exact=True).click()
+    await pg.locator(".tsd-action-row.local").get_by_role("button", name="Why Matched").click()
     await pg.wait_for_timeout(5000)
     t = next(x for c in ("confirmed", "possible", "rejected") for x in ctx.stack.get("/state/load")["touchstones"][c] if x["id"] == ts["id"])
     ctx.check("Refresh replaced the why-matched reasons", (t.get("matchInfo") or {}).get("reasons", [None])[0] == "E2E reason one")
     ctx.check("…and the page shows them", await pg.get_by_text("E2E reason one").count() > 0)
+    # Local Autofix: center → judge → overlap → ideal → prune, with a report of what happened
+    before = len(t["instances"])
+    await pg.locator(".tsd-action-row.local").get_by_role("button", name="✦ Autofix").click()
+    await pg.locator(".tsd-panel.report").wait_for(timeout=120000)
+    t = next(x for c in ("confirmed", "possible", "rejected") for x in ctx.stack.get("/state/load")["touchstones"][c] if x["id"] == ts["id"])
+    ctx.check("Autofix set the center and removed the wandering bits", (t.get("center") or {}).get("premise") == "E2E PREMISE"
+              and len(t["instances"]) < before, f"{before} → {len(t['instances'])}")
+    ctx.check("…and reports what happened", "Autofix (local)" in await pg.locator(".tsd-panel.report").inner_text())
     await pg.close()
 
     pg = await ctx.page("touchstones")

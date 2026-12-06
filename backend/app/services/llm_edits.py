@@ -283,6 +283,9 @@ def _write_ts(tid: str, mutate) -> dict | None:
             return None
         cat, ts = found
         new = mutate(ts)
+        if new is not None and new.get("removedBitIds"):
+            members = set(new.get("bitIds") or [])  # a current member is never also "removed"
+            new = {**new, "removedBitIds": [b for b in new["removedBitIds"] if b not in members]}
         if new is None:
             _delete_touchstone(conn, tid, change)
         else:
@@ -312,7 +315,12 @@ async def run_refresh_reasons(on_progress, touchstone_id: str, model: str | None
         return {"status": "Need at least 2 instances to refresh reasons."}
     fix = _corrector(ts)
     core = set(ts.get("coreBitIds") or [])
-    sainted = {i["bitId"] for i in instances if i.get("communionStatus") == "sainted"}
+    sainted = {i["bitId"] for i in instances if i.get("communionStatus") == "sainted" or i.get("userGraded")}  # your grades anchor
+    # An external LLM's verdict is ground truth: accepted bits anchor, and nothing it judged is
+    # re-scored or dropped by the local model
+    ext = {i["bitId"] for i in instances if i.get("externalVerdict")}
+    sainted |= {i["bitId"] for i in instances if i.get("externalVerdict") and (
+        i["externalVerdict"].get("accepted") is True or i["externalVerdict"].get("status") == "blessed")}
     all_bits = [bits[i["bitId"]] for i in instances if i.get("bitId") in bits]
     anchors = [b for b in all_bits if b["id"] in core | sainted]
     cands = [b for b in all_bits if b["id"] not in core | sainted]
@@ -333,6 +341,9 @@ async def run_refresh_reasons(on_progress, touchstone_id: str, model: str | None
                                               model=model, num_predict=4096)
     rejected_reasons = {str(r).lower().strip() for r in ts.get("rejectedReasons") or []}
     reasons = [r for r in res.group_reasoning if r.lower().strip() not in rejected_reasons][:6]
+    center_by = (ts.get("center") or {}).get("by")
+    if center_by and center_by != "local":
+        reasons = []  # an external model wrote these reasons — keep them; only the new bits get judged
     scores: dict[str, tuple[float, str]] = {}
     drop: set[str] = set()
     for c in res.candidates:
@@ -342,24 +353,33 @@ async def run_refresh_reasons(on_progress, touchstone_id: str, model: str | None
         bid = cands[idx]["id"]
         if c.confidence is not None:
             scores[bid] = (c.confidence, c.relationship or "same_bit")
+        if bid in ext:
+            scores.pop(bid, None)
+            continue
         if c.accepted is False and bid not in core and bid not in sainted:
             drop.add(bid)
     anchor_ids = {b["id"] for b in anchors}
+    seen = anchor_ids | {b["id"] for b in cands}
 
     def mutate(t: dict) -> dict:
         kept = []
         for inst in t.get("instances") or []:
             if inst.get("bitId") in drop:
                 continue
-            if inst.get("bitId") in anchor_ids:
-                inst = {**inst, "confidence": 1, "relationship": "same_bit"}
+            if inst.get("externalVerdict"):
+                pass  # keep the external LLM's confidence and relationship
+            elif inst.get("bitId") in anchor_ids:
+                inst = {**inst, "confidence": 1, "relationship": "same_bit", "localChecked": True}
             elif inst.get("bitId") in scores:
                 conf, rel = scores[inst["bitId"]]
-                inst = {**inst, "confidence": conf, "relationship": rel}
+                inst = {**inst, "confidence": conf, "relationship": rel, "localChecked": True}
+            elif inst.get("bitId") in seen:
+                inst = {**inst, "localChecked": True}  # looked at (the model gave no score): not "new" any more
             kept.append(inst)
         avg = sum(i.get("confidence") or 0 for i in kept) / len(kept) if kept else 0
         removed = [b for b in drop if b in (t.get("bitIds") or [])]
         return {**t, "instances": kept, "bitIds": [i["bitId"] for i in kept], "frequency": len(kept),
+                "reasonsBitCount": len(kept),  # the size at this refresh: the next one waits for ≥ 25 % change
                 "removedBitIds": list(dict.fromkeys([*(t.get("removedBitIds") or []), *removed])),
                 "matchInfo": {**(t.get("matchInfo") or {}), "reasons": reasons or (t.get("matchInfo") or {}).get("reasons") or [],
                               "totalMatches": len(kept), **_rel_counts(kept), "avgConfidence": avg,
@@ -458,6 +478,108 @@ async def run_modernize_titles(on_progress, model: str | None) -> dict:
             + (f" ({failed} failed)." if failed else ".")}
 
 
+def move_bits(source_id: str, target_id: str, bit_ids: list[str], by: str = "external") -> int:
+    """Move performances from one touchstone to another (an external "these belong there" verdict).
+    They leave the source (into its removedBitIds) and join the target. → number moved."""
+    with get_conn() as conn:
+        grouped = _read_touchstones(conn)
+    src, tgt = _find_ts(grouped, source_id), _find_ts(grouped, target_id)
+    if not src or not tgt:
+        return 0
+    # never into a touchstone that rejected the bit before (two models can't ping-pong it)
+    rejected_there = set(tgt[1].get("removedBitIds") or [])
+    insts = {i["bitId"]: i for i in src[1].get("instances") or [] if i.get("bitId") in set(bit_ids) and i["bitId"] not in rejected_there}
+    if not insts:
+        return 0
+
+    def add(t):
+        ids, out = list(t.get("bitIds") or []), list(t.get("instances") or [])
+        for b, inst in insts.items():
+            if b not in ids:
+                out.append({**inst, "instanceNumber": len(out) + 1, "communionStatus": None, "externalVerdict": None})
+                ids.append(b)
+        return {**t, "instances": out, "bitIds": ids, "frequency": len(out)}
+
+    def remove(t):
+        out = [i for i in t.get("instances") or [] if i.get("bitId") not in insts]
+        if not out and not t.get("manual"):
+            return None
+        return {**t, "instances": out, "bitIds": [i["bitId"] for i in out], "frequency": len(out),
+                "coreBitIds": [b for b in t.get("coreBitIds") or [] if b not in insts],
+                "removedBitIds": list(dict.fromkeys([*(t.get("removedBitIds") or []), *insts]))}
+    _write_ts(target_id, add)
+    _write_ts(source_id, remove)
+    from app.services import activity
+    activity.emit("step", f'Moved {len(insts)} bit(s) from "{src[1].get("name")}" to "{tgt[1].get("name")}" ({by} verdict)')
+    return len(insts)
+
+
+def link_related(a_id: str, b_id: str) -> None:
+    """Link two touchstones as related (flow neighbours), both ways."""
+    for x, y in ((a_id, b_id), (b_id, a_id)):
+        _write_ts(x, lambda t, y=y: {**t, "relatedTouchstoneIds": list(dict.fromkeys([*(t.get("relatedTouchstoneIds") or []), y]))})
+
+
+def set_category(touchstone_id: str, category: str, note: str = "") -> bool:
+    """Move a touchstone to confirmed / possible / rejected."""
+    now = _now()
+    change = ChangeLog()
+    with get_conn() as conn:
+        found = _find_ts(_read_touchstones(conn), touchstone_id)
+        if not found or found[0] == category:
+            return False
+        ts = {**found[1], "category": category}
+        if note:
+            ts["rejectedNote"] = note
+        if category == "rejected":
+            from app.services.touchstone_detection import with_rejection_memory
+            ids = list(dict.fromkeys([*(ts.get("bitIds") or []), *(i.get("bitId") for i in ts.get("instances") or [])]))
+            rows = conn.execute(f"SELECT id, title, full_text, source_file FROM bits WHERE id IN ({','.join('?' * len(ids))})", ids).fetchall() if ids else []
+            ts = with_rejection_memory(ts, {r[0]: {"title": r[1], "fullText": r[2], "sourceFile": r[3]} for r in rows})
+        _upsert_touchstone(conn, ts, category, now, change, _ids(conn, "bits"))
+        revision = _record_changes(conn, change, now)
+    _publish(change, revision)
+    return True
+
+
+def merge_trusted(source_id: str, target_id: str, by: str = "external") -> dict:
+    """Merge without asking the local model — for merges an external LLM already called "the same
+    joke" (Autofix). The source's bits join the target (except ones the target removed before),
+    reasons / tags / links are combined, the source is deleted."""
+    with get_conn() as conn:
+        grouped = _read_touchstones(conn)
+    src, tgt = _find_ts(grouped, source_id), _find_ts(grouped, target_id)
+    if not src or not tgt:
+        raise NotFound("Source or target touchstone not found")
+    source, target = src[1], tgt[1]
+    added = []
+
+    def mutate(t: dict) -> dict:
+        insts, ids = list(t.get("instances") or []), list(t.get("bitIds") or [])
+        removed = set(t.get("removedBitIds") or [])
+        for inst in source.get("instances") or []:
+            b = inst.get("bitId")
+            if b and b not in ids and b not in removed:
+                insts.append({**inst, "instanceNumber": len(insts) + 1})
+                ids.append(b)
+                added.append(b)
+        def union(key):
+            return list(dict.fromkeys([*(t.get(key) or []), *(source.get(key) or [])]))
+        return {**t, "instances": insts, "bitIds": ids, "frequency": len(insts),
+                "sourceCount": len({i.get("sourceFile") for i in insts}),
+                "userReasons": union("userReasons"), "themeTags": union("themeTags"),
+                "relatedTouchstoneIds": [x for x in union("relatedTouchstoneIds") if x not in (source_id, target_id)],
+                "autofixSuggestions": [x for x in t.get("autofixSuggestions") or [] if x.get("touchstoneId") != source_id],
+                "matchInfo": {**(t.get("matchInfo") or {}), **_rel_counts(insts)}}
+    _write_ts(target_id, mutate)
+    _write_ts(source_id, lambda t: None)
+    from app.services import activity
+    activity.emit("step", f'Merged "{source.get("name")}" into "{target.get("name")}" ({by} verdict, no local check): '
+                  f"{len(added)} bit(s) joined")
+    return {"accepted": len(added), "rejected": 0, "trusted": True,
+            "status": f'Merged "{source.get("name")}" into "{target.get("name")}" — {len(added)} bit(s) joined ({by} verdict).'}
+
+
 async def run_merge(on_progress, source_id: str, target_id: str, model: str | None) -> dict:
     """Merge source into target: the LLM verifies which of the source's bits are the target's
     joke; accepted ones join the target, the source is deleted."""
@@ -470,7 +592,9 @@ async def run_merge(on_progress, source_id: str, target_id: str, model: str | No
     source, target = src[1], tgt[1]
     in_target = {i.get("bitId") for i in target.get("instances") or []}
     group = [bits[i["bitId"]] for i in target.get("instances") or [] if i.get("bitId") in bits]
-    cands = [(i, bits[i["bitId"]]) for i in source.get("instances") or [] if i.get("bitId") not in in_target and i.get("bitId") in bits]
+    rejected_here = set(target.get("removedBitIds") or [])  # a bit the target rejected doesn't come back
+    cands = [(i, bits[i["bitId"]]) for i in source.get("instances") or []
+             if i.get("bitId") not in in_target and i.get("bitId") not in rejected_here and i.get("bitId") in bits]
 
     def remove_source() -> None:
         _write_ts(source_id, lambda t: None)

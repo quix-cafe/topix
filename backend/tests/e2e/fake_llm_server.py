@@ -43,8 +43,20 @@ async def fake_structured(system, user, schema, model=None, **kw):
         return schema(tags=["Dark Humor", "family"])
     if name == "VerifyResult":
         k = user.count("CANDIDATE ")
-        return schema(candidates=[{"candidate": i, "accepted": i != 1, "relationship": "evolved", "confidence": 0.81}
+        # rejects candidate 1 — unless it is the only one (keeps a fresh pair intact)
+        return schema(candidates=[{"candidate": i, "accepted": i != 1 or k == 1, "relationship": "evolved", "confidence": 0.81}
                                   for i in range(1, k + 1)], group_reasoning=["E2E reason one", "E2E reason two"])
+    if name == "CenterResult":
+        return schema(premise="E2E PREMISE", punchline="E2E PUNCHLINE", anchors=[1], reasons=["E2E center reason"])
+    if name == "BitVerdicts":  # the last bit of each batch wanders off
+        import re
+        nums = [int(x) for x in re.findall(r"^BIT (\d+)", user, re.M)]
+        return schema(bits=[{"bit": k, "verdict": "unrelated" if k == nums[-1] else "same_bit",
+                             "confidence": 15 if k == nums[-1] else 90, "reasoning": "e2e"} for k in nums])
+    if name == "NameResult":
+        return schema(title="E2E Autofix Title", keyword="e2e-key", themeTags=["dating", "absurdity"])
+    if name == "OverlapVerdict":
+        return schema(verdict="related", bits=[], reasoning="E2E related joke")
     if name == "MasterTags":
         return schema(canonical=["dating", "family", "self-deprecation", "trans", "drugs", "work"])
     raise RuntimeError(f"fake LLM has no reply for schema {name}")

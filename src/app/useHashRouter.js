@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from "react";
 
 const VALID_TABS = new Set(["play", "transcripts", "bits", "touchstones", "notes", "sets", "errors", "analytics", "graph", "settings"]);
 
-function parseHash(hash) {
+export function parseHash(hash) {
   const clean = hash.replace(/^#\/?/, "");
   const qIdx = clean.indexOf("?");
   const pathPart = qIdx === -1 ? clean : clean.slice(0, qIdx);

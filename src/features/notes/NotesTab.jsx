@@ -1,6 +1,9 @@
+import { useEffect, useRef } from "react";
 import { CATEGORY_COLORS } from "./NotesTab.helpers";
 import { useNotesTab } from "./useNotesTab";
 import "./NotesTab.css";
+import { NoteKindPill, NoteGenrePills } from "./NotesKindBar";
+import { NotesFacetPanel, NotesTopBar } from "./NotesFacets";
 
 
 
@@ -12,12 +15,27 @@ const CATEGORIES = [
   { key: "misc", label: "Misc" },
 ];
 
+/** Infinite scroll: loads the next chunk of notes as this comes near the viewport. */
+function LoadMore({ onLoad, remaining }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === "undefined") return undefined;
+    // re-observed after each load (remaining changes): fires again if still in view
+    const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) onLoad(); }, { rootMargin: "800px 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [onLoad, remaining]);
+  return <button ref={ref} className="nt-more" onClick={onLoad}>{remaining} more…</button>;
+}
+
 export default function NotesTab({
   notes, touchstones, topics, embeddingStore, embeddingModel,
   onImportClickUp, onImportKeep, onSyncJournals, onClearImports, onRemoveNote,
   onUpdateSortOrders, onLoadListMeta, onUpdateListMeta, onUpdateNote, onRenameListTag, onPromoteNote,
   initialNoteNav, onConsumeNoteNav, onGoToTouchstone,
 }) {
+  const h = useNotesTab({ notes, touchstones, topics, embeddingStore, embeddingModel, onImportClickUp, onImportKeep, onSyncJournals, onClearImports, onRemoveNote, onUpdateSortOrders, onLoadListMeta, onUpdateListMeta, onUpdateNote, onRenameListTag, onPromoteNote, initialNoteNav, onConsumeNoteNav, onGoToTouchstone });
   const {
     allTagNames,
     assignList,
@@ -27,7 +45,6 @@ export default function NotesTab({
     cancelEdit,
     cardRefsMap,
     catPickerNoteId,
-    categoryFilter,
     commitRename,
     confirmClear,
     confirmPromote,
@@ -43,7 +60,6 @@ export default function NotesTab({
     filtered,
     filteredTouchstones,
     genFilter,
-    getNoteCategory,
     handleCardDragOver,
     handleCategoryBadgeClick,
     handleContainerDrop,
@@ -52,10 +68,7 @@ export default function NotesTab({
     handleRemove,
     handleSetListCategory,
     handleStartRearrange,
-    heartFilter,
     importing,
-    journalSortDir,
-    listCategoryFilter,
     listInputRef,
     listMeta,
     listPickerNoteId,
@@ -64,13 +77,12 @@ export default function NotesTab({
     matchSearch,
     matchedCount,
     matchingNoteId,
-    noCategoryFilter,
-    noHeartFilter,
     noteMatchMap,
     openListPicker,
     openPromote,
     page,
-    pageCount,
+    hasMore,
+    loadMore,
     pageNotes,
     promoteInputRef,
     promoteName,
@@ -83,21 +95,14 @@ export default function NotesTab({
     saveEdit,
     search,
     setCatPickerNoteId,
-    setCategoryFilter,
     setConfirmClear,
     setEditText,
     setExpanded,
-    setGenFilter,
-    setHeartFilter,
     setImporting,
-    setJournalSortDir,
-    setListCategoryFilter,
     setListPickerNoteId,
     setListPickerValue,
     setMatchSearch,
     setMatchingNoteId,
-    setNoCategoryFilter,
-    setNoHeartFilter,
     setNoteCategory,
     setPage,
     setPromoteName,
@@ -127,20 +132,7 @@ export default function NotesTab({
     tagList,
     toggleGeneration,
     unlinkTouchstone,
-  } = useNotesTab({ notes, touchstones, topics, embeddingStore, embeddingModel, onImportClickUp, onImportKeep, onSyncJournals, onClearImports, onRemoveNote, onUpdateSortOrders, onLoadListMeta, onUpdateListMeta, onUpdateNote, onRenameListTag, onPromoteNote, initialNoteNav, onConsumeNoteNav, onGoToTouchstone });
-
-  const FilterBtn = ({ label, value, current, onClick, first, last }) => (
-    <button
-      onClick={() => onClick(value)}
-      className={`notes-seg-btn ${current === value ? "active" : ""}`}
-      style={{
-        borderRadius: first && last ? 6 : first ? "6px 0 0 6px" : last ? "0 6px 6px 0" : 0,
-        marginLeft: first ? 0 : -1,
-      }}
-    >
-      {label}
-    </button>
-  );
+  } = h;
 
   const CategoryBadge = ({ tag }) => {
     let cat = listMeta[tag]?.category;
@@ -156,237 +148,58 @@ export default function NotesTab({
 
   return (
     <div className="notes-root">
-      {/* Filters */}
-      <div className="notes-toolbar">
-        <input
-          type="text"
-          placeholder="Search notes..."
-          value={search}
-          onChange={e => { setSearch(e.target.value); setPage(0); }}
-          className="dark-input notes-tab-c332a3"
-        />
-        {/* Source group */}
-        <div className="notes-tab-6b82cf">
-          <FilterBtn label="All" value="all" current={sourceFilter} onClick={v => { setSourceFilter(v); setTagFilter("all"); setPage(0); }} first />
-          <FilterBtn label="ClickUp" value="clickup" current={sourceFilter} onClick={v => { setSourceFilter(v); setPage(0); }} />
-          <FilterBtn label="Keep" value="keep" current={sourceFilter} onClick={v => { setSourceFilter(v); setTagFilter("all"); setPage(0); }} />
-          <FilterBtn label="Journal" value="journal" current={sourceFilter} onClick={v => { setSourceFilter(v); setTagFilter("all"); setPage(0); }} last />
-        </div>
-        {/* Gen group */}
-        <div className="notes-tab-6b82cf">
-          <FilterBtn label="All" value="all" current={genFilter} onClick={v => { setGenFilter(v); setPage(0); }} first />
-          <FilterBtn label="g1" value="g1" current={genFilter} onClick={v => { setGenFilter(v); setPage(0); }} />
-          <FilterBtn label="g2" value="g2" current={genFilter} onClick={v => { setGenFilter(v); setPage(0); }} last />
-        </div>
-        {/* Toggle filters group */}
-        <div className="notes-tab-6b82cf">
-          <button className="notes-tab-87b935"
-            onClick={() => { setCategoryFilter(categoryFilter === "prompts" ? "all" : "prompts"); setPage(0); }}
-            title="Prompts"
-            style={{ borderRadius: "4px 0 0 4px", border: `1px solid ${categoryFilter === "prompts" ? "#0284c7" : "#333"}`, background: categoryFilter === "prompts" ? "#1a2332" : "#0c0c14", color: categoryFilter === "prompts" ? "#7dd3fc" : "#999" }}
-          >
-            💡
-          </button>
-          <button className="notes-tab-15abd1"
-            onClick={() => { setHeartFilter(h => !h); if (!heartFilter) setNoHeartFilter(false); setPage(0); }}
-            style={{ borderRadius: 0, border: `1px solid ${heartFilter ? "#e11d48" : "#333"}`, background: heartFilter ? "#1c0a10" : "#0c0c14", color: heartFilter ? "#fb7185" : "#999" }}
-          >
-            ❤️
-          </button>
-          <button className="notes-tab-15abd1"
-            onClick={() => { setNoHeartFilter(h => !h); if (!noHeartFilter) setHeartFilter(false); setPage(0); }}
-            title="No heart"
-            style={{ borderRadius: 0, border: `1px solid ${noHeartFilter ? "#e11d48" : "#333"}`, background: noHeartFilter ? "#1c0a10" : "#0c0c14", color: noHeartFilter ? "#fb7185" : "#999" }}
-          >
-            🚫❤️
-          </button>
-          <button className="notes-tab-15abd1"
-            onClick={() => { setNoCategoryFilter(h => !h); setPage(0); }}
-            title="No category"
-            style={{ borderRadius: "0 4px 4px 0", border: `1px solid ${noCategoryFilter ? "#fbbf24" : "#333"}`, background: noCategoryFilter ? "#1a1608" : "#0c0c14", color: noCategoryFilter ? "#fbbf24" : "#999" }}
-          >
-            🏷️✖️
-          </button>
-        </div>
-        {categoryFilter !== "all" && categoryFilter !== "prompts" && (
-          <span className="notes-tab-e9e0e4" style={{ color: CATEGORY_COLORS[categoryFilter]?.color || "#94a3b8" }}>
-            [{categoryFilter}]
-            <button className="notes-tab-33156f" onClick={() => setCategoryFilter("all")}>&times;</button>
-          </span>
-        )}
-        {sourceFilter === "journal" && (
-          <button className="notes-tab-a3090f"
-            onClick={() => setJournalSortDir(d => d === "desc" ? "asc" : "desc")}
-          >
-            Date {journalSortDir === "desc" ? "\u2193" : "\u2191"}
-          </button>
-        )}
-        <div className="notes-tab-ee3d55" />
-        {(search || genFilter !== "all" || sourceFilter !== "all" || tagFilter !== "all" || categoryFilter !== "all" || heartFilter || noHeartFilter || noCategoryFilter) && (
-          <button className="notes-tab-6d037b"
-            onClick={() => { setSearch(""); setGenFilter("all"); setSourceFilter("all"); setTagFilter("all"); setCategoryFilter("all"); setHeartFilter(false); setNoHeartFilter(false); setNoCategoryFilter(false); setListCategoryFilter("all"); setPage(0); }}
-            title="Clear all filters"
-          >
-            🧹
-          </button>
-        )}
-        {!rearranging ? (
-          <button className="notes-tab-1893d5"
-            onClick={handleStartRearrange}
-            title="Rearrange"
-          >
-            🖐️
-          </button>
-        ) : (
-          <button className="notes-tab-253594"
-            onClick={() => setRearranging(false)}
-          >
-            Done
-          </button>
-        )}
-      </div>
-
-      {/* Results count */}
-      <div className="bits-results-bar">
-        <span>
-          <strong className="notes-tab-29dc4c">{filtered.length}</strong> notes{filtered.length !== notes.length ? ` (filtered from ${notes.length})` : ""}
-          {matchedCount > 0 && ` \u2014 ${matchedCount} matched`}
-          {!rearranging && pageCount > 1 && ` \u2014 page ${page + 1}/${pageCount}`}
-          {rearranging && " \u2014 drag to reorder"}
-        </span>
-        <div className="notes-tab-eba923">
-          {!rearranging && embeddingStore && topics?.length > 0 && (
-            <button
-              onClick={suggestMatchesBulk}
-              disabled={bulkSuggesting}
-              className="btn-sm btn-green"
-            >
-              {bulkSuggesting ? `Suggesting ${bulkProgress?.done || 0}/${bulkProgress?.total || 0}...` : "Suggest All Matches"}
-            </button>
-          )}
-          {bulkProgress && !bulkSuggesting && bulkProgress.matched > 0 && (
-            <span className="mono notes-tab-e262ab">
-              {bulkProgress.matched} auto-matched
-            </span>
-          )}
-        </div>
-      </div>
+      <NotesTopBar h={h} notesTotal={notes.length}
+        onShowImport={() => { setShowImportBox(true); setTimeout(() => document.querySelector(".notes-tab-dd714f")?.scrollIntoView({ behavior: "smooth" }), 50); }} />
 
       {/* Main content: sidebar + cards */}
       <div className="notes-tab-987274">
-        {/* ClickUp list sidebar */}
-        {showSidebar && tagList.length > 0 && (
-          <div className="notes-sidebar">
-            {/* Category filter dropdown */}
-            <select
-              value={listCategoryFilter}
-              onChange={e => setListCategoryFilter(e.target.value)}
-              className="dark-input notes-tab-48e1fd"
-            >
-              <option value="all">All categories</option>
-              {CATEGORIES.map(({ key, label }) => (
-                <option key={key} value={key}>{label}</option>
-              ))}
-            </select>
-            {/* Selected list details — always visible to prevent layout jumps */}
-            <div className="notes-tab-b577b6">
-              {tagFilter !== "all" && tagFilter !== "(unlisted)" ? (
-                <>
-                  {renamingList ? (
-                    <form className="notes-tab-3eaa7b" onSubmit={(e) => { e.preventDefault(); commitRename(); }}>
-                      <input
-                        ref={renameInputRef}
-                        value={renameValue}
-                        onChange={e => setRenameValue(e.target.value)}
-                        onBlur={commitRename}
-                        onKeyDown={e => { if (e.key === "Escape") setRenamingList(false); }}
-                        className="dark-input notes-tab-6a0562"
-                      />
-                    </form>
-                  ) : (
-                    <div className="notes-tab-76b436"
-                      onClick={startRename}
-                      title="Click to rename"
-                    >
-                      {tagFilter}
-                    </div>
-                  )}
-                  <div className="notes-tab-04b8fe">
-                    {CATEGORIES.map(({ key, label }) => {
-                      const c = CATEGORY_COLORS[key];
-                      const active = currentListCategory === key;
-                      return (
-                        <button className="notes-tab-d2f284"
-                          key={key}
-                          onClick={() => handleSetListCategory(key)}
-                          style={{ borderRadius: 8, border: `1px solid ${active ? c.border : "transparent"}`, background: active ? c.bg : "transparent", color: active ? c.color : c.color + "66", opacity: active ? 1 : 0.5 }}
-                        >
-                          {label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </>
-              ) : (
-                <div>
-                  <div className="notes-tab-81e4ac">
-                    {tagFilter === "(unlisted)" ? "Unlisted" : "All lists"}
-                  </div>
-                  <div className="notes-tab-5b16e5" style={{ marginTop: 4, marginBottom: tagFilter === "(unlisted)" ? 6 : 0 }}>
-                    {filtered.length} notes &middot; {matchedCount} matched
-                  </div>
-                  {tagFilter === "(unlisted)" && (
-                    <div className="notes-tab-18952c">
-                      {CATEGORIES.filter(({ key }) => key === "project" || key === "prompts" || key === "misc").map(({ key, label }) => {
-                        const c = CATEGORY_COLORS[key];
-                        const active = categoryFilter === key;
-                        return (
-                          <button className="notes-tab-d2f284"
-                            key={key}
-                            onClick={() => { setCategoryFilter(active ? "all" : key); setPage(0); }}
-                            style={{ borderRadius: 8, border: `1px solid ${active ? c.border : "transparent"}`, background: active ? c.bg : "transparent", color: active ? c.color : c.color + "66", opacity: active ? 1 : 0.5 }}
-                          >
-                            {label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
+        <NotesFacetPanel h={h} listsSection={tagList.length > 0 ? (
+          <div className="nf-lists">
+            {/* One list picked: rename it, set its purpose */}
+            {tagFilter !== "all" && tagFilter !== "(unlisted)" && (
+              <div className="nf-list-detail">
+                {renamingList ? (
+                  <form onSubmit={(e) => { e.preventDefault(); commitRename(); }}>
+                    <input ref={renameInputRef} value={renameValue} onChange={e => setRenameValue(e.target.value)} onBlur={commitRename}
+                      onKeyDown={e => { if (e.key === "Escape") setRenamingList(false); }} className="dark-input notes-tab-6a0562" />
+                  </form>
+                ) : (
+                  <div className="nf-list-name" onClick={startRename} title="Click to rename">{tagFilter} <span>✎</span></div>
+                )}
+                <div className="nf-list-purpose">
+                  <span>this list is:</span>
+                  {CATEGORIES.map(({ key, label }) => {
+                    const c = CATEGORY_COLORS[key];
+                    const active = currentListCategory === key;
+                    return (
+                      <button key={key} className={`nf-purpose-btn ${active ? "on" : ""}`} style={{ "--fc": c.color }}
+                        onClick={() => handleSetListCategory(key)} title={active ? "Click to clear" : `Mark this list as ${label}`}>{label}</button>
+                    );
+                  })}
                 </div>
-              )}
-            </div>
-            <div className="notes-tab-d2b0d1">Lists</div>
-            <div className="notes-tab-eb759e"
-              onClick={() => { setTagFilter("all"); setPage(0); setRenamingList(false); }}
-              style={{ background: tagFilter === "all" ? "#1e293b" : "transparent", color: tagFilter === "all" ? "#e2e8f0" : "#94a3b8" }}
-            >
-              All lists
-            </div>
+              </div>
+            )}
             {tagList
               .filter(([tag]) => {
-                if (listCategoryFilter === "all") return true;
-                if (tag === "(unlisted)") return listCategoryFilter === "all";
+                // Purpose picks narrow the lists too (and a picked list always stays visible)
+                if (!h.purposeSet.size || h.listSet.has(tag)) return true;
+                if (tag === "(unlisted)") return h.purposeSet.has("_none");
                 const tc = listMeta[tag]?.category === "setlist" ? "set" : listMeta[tag]?.category;
-                return tc === listCategoryFilter;
+                return tc ? h.purposeSet.has(tc) : h.purposeSet.has("_none");
               })
-              .map(([tag, count]) => {
+              .map(([tag]) => {
+                const on = h.listSet.has(tag);
                 const isMisc = listMeta[tag]?.category === "misc";
                 return (
-              <div className="notes-tab-461c1d"
-                key={tag}
-                onClick={() => { setTagFilter(tag); if (tag === "(unlisted)") setSourceFilter("all"); setPage(0); setRenamingList(false); }}
-                style={{ background: tagFilter === tag ? (isMisc ? "#151a22" : "#1e293b") : "transparent", color: tagFilter === tag ? "#e2e8f0" : isMisc ? "#64748b" : "#94a3b8", opacity: isMisc && tagFilter !== tag ? 0.65 : 1 }}
-              >
-                <span className="notes-tab-c0afa1">
-                  {tag}
-                  <CategoryBadge tag={tag} />
-                </span>
-                <span className="notes-tab-0fceea">{count}</span>
-              </div>
+                  <button key={tag} className={`nf-row ${on ? "on" : ""} ${isMisc || tag === "(unlisted)" ? "dim" : ""}`}
+                    onClick={() => { h.pickFilter(h.setListSet, h.listSet, tag); setRenamingList(false); }}>
+                    <span className="nf-label">{tag}<CategoryBadge tag={tag} /></span>
+                    <span className="nf-count">{h.facetCounts.list[tag] || 0}</span>
+                  </button>
                 );
               })}
           </div>
-        )}
+        ) : <div className="nf-empty">No lists yet</div>} />
 
         {/* Note cards */}
         <div className="notes-tab-1b0038"
@@ -442,21 +255,38 @@ export default function NotesTab({
                     </div>
                   )}
 
-                  {/* Matched touchstone badge */}
-                  {matchedTs && !rearranging && (
-                    <div className="notes-tab-4e7685">
-                      <span className="notes-tab-2340af"
-                        onClick={onGoToTouchstone ? (e) => { e.stopPropagation(); onGoToTouchstone(matchedTs.id); } : undefined}
-                        title={onGoToTouchstone ? "Go to touchstone detail" : undefined}
-                        style={{ cursor: onGoToTouchstone ? "pointer" : "default" }}>
-                        {matchedTs._cat === "confirmed" ? "\u2713" : "?"} {matchedTs.name}{note.matchScore ? ` (${note.matchScore}%)` : ""}
+                  {/* One tag line: kind · genres · touchstone · lists … heart · gen · date */}
+                  {!rearranging && (
+                    <div className="nk-card-row">
+                      <NoteKindPill note={note} onSet={h.setNoteKind} />
+                      <NoteGenrePills note={note} catalog={h.genreCatalog} onFilter={(id) => h.pickFilter(h.setGenreSet, h.genreSet, id, { toggle: false })} />
+                      {h.noteJobId === note.id && <span className="nk-working"><span className="pulse-dot" /> genres…</span>}
+                      {matchedTs && (
+                        <span className="nk-ts">
+                          {matchedTs.keyword && (
+                            <span className="note-ts-keyword"
+                              onClick={onGoToTouchstone ? (e) => { e.stopPropagation(); onGoToTouchstone(matchedTs.id); } : undefined}
+                              title={matchedTs.name}>{matchedTs.keyword}</span>
+                          )}
+                          <span className="nk-ts-name"
+                            onClick={onGoToTouchstone ? (e) => { e.stopPropagation(); onGoToTouchstone(matchedTs.id); } : undefined}
+                            title={onGoToTouchstone ? "Go to touchstone detail" : undefined}>
+                            {matchedTs._cat === "confirmed" ? "\u2713" : "?"} {matchedTs.name}{note.matchScore ? ` (${note.matchScore}%)` : ""}
+                          </span>
+                          <button className="nk-ts-x" onClick={(e) => unlinkTouchstone(e, note.id)} title="Unlink touchstone">×</button>
+                        </span>
+                      )}
+                      {(note.tags || []).map((t, i) => (
+                        <button className="nk-list" key={`${t}-${i}`} title="Show this list"
+                          onClick={(e) => { e.stopPropagation(); if (h.filterMode === "single") h.pickFilter(h.setListSet, h.listSet, t, { toggle: false }); else { setTagFilter(t); setPage(0); } }}>{t}</button>
+                      ))}
+                      <span className="nk-meta">
+                        <button className={`nk-heart ${note.hearted ? "on" : ""}`}
+                          onClick={(e) => { e.stopPropagation(); onUpdateNote(note.id, { hearted: !note.hearted }); }}
+                          title={note.hearted ? "Remove heart" : "Heart this note"} aria-label="Heart">♥</button>
+                        <button className="nk-gen" onClick={(e) => toggleGeneration(e, note)} title="Click to toggle generation">{note.generation}</button>
+                        {note.date && <span>{note.date}</span>}
                       </span>
-                      <button className="notes-tab-fa2330"
-                        onClick={(e) => unlinkTouchstone(e, note.id)}
-                        title="Unlink touchstone"
-                      >
-                        \u00d7
-                      </button>
                     </div>
                   )}
 
@@ -531,114 +361,50 @@ export default function NotesTab({
                     </div>
                   )}
 
-                  {/* Metadata footer */}
+                  {/* Actions: shown when the card is hovered or open */}
                   {!rearranging && (
-                    <div className="notes-tab-373782">
-                      {note.date && <span>{note.date}</span>}
-                      <span style={{ color: note.source === "clickup" ? "#60a5fa" : note.source === "keep" ? "#a78bfa" : "#34d399" }}>{note.source}</span>
-                      <button className="notes-tab-23ea85"
-                        onClick={(e) => toggleGeneration(e, note)}
-                        style={{ color: note.generation === "g1" ? "#94a3b8" : "#60a5fa" }}
-                        title="Click to toggle generation"
-                      >
-                        {note.generation}
-                      </button>
-                      {(note.tags || []).map((t, i) => (
-                        <span className="notes-tab-e68fcd" key={`${t}-${i}`}>{t}</span>
-                      ))}
-                      {(() => {
-                        const effCat = getNoteCategory(note);
-                        const showPicker = catPickerNoteId === note.id;
-                        const isAutoApplied = effCat && !note.noteCategory && note.source === "clickup";
-                        const isUnlisted = !note.tags || note.tags.length === 0;
-                        const availCats = isUnlisted
-                          ? CATEGORIES.filter(({ key }) => key !== "set" && key !== "category")
-                          : CATEGORIES;
-                        // Show inline buttons if: picker is open, or no category set
-                        if (showPicker || !effCat) {
-                          return (
-                            <span className="notes-tab-9a94f8" onClick={e => e.stopPropagation()}>
-                              {availCats.map(({ key, label }) => {
-                                const cc = CATEGORY_COLORS[key];
-                                const active = effCat === key;
-                                return (
-                                  <button className="notes-tab-f6e746"
-                                    key={key}
-                                    onClick={(e) => setNoteCategory(e, note.id, key)}
-                                    style={{ borderRadius: 8, border: `1px solid ${active ? cc.border : "transparent"}`, background: active ? cc.bg : "transparent", color: active ? cc.color : cc.color + "66", opacity: active ? 1 : 0.5 }}
-                                  >
-                                    {label}
-                                  </button>
-                                );
-                              })}
-                              {showPicker && (
-                                <button className="notes-tab-17aa5e"
-                                  onClick={(e) => { e.stopPropagation(); setCatPickerNoteId(null); }}
-                                >&times;</button>
-                              )}
-                            </span>
-                          );
-                        }
-                        // Has a category — show badge
-                        const cc = CATEGORY_COLORS[effCat] || CATEGORY_COLORS.misc;
-                        return (
-                          <span className="notes-tab-3a5e07"
-                            style={{ borderRadius: 8, background: cc.bg, color: cc.color, border: `1px solid ${cc.border}` }}
-                            onClick={(e) => handleCategoryBadgeClick(e, note)}
-                            title={isAutoApplied ? "Click to override list category" : "Click to remove"}
-                          >
-                            {effCat}
-                          </span>
-                        );
-                      })()}
-                      <span className="notes-tab-a8c1a4">
-                        <button className="notes-tab-7127b7"
-                          onClick={(e) => { e.stopPropagation(); onUpdateNote(note.id, { hearted: !note.hearted }); }}
-                          style={{ opacity: note.hearted ? 1 : 0.3 }}
-                          title={note.hearted ? "Remove heart" : "Heart this note"}
-                        >
-                          {note.hearted ? "❤️" : "🩶"}
-                        </button>
-                        <button className="notes-tab-9b24c6"
+                    <div className={`nk-actions ${isExpanded || isMatching || isSuggesting || listPickerNoteId === note.id || promotingNoteId === note.id ? "show" : ""}`}>
+                        <button className={`note-act ${listPickerNoteId === note.id ? "on" : ""}`}
                           onClick={(e) => openListPicker(e, note.id)}
-                          style={{ background: listPickerNoteId === note.id ? "#1e293b" : "transparent", color: listPickerNoteId === note.id ? "#e2e8f0" : "#a78bfa" }}
                           title="Add to list"
                         >
                           List
                         </button>
-                        <button className="notes-tab-9b24c6"
+                        <button className={`note-act ${isMatching ? "on" : ""}`}
                           onClick={(e) => startMatching(e, note.id)}
-                          style={{ background: isMatching ? "#312e81" : "transparent", color: isMatching ? "#a5b4fc" : "#60a5fa" }}
                           title="Search touchstones manually"
                         >
                           Match
                         </button>
-                        <button className="notes-tab-c049d7"
-                          onClick={embeddingStore && topics?.length > 0 ? (e) => { e.stopPropagation(); if (isSuggesting) { setSuggestingNoteId(null); } else { suggestMatches(e, note.id); } } : undefined}
-                          style={{ background: isSuggesting ? "#1e3a2f" : "transparent", cursor: embeddingStore && topics?.length > 0 ? "pointer" : "default", opacity: embeddingStore && topics?.length > 0 ? 1 : 0.3 }}
+                        <button className={`note-act ${isSuggesting ? "on" : ""}`}
+                          disabled={!(embeddingStore && topics?.length > 0)}
+                          onClick={(e) => { e.stopPropagation(); if (isSuggesting) { setSuggestingNoteId(null); } else { suggestMatches(e, note.id); } }}
                           title="Find touchstone matches via embeddings"
                         >
                           Suggest
                         </button>
-                        <button className="notes-tab-33063f"
-                          onClick={isEditing ? undefined : (e) => startEdit(e, note)}
-                          style={{ cursor: isEditing ? "default" : "pointer", opacity: isEditing ? 0.3 : 1 }}
+                        <button className="note-act" disabled={!!h.aiRunning || note.kind === "null" || !(note.text || "").trim()}
+                          onClick={(e) => { e.stopPropagation(); h.genresForNote(note.id); }}
+                          title={note.kind === "null" ? "Not a comedy note" : (note.genres || []).length ? "Classify its joke genres again" : "Classify its joke genres"}
+                        >
+                          Genres
+                        </button>
+                        <button className="note-act" disabled={isEditing}
+                          onClick={(e) => startEdit(e, note)}
                         >
                           Edit
                         </button>
-                        <button className="notes-tab-ca7567"
-                          onClick={matchedTs ? undefined : (e) => openPromote(e, note)}
-                          style={{ background: promotingNoteId === note.id ? "#422006" : "transparent", cursor: matchedTs ? "default" : "pointer", opacity: matchedTs ? 0.3 : 1 }}
+                        <button className={`note-act ${promotingNoteId === note.id ? "on" : ""}`} disabled={!!matchedTs}
+                          onClick={(e) => openPromote(e, note)}
                           title="Create bit + touchstone from this note"
                         >
                           Promote
                         </button>
-                        <button className="notes-tab-66bda8"
+                        <button className="note-act danger"
                           onClick={(e) => handleRemove(e, note.id)}
                         >
                           Remove
                         </button>
-                      </span>
                     </div>
                   )}
 
@@ -732,17 +498,9 @@ export default function NotesTab({
             </div>
             );
           })}
+          {hasMore && <LoadMore onLoad={loadMore} remaining={h.filtered.length - pageNotes.length} />}
         </div>
       </div>
-
-      {/* Pagination */}
-      {!rearranging && pageCount > 1 && (
-        <div className="notes-tab-a7f0fb">
-          <button className="notes-tab-63f7cc" disabled={page === 0} onClick={() => setPage(p => p - 1)} style={{ cursor: page === 0 ? "default" : "pointer" }}>Prev</button>
-          <span className="notes-tab-6fd35c">{page + 1} / {pageCount}</span>
-          <button className="notes-tab-63f7cc" disabled={page >= pageCount - 1} onClick={() => setPage(p => p + 1)} style={{ cursor: page >= pageCount - 1 ? "default" : "pointer" }}>Next</button>
-        </div>
-      )}
 
       {notes.length === 0 && !showImportBox && (
         <div className="notes-tab-6ef69a">

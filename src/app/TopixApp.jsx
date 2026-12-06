@@ -5,6 +5,7 @@ import { setEmbedPaused, isEmbedPaused } from "../engine/embeddings";
 import { NetworkGraph } from "../features/graph/NetworkGraph";
 import { DebugPanel } from "./DebugPanel";
 import { StreamingProgressPanel } from "./StreamingProgressPanel";
+import { RunningJobs, useRunningJobs } from "./RunningJobs";
 import { PlayTab } from "../features/play/PlayTab";
 import { DatabaseTab } from "../features/bits/DatabaseTab";
 import { TranscriptTab } from "../features/transcripts/TranscriptTab";
@@ -123,6 +124,8 @@ export default function ComedyParser() {
     vaultReady,
   } = useTopixApp();
 
+  const serverJobs = useRunningJobs();
+
   return (
     <div className="app-root">
 
@@ -165,6 +168,22 @@ export default function ComedyParser() {
           </div>
 
           <div className="header-right">
+            <RunningJobs {...serverJobs} />
+            {(processing || serverJobs.jobs.length > 0) && (
+              <button
+                onClick={() => {
+                  if (serverJobs.jobs.length) serverJobs.stopAll();
+                  if (processing) transcriptOps.handleHardStop();
+                }}
+                title={[
+                  processing && "Abort all active LLM calls and restart Ollama",
+                  serverJobs.jobs.length && `Stop ${serverJobs.jobs.length} server job(s) — finished batches are kept`,
+                ].filter(Boolean).join("; ")}
+                className="stop-btn"
+              >
+                STOP
+              </button>
+            )}
             {lastSave && (
               <span className="info-bar" title={dbStats ? `DB: ${JSON.stringify(dbStats)}` : undefined}>
                 <span className="indicator">
@@ -222,15 +241,6 @@ export default function ComedyParser() {
                 <option key={s.id} value={s.id}>{s.name}</option>
               ))}
             </select>
-            {processing && (
-              <button
-                onClick={transcriptOps.handleHardStop}
-                title="Abort all active LLM calls and restart Ollama"
-                className="stop-btn"
-              >
-                STOP
-              </button>
-            )}
             <button
               onClick={() => update('debugMode', (v) => !v)}
               title="Toggle debug mode: shows prompts and raw responses"
@@ -263,15 +273,16 @@ export default function ComedyParser() {
         </div>
       </div>
 
-      {/* Status bar */}
+      {/* Status bar — clears itself once nothing is running */}
       {status && (
         <div className={`status-bar ${processing ? "busy" : "idle"}`}>
           {processing && <span className="pulse-dot" />}
-          {status}
+          <span className="status-text">{status}</span>
+          {!processing && <button className="status-close" onClick={() => set('status', '')} aria-label="Dismiss">✕</button>}
         </div>
       )}
 
-      <div className={`content-area ${activeTab === "play" ? "play" : ""}`} style={{ paddingBottom: activeTab === "play" ? 0 : ((streamingProgress || processing || huntProgress) && debugMode) ? "calc(60vh + 24px)" : (streamingProgress || processing || huntProgress) ? 370 : debugMode ? "calc(40vh + 24px)" : 24 }}>
+      <div key={activeTab} className={`content-area ${activeTab === "play" ? "play" : ""} ${vaultReady || state.vaultLoadFailed ? "ready" : "loading"}`} style={{ paddingBottom: activeTab === "play" ? 0 : ((streamingProgress || processing || huntProgress) && debugMode) ? "calc(min(92vh, var(--dbg-h, 40vh) + 20vh) + 24px)" : (streamingProgress || processing || huntProgress) ? 370 : debugMode ? "calc(var(--dbg-h, 40vh) + 24px)" : 24 }}>
         {/* PLAY TAB */}
         {activeTab === "play" && (
           <PlayTab
@@ -316,6 +327,7 @@ export default function ComedyParser() {
               <div className="empty-state">Parse some transcripts to see analytics.</div>
             ) : (
               <AnalyticsDashboard
+                onGoToTouchstone={(touchstoneId) => { setTouchstoneInit(touchstoneId); hashRouter.navigateTo("touchstones", touchstoneId); }}
                 topics={topics}
                 matches={matches}
                 touchstones={touchstones}
@@ -429,6 +441,8 @@ export default function ComedyParser() {
               onUpdateInstanceRelationship={tsHandlers.onUpdateInstanceRelationship}
               onMergeTouchstone={tsHandlers.onMergeTouchstone}
               onRefreshReasons={tsHandlers.onRefreshReasons}
+              onAutofixTouchstone={tsHandlers.onAutofixTouchstone}
+              onAddToTouchstone={tsHandlers.onAddToTouchstone}
               onUpdateTouchstoneEdits={tsHandlers.onUpdateTouchstoneEdits}
               onGoToMix={(bit) => {
                 const tr = transcripts.find((t) => t.id === bit.transcriptId);

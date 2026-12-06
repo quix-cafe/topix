@@ -119,6 +119,7 @@ export function useDatabaseTab({
           const pct = m.matchPercentage || (m.confidence || 0) * 100;
           if (pct > bestPct) bestPct = pct;
           for (const ts of tsList) {
+            if ((ts.removedBitIds || []).includes(bit.id)) continue; // not where it was rejected
             if (!matchedTs.has(ts.id) || matchedTs.get(ts.id).matchPct < pct) {
               matchedTs.set(ts.id, { ...ts, matchPct: pct });
             }

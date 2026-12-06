@@ -4,7 +4,7 @@ import { useTouchstoneLLM } from "./useTouchstoneLLM";
 
 export function useTouchstoneDetail({ touchstone, bits, allTouchstones, onSelectBit, onBack, onGenerateTitle, onRenameTouchstone, onRemoveInstance, onRemoveTouchstone, onConfirmTouchstone, onRestoreTouchstone, onUpdateInstanceRelationship, onGoToMix, onMergeTouchstone, onRefreshReasons, mergeTargets, processing, autoOpenMerge, onConsumeAutoOpenMerge, autoOpenRelate, onConsumeAutoOpenRelate, onUpdateTouchstoneEdits, onCommuneTouchstone, onPruneTouchstone, onToggleCoreBit, onSynthesizeTouchstone, onSaintInstance, onRelateTouchstone, onUnrelateTouchstone, onNavigateToTouchstone, notes, onGoToNote, universalCorrections, selectedModel, onGenerateTags }) {
   const [renamePending, setRenamePending] = useState(null);
-  const [expandedInstances, setExpandedInstances] = useState(new Set((touchstone.instances || []).map((i) => i.bitId)));
+  const [expandedInstances, setExpandedInstances] = useState(() => new Set()); // performance rows start collapsed
   const [mergeOpen, setMergeOpen] = useState(false);
   const [mergeSearch, setMergeSearch] = useState("");
   const [mergeResult, setMergeResult] = useState(null); // {accepted, rejected}
@@ -52,18 +52,7 @@ export function useTouchstoneDetail({ touchstone, bits, allTouchstones, onSelect
     return result;
   };
 
-  const {
-    copyPromptOpen, setCopyPromptOpen,
-    copyFeedback,
-    pasteResponseType, setPasteResponseType,
-    pasteText, setPasteText,
-    sendingTo,
-    llmResponse, setLlmResponse,
-    sendPromptType, setSendPromptType,
-    buildAndCopyPrompt,
-    handlePasteSubmit,
-    sendToProvider,
-  } = useTouchstoneLLM({ touchstone, bits, instances, userReasons, rejectedReasons, notes, applyCorrections, onUpdateTouchstoneEdits });
+  const llm = useTouchstoneLLM({ touchstone, onNavigate: onNavigateToTouchstone });
 
   const addCorrection = () => {
     const from = newCorrFrom.trim();
@@ -158,24 +147,21 @@ export function useTouchstoneDetail({ touchstone, bits, allTouchstones, onSelect
   };
 
   return {
+    llm,
     addCorrection,
     addUserReason,
     applyCorrections,
     avgPct,
-    buildAndCopyPrompt,
     confirmRename,
-    copyFeedback,
-    copyPromptOpen,
     corrections,
     correctionsOpen,
     editingTitle,
     expandedInstances,
+    setExpandedInstances,
     flowNeighborsOpen,
     handleAutoRename,
-    handlePasteSubmit,
     instances,
     keywordDraft,
-    llmResponse,
     matchedNotesOpen,
     mergeOpen,
     mergeResult,
@@ -184,8 +170,6 @@ export function useTouchstoneDetail({ touchstone, bits, allTouchstones, onSelect
     newCorrTo,
     newReason,
     newTagInput,
-    pasteResponseType,
-    pasteText,
     rejectedReasons,
     rejectedReasonsOpen,
     relateOpen,
@@ -193,15 +177,10 @@ export function useTouchstoneDetail({ touchstone, bits, allTouchstones, onSelect
     removeCorrection,
     removeReason,
     renamePending,
-    sendPromptType,
-    sendToProvider,
-    sendingTo,
-    setCopyPromptOpen,
     setCorrectionsOpen,
     setEditingTitle,
     setFlowNeighborsOpen,
     setKeywordDraft,
-    setLlmResponse,
     setMatchedNotesOpen,
     setMergeOpen,
     setMergeResult,
@@ -210,13 +189,10 @@ export function useTouchstoneDetail({ touchstone, bits, allTouchstones, onSelect
     setNewCorrTo,
     setNewReason,
     setNewTagInput,
-    setPasteResponseType,
-    setPasteText,
     setRejectedReasonsOpen,
     setRelateOpen,
     setRelateSearch,
     setRenamePending,
-    setSendPromptType,
     setTitleDraft,
     titleDraft,
     toggleExpand,

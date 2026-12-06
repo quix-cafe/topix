@@ -424,7 +424,7 @@ export function useSetsTab({
   };
   const handleAddGroup = async () => {
     if (!selectedSet) return;
-    await onAddItem(selectedSet.id, { type: "group", title: "New Group", note: "", children: [] }, addAtTopRef.current ? 0 : undefined);
+    await onAddItem(selectedSet.id, { type: "group", title: "New Group", children: [] }, addAtTopRef.current ? 0 : undefined);
   };
   const handleSaveGroupField = async () => {
     if (!editingGroupField) return;
@@ -433,15 +433,11 @@ export function useSetsTab({
   };
 
   const handleMatchItem = async (itemId, ts) => {
-    // Preserve existing text as the note when matching
-    const item = selectedSet?.items.find((i) => i.id === itemId);
-    const existingText = item?.text || "";
-    await onUpdateItem(selectedSet.id, itemId, { type: "touchstone", touchstoneId: ts.id, text: existingText });
+    // Matching is one-way: the line becomes the touchstone (its keyword, title and ideal text
+    // always come from the touchstone itself)
+    await onUpdateItem(selectedSet.id, itemId, { type: "touchstone", touchstoneId: ts.id, text: "" });
     setMatchingItemId(null);
     setMatchQuery("");
-  };
-  const handleUnmatchItem = async (itemId) => {
-    await onUpdateItem(selectedSet.id, itemId, { type: "text", touchstoneId: null });
   };
 
   const handlePromotePending = async (tag, pendingNotes) => {
@@ -450,9 +446,9 @@ export function useSetsTab({
       const lines = (n.text || "").split("\n").map((l) => l.replace(/^[-•*]\s*/, "").trim()).filter(Boolean);
       const matchedTs = n.matchedTouchstoneId ? allTouchstones.find((t) => t.id === n.matchedTouchstoneId) : null;
       if (matchedTs && lines.length <= 1) {
-        items.push({ type: "touchstone", touchstoneId: matchedTs.id, text: lines[0] || n.title || "" });
+        items.push({ type: "touchstone", touchstoneId: matchedTs.id, text: "" });
       } else if (matchedTs && lines.length > 1) {
-        items.push({ type: "touchstone", touchstoneId: matchedTs.id, text: n.title || lines[0] || "" });
+        items.push({ type: "touchstone", touchstoneId: matchedTs.id, text: "" });
         const startIdx = n.title ? 0 : 1;
         for (let i = startIdx; i < lines.length; i++) {
           const line = lines[i];
@@ -461,7 +457,7 @@ export function useSetsTab({
             const name = (t.name || "").toLowerCase();
             return name && name.length > 3 && (lower.includes(name) || name.includes(lower));
           });
-          items.push({ type: fuzzy ? "touchstone" : "text", touchstoneId: fuzzy?.id || null, text: line });
+          items.push({ type: fuzzy ? "touchstone" : "text", touchstoneId: fuzzy?.id || null, text: fuzzy ? "" : line });
         }
       } else {
         for (const line of lines) {
@@ -470,7 +466,7 @@ export function useSetsTab({
             const name = (t.name || "").toLowerCase();
             return name && name.length > 3 && (lower.includes(name) || name.includes(lower));
           });
-          items.push({ type: fuzzy ? "touchstone" : "text", touchstoneId: fuzzy?.id || null, text: line });
+          items.push({ type: fuzzy ? "touchstone" : "text", touchstoneId: fuzzy?.id || null, text: fuzzy ? "" : line });
         }
       }
     }
@@ -526,7 +522,6 @@ export function useSetsTab({
     handlePromotePending,
     handleSaveGroupField,
     handleTopDragOver,
-    handleUnmatchItem,
     hoveredTimelineIdx,
     matchQuery,
     matchResults,

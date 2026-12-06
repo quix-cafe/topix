@@ -52,10 +52,20 @@ function protectLocalEdits(delta, skip, state) {
     for (const [id, x] of local) if (base.get(id) !== x) mine.add(id); // edited/created here
     for (const id of base.keys()) if (!local.has(id)) mine.add(id); // deleted here
     if (Array.isArray(upserted[k])) upserted[k] = upserted[k].filter((x) => !mine.has(x.id));
-    if (Array.isArray(deleted[k])) deleted[k] = deleted[k].filter((id) => !mine.has(id));
+    // Deletions from the server always apply (e.g. a touchstone an Autofix merged away): keeping a
+    // local copy of something that no longer exists only leaves a ghost until the next reload
     rest.delete(k);
   }
   return { delta: { ...delta, upserted, deleted }, skip: rest };
+}
+
+const SYNC_EVENT = "topix:vault-sync";
+export const REVISION_EVENT = "topix:vault-revision";
+
+/** Ask the live sync to pull server changes now (e.g. when a server job finishes), without
+ * waiting for its event — a safety net if an event was missed. */
+export function requestVaultSync() {
+  window.dispatchEvent(new Event(SYNC_EVENT));
 }
 
 export function useVaultLiveSync({ dispatch, stateRef, vaultReady, vaultLoadFailed, reloadVault, localDirtyKeys, markPersisted }) {
@@ -102,6 +112,7 @@ export function useVaultLiveSync({ dispatch, stateRef, vaultReady, vaultLoadFail
           }
           await cacheServerSideStores(delta.upserted, skip);
           noteRevision(delta.revision);
+          window.dispatchEvent(new CustomEvent(REVISION_EVENT, { detail: delta.revision }));
         }
       } catch (err) {
         console.warn("[Vault] Live update failed:", err?.message || err);
@@ -123,9 +134,12 @@ export function useVaultLiveSync({ dispatch, stateRef, vaultReady, vaultLoadFail
         catchUp();
       }
     };
+    const syncNow = () => { wanted = Math.max(wanted, getKnownRevision() + 1); catchUp(); };
+    window.addEventListener(SYNC_EVENT, syncNow);
     return () => {
       closed = true;
       es.close();
+      window.removeEventListener(SYNC_EVENT, syncNow);
     };
   }, [vaultReady, vaultLoadFailed]);
 }

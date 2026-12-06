@@ -11,6 +11,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
 from app.db.connection import get_conn
+from app.services import activity
 
 # The runner gets on_progress(current, total, message, detail=None); `detail` (a dict) is
 # merged into the live event — e.g. the hunt's last prompt/response — and kept in memory so
@@ -63,6 +64,15 @@ class JobManager:
             ).fetchall()
             return [self._row_to_dict(r) for r in rows]
 
+    def list_active(self) -> list[dict]:
+        """Running and queued jobs, without payloads or results: cheap enough to poll."""
+        with get_conn() as conn:
+            rows = conn.execute(
+                "SELECT id, type, status, progress_current, progress_total, message, created_at, updated_at"
+                " FROM jobs WHERE status IN ('queued', 'running') ORDER BY created_at DESC"
+            ).fetchall()
+            return [dict(r) for r in rows]
+
     @staticmethod
     def _row_to_dict(row) -> dict:
         d = dict(row)
@@ -88,8 +98,16 @@ class JobManager:
             conn.commit()
 
         async def _execute() -> None:
+            activity.current_job.set({"id": job_id, "type": job_type})
+            started = time.perf_counter()
+            last_msg = {"m": None}
+            activity.emit("job", f"{job_type} started", payload=payload)
+
             def _update_progress(current: int, total: int, message: str, detail: dict | None = None) -> None:
                 ts = int(time.time() * 1000)
+                if message and message != last_msg["m"] and message != "Starting...":
+                    last_msg["m"] = message
+                    activity.emit("step", message + (f"  [{current}/{total}]" if total else ""))
                 with get_conn() as conn:
                     conn.execute(
                         """
@@ -132,6 +150,9 @@ class JobManager:
                         (json.dumps(result, ensure_ascii=False), ts, job_id),
                     )
                     conn.commit()
+                activity.emit("job", f"{job_type} done" + (f": {result.get('status')}" if isinstance(result, dict) and result.get("status") else ""),
+                              duration_ms=round((time.perf_counter() - started) * 1000),
+                              result={k: v for k, v in result.items() if k != "raw"} if isinstance(result, dict) else result)
                 self._emit(
                     job_id,
                     {
@@ -151,6 +172,7 @@ class JobManager:
                         (ts, job_id),
                     )
                     conn.commit()
+                activity.emit("job", f"{job_type} cancelled", level="warn", duration_ms=round((time.perf_counter() - started) * 1000))
                 self._emit(job_id, {"id": job_id, "type": job_type, "status": "cancelled", "updated_at": ts})
             except Exception as exc:
                 ts = int(time.time() * 1000)
@@ -164,6 +186,7 @@ class JobManager:
                         (f"Failed: {exc}", str(exc), ts, job_id),
                     )
                     conn.commit()
+                activity.emit("job", f"{job_type} failed: {exc}", level="error", duration_ms=round((time.perf_counter() - started) * 1000))
                 self._emit(
                     job_id,
                     {

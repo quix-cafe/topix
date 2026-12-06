@@ -1,10 +1,13 @@
+import { useEffect } from "react";
 import { BoundaryAdjuster } from "./BoundaryAdjuster";
 import { BitEditor } from "./BitEditor";
 import { BitJoiner } from "./BitJoiner";
 import { getBitTouchstones } from "../../engine/touchstoneDetector";
 import { searchTouchstones } from "../../shared/touchstoneSearch";
+import { maybeTouchstones } from "../../shared/maybeTouchstones";
 import { parseFilenameClient, ratingColor, RATING_FONT } from "../../shared/filenameUtils";
 import { useDetailPanel } from "./useDetailPanel";
+import { BitTimedPlayer } from "./BitTimedPlayer";
 import "./DetailPanel.css";
 
 
@@ -55,6 +58,20 @@ export function DetailPanel({
     touchstoneSearch,
   } = useDetailPanel({ selectedTopic, selectedTranscript, transcripts, adjustingBit, editingMode, touchstones, topics, setSelectedTopic, setAdjustingBit, setEditingMode, setActiveTab, onGoToMix, onGoToTouchstone, handleBoundaryChange, handleSplitBit, handleJoinBits, getMatchesForTopic, onAddToTouchstone, onRemoveFromTouchstone, onBaptize, onRename, onReparseTags, onCommuneBit, onDeleteBit, onApproveGap, onCreateTouchstone, onRecalcBitConnections });
 
+  // Esc closes the panel (unless you're typing, or a sub-editor is open)
+  useEffect(() => {
+    if (!selectedTopic) return undefined;
+    const onKey = (e) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      const el = document.activeElement;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)) return;
+      if (adjustingBit || editingMode) return;
+      setSelectedTopic(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selectedTopic, adjustingBit, editingMode, setSelectedTopic]);
+
   if (!selectedTopic) return null;
 
   // Resolve transcript from the bit's source, falling back to the tab-level selectedTranscript
@@ -69,9 +86,15 @@ export function DetailPanel({
     ? touchstones
     : [...(touchstones?.confirmed || []), ...(touchstones?.possible || []), ...(touchstones?.rejected || [])];
   const topicTouchstones = getBitTouchstones(selectedTopic.id, allTouchstones);
+  const maybes = maybeTouchstones(selectedTopic.id, getMatchesForTopic(selectedTopic.id),
+    Array.isArray(touchstones) ? { confirmed: touchstones.filter((t) => t.category === "confirmed"), possible: touchstones.filter((t) => t.category === "possible") } : touchstones);
 
   return (
-    <div className="detail-panel detail-panel-9c58f7">
+    <>
+    <div className="detail-panel detail-panel-9c58f7" role="dialog" aria-label={selectedTopic.title}>
+      <button className="detail-edge-close" onClick={() => setSelectedTopic(null)} title="Close (Esc)" aria-label="Close the bit panel">
+        <span aria-hidden="true">›</span>
+      </button>
       <div className="detail-panel-9fb1a4">
         <div className="detail-panel-ee3d55">
           {renaming ? (
@@ -105,8 +128,8 @@ export function DetailPanel({
             </h2>
           )}
         </div>
-        <button className="detail-panel-9e7332"
-          onClick={() => setSelectedTopic(null)}
+        <button className="detail-panel-9e7332 detail-close-x"
+          onClick={() => setSelectedTopic(null)} title="Close (Esc)" aria-label="Close"
         >
           ×
         </button>
@@ -343,6 +366,27 @@ export function DetailPanel({
         </div>
       )}
 
+      {/* Maybe: touchstones holding bits this one matches */}
+      {maybes.length > 0 && (
+        <div className="bit-maybes">
+          <div className="bit-maybes-label">Maybe belongs in</div>
+          {maybes.slice(0, 6).map((ts) => (
+            <div key={ts.id} className={`bit-maybe-row ${ts.category}`}>
+              <button className="bit-maybe-name" onClick={() => onGoToTouchstone ? onGoToTouchstone(ts.id) : setActiveTab("touchstones")} title="Open touchstone">
+                {ts.keyword ? <span className="bit-maybe-kw">{ts.keyword}</span> : null}{ts.name}
+              </button>
+              <span className="bit-maybe-pct">{Math.round(ts.matchPct)}%</span>
+              {onAddToTouchstone && (
+                <button className="bit-maybe-add" title={`Add to ${ts.name}`}
+                  onClick={() => { onAddToTouchstone(selectedTopic.id, ts.id); setAddedFeedback(ts.name); setTimeout(() => setAddedFeedback(null), 3000); }}>
+                  + Add
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Add to Touchstone / Create Touchstone buttons */}
       {(() => {
         const currentTsIds = new Set(topicTouchstones.map((ts) => ts.id));
@@ -389,7 +433,11 @@ export function DetailPanel({
                   autoFocus
                 />
                 <div className="detail-panel-120eaf">
-                  {searchTouchstones(possibleTs, touchstoneSearch)
+                  {(() => {
+                    const rank = new Map(maybes.map((m, i) => [m.id, i]));
+                    return searchTouchstones(possibleTs, touchstoneSearch)
+                      .sort((a, b) => (rank.has(a.id) ? rank.get(a.id) : 1e9) - (rank.has(b.id) ? rank.get(b.id) : 1e9));
+                  })()
                     .map((ts) => (
                       <div className="detail-panel-008f6d"
                         key={ts.id}
@@ -444,9 +492,8 @@ export function DetailPanel({
         <div className="detail-panel-100dd9">
           Full Text
         </div>
-        <div className="detail-panel-40e06d">
-          {selectedTopic.fullText}
-        </div>
+        <BitTimedPlayer key={selectedTopic.id} bit={selectedTopic} transcript={resolvedTranscript}
+          fallback={<div className="detail-panel-40e06d">{selectedTopic.fullText}</div>} />
       </div>
 
       <div className="detail-panel-045aac">
@@ -531,5 +578,6 @@ export function DetailPanel({
       <div className="detail-panel-468563">&nbsp;</div>
       </div>
     </div>
+    </>
   );
 }

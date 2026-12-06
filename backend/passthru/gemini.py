@@ -489,11 +489,12 @@ async def _gemini_attempt(page: Page, prompt: str, model: str | None, effort: st
     else:
         raise RuntimeError("Gemini never produced a new response (text didn't change within 90s)")
 
-    # WAIT FOR COMPLETION: Stop button must disappear
-    log.info("Gemini: waiting for generation to complete (stop button to disappear)...")
-    deadline = time.time() + 600 # 10 minutes max for long thinking/generation
+    # WAIT FOR COMPLETION: the stop button must be gone AND the text must stop changing. The stop
+    # button alone flickers off mid-stream, which truncated long replies.
+    log.info("Gemini: waiting for generation to complete (stop button gone + text stable)...")
+    deadline = time.time() + 600  # 10 minutes max for long thinking/generation
+    last_text, stable_since = None, None
     while time.time() < deadline:
-        # Check if stop button is visible
         is_stopping = False
         for sel in STOP_BUTTON_SELECTORS:
             try:
@@ -503,22 +504,12 @@ async def _gemini_attempt(page: Page, prompt: str, model: str | None, effort: st
                     break
             except Exception:
                 pass
-
-        if not is_stopping:
-            # Double-check after a short delay to ensure it's not a UI flicker
-            await page.wait_for_timeout(1500)
-            is_stopping = False
-            for sel in STOP_BUTTON_SELECTORS:
-                try:
-                    btn = page.locator(sel).first
-                    if await btn.count() > 0 and await btn.is_visible():
-                        is_stopping = True
-                        break
-                except Exception:
-                    pass
-            if not is_stopping:
-                log.info("Gemini generation complete (stop button gone)")
-                break
+        text = await _read_last_response(page)
+        if text != last_text:
+            last_text, stable_since = text, time.time()
+        if not is_stopping and text and time.time() - stable_since >= 4:
+            log.info("Gemini generation complete (stop button gone, text stable for 4s, %d chars)", len(text))
+            break
 
         # Handle retry chips if they appear during generation
         err = page.locator('button:has-text("Retry"), button:has-text("Try again")')
@@ -529,7 +520,7 @@ async def _gemini_attempt(page: Page, prompt: str, model: str | None, effort: st
 
         await page.wait_for_timeout(1000)
     else:
-        log.warning("Gemini generation timed out waiting for stop button to disappear")
+        log.warning("Gemini generation timed out waiting for completion")
 
     # Extract final text
     final_text = await _read_last_response(page)
@@ -538,10 +529,23 @@ async def _gemini_attempt(page: Page, prompt: str, model: str | None, effort: st
         return final_text
     raise RuntimeError("Gemini did not produce a response")
 
-async def send_to_gemini(prompt: str, gemini_model: str | None = None, thinking_level: str | None = None) -> str:
+async def send_to_gemini(prompt: str, gemini_model: str | None = None, thinking_level: str | None = None,
+                         session: str | None = None) -> str:
+    """One prompt in a fresh temporary chat — or, with `session`, a follow-up in the chat that the
+    previous request with the same session opened (so the model keeps the earlier context)."""
     async with mgr._locks["gemini"]:
-        # 1. Close previous tab if it exists (Deferred Tab Closure)
         old_page = mgr._persistent_pages.get("gemini")
+        if session and old_page and getattr(mgr, "gemini_session", None) == session:
+            try:
+                if not old_page.is_closed():
+                    log.info("Gemini: continuing session %s in the open chat", session)
+                    return await _gemini_attempt(old_page, prompt, gemini_model, thinking_level)
+            except Exception:
+                mgr._persistent_pages["gemini"] = None
+                mgr.gemini_session = None
+                raise
+
+        # 1. Close previous tab if it exists (Deferred Tab Closure)
         if old_page:
             log.info("Closing previous Gemini tab")
             try:
@@ -549,9 +553,10 @@ async def send_to_gemini(prompt: str, gemini_model: str | None = None, thinking_
             except Exception:
                 pass
 
-        # 2. Open new tab and store it for the NEXT request to close
+        # 2. Open new tab and store it for the NEXT request to close (or continue)
         page = await mgr.new_page()
         mgr._persistent_pages["gemini"] = page
+        mgr.gemini_session = session
 
         try:
             await page.goto("https://gemini.google.com/app", wait_until="domcontentloaded", timeout=30000)
@@ -568,11 +573,12 @@ async def send_to_gemini(prompt: str, gemini_model: str | None = None, thinking_
             await _enable_temporary_chat(page)
             await _wait_gemini_ready(page)
 
-            log.info("Gemini attempt 1/1")
+            log.info("Gemini attempt 1/1%s", f" (session {session})" if session else "")
             return await _gemini_attempt(page, prompt, gemini_model, thinking_level)
         except Exception:
             # On error, clear the reference so next request doesn't try to close a dead page
             mgr._persistent_pages["gemini"] = None
+            mgr.gemini_session = None
             try:
                 await page.close()
             except Exception:

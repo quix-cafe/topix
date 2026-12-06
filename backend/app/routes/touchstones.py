@@ -11,11 +11,17 @@ from pydantic import BaseModel
 from app.db.connection import get_conn
 from app.jobs.queue import job_manager
 from app.services import vault_events
+from app.services.communion import (
+    run_commune_bits,
+    run_commune_touchstones,
+    run_revalidate,
+    run_synthesize,
+)
 from app.services.errors import BadRequest, Conflict
-from app.services.communion import run_commune_bits, run_commune_touchstones, run_revalidate, run_synthesize
+from app.services.hunt import absorb_unmatched, run_hunt, run_match_bits
+from app.services.reason_refresh import reason_refresher
 from app.services.tags import apply_and_publish, run_tag_merge_proposals
 from app.services.touchstone_detection import detector, save_name_cache
-from app.services.hunt import absorb_unmatched, run_hunt, run_match_bits
 
 router = APIRouter(tags=["touchstones_and_hunt"])
 
@@ -110,6 +116,7 @@ def clear_name_cache() -> dict:
     """Forget learned auto-names (the browser calls this when touchstones are reset)."""
     with get_conn() as conn:
         save_name_cache(conn, {})
+    reason_refresher.reset()  # touchstones were reset: forget reason-refresh baselines too
     return {"cleared": True}
 
 

@@ -2,6 +2,7 @@ node_modules/
 dist/
 .topix-config.json
 passthru.log
+llm-replies.log
 .claude/
 .gitnexus
 topix-backup-*.json

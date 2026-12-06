@@ -37,11 +37,10 @@ export function useSets(ctx) {
       id: itemUid(),
       type: item.type || "text", // "touchstone" | "text" | "hr" | "group"
       touchstoneId: item.touchstoneId || null,
-      text: item.text || "",
+      text: item.type === "touchstone" ? "" : item.text || "", // a touchstone item shows the touchstone itself
     };
     if (item.type === "group") {
       base.title = item.title || "";
-      base.note = item.note || "";
       base.children = (item.children || []).map(normalizeItem);
     }
     return base;

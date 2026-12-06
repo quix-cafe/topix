@@ -61,6 +61,12 @@ async def list_jobs(limit: int = 30) -> dict:
     return {"jobs": job_manager.list_jobs(limit=limit)}
 
 
+@router.get("/jobs/active")
+def list_active_jobs() -> dict:
+    """Running/queued jobs only, light (the header polls this). Sync: runs off the event loop."""
+    return {"jobs": job_manager.list_active()}
+
+
 @router.get("/jobs/{job_id}")
 async def get_job(job_id: str) -> dict:
     job = job_manager.get_job(job_id)

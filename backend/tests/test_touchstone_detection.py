@@ -48,11 +48,12 @@ process.stdout.write(JSON.stringify(out));
 
 
 def _canon(x):
-    """JSON-equal form: JS writes 1.0 as 1."""
+    """JSON-equal form: JS writes 1.0 as 1. `rejectedMemory` (what a rejection remembers about its
+    bits, so it survives re-parses) is new on the Python side and not part of the JS reference."""
     if isinstance(x, float) and x.is_integer():
         return int(x)
     if isinstance(x, dict):
-        return {k: _canon(v) for k, v in x.items()}
+        return {k: _canon(v) for k, v in x.items() if k != "rejectedMemory"}
     if isinstance(x, list):
         return [_canon(v) for v in x]
     return x

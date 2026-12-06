@@ -48,25 +48,45 @@ class BrowserManager:
         # Store pages here so we can close them at the START of the next request
         self._persistent_pages = {"claude": None, "gemini": None}
 
+    async def _connect(self, attempts: int = 1, delay: float = 1.0) -> bool:
+        for i in range(attempts):
+            try:
+                self.browser = await self.pw.chromium.connect_over_cdp(self.cdp_url)
+                if self.browser.contexts:
+                    return True
+            except Exception:
+                pass
+            if i < attempts - 1:
+                await asyncio.sleep(delay)
+        return False
+
+    async def _connect_or_launch(self) -> None:
+        """Attach to Chrome on the debug port; if none answers, launch the debug-profile Chrome
+        (again, if the one we started has exited — e.g. after a Chrome update restart)."""
+        if await self._connect():
+            log.info("Connected to Chrome at %s", self.cdp_url)
+            return
+        if self.chrome_proc and self.chrome_proc.poll() is None:
+            # Ours is still starting up (or hung): give it a moment before launching another
+            if await self._connect(attempts=5, delay=1):
+                return
+        log.info("No Chrome answering at %s, launching...", self.cdp_url)
+        self.chrome_proc = _launch_chrome()
+        await asyncio.sleep(3)
+        if not await self._connect(attempts=15, delay=1):
+            raise RuntimeError(
+                f"Launched Chrome but its debug port {self.cdp_url} never answered. Close any Chrome using the "
+                f"{CHROME_DEBUG_PROFILE} profile and try again."
+            )
+        log.info("Connected to Chrome via CDP at %s", self.cdp_url)
+
     async def start(self):
         self.pw = await async_playwright().start()
         try:
-            self.browser = await self.pw.chromium.connect_over_cdp(self.cdp_url)
-            log.info("Connected to existing Chrome at %s", self.cdp_url)
+            await self._connect_or_launch()
         except Exception:
-            log.info("No Chrome running at %s, launching...", self.cdp_url)
-            self.chrome_proc = _launch_chrome()
-            await asyncio.sleep(3)
-            for i in range(15):
-                try:
-                    self.browser = await self.pw.chromium.connect_over_cdp(self.cdp_url)
-                    log.info("Connected to Chrome via CDP at %s", self.cdp_url)
-                    break
-                except Exception:
-                    if i == 14:
-                        await self.pw.stop()
-                        raise RuntimeError(f"Chrome launched but CDP not available at {self.cdp_url} after 15s.")
-                    await asyncio.sleep(1)
+            await self.pw.stop()
+            raise
 
     async def stop(self):
         if self.browser:
@@ -75,21 +95,13 @@ class BrowserManager:
             await self.pw.stop()
 
     async def new_page(self) -> Page:
-        if not self.browser or not self.browser.contexts:
-            log.warning("Browser context lost. Attempting to reconnect to CDP...")
-            for i in range(5):
-                try:
-                    self.browser = await self.pw.chromium.connect_over_cdp(self.cdp_url)
-                    if self.browser and self.browser.contexts:
-                        log.info("Reconnected to Chrome successfully.")
-                        break
-                except Exception:
-                    await asyncio.sleep(2)
-            else:
-                raise RuntimeError(
-                    f"Lost connection to Chrome at {self.cdp_url} and could not reconnect. "
-                    "Please ensure Chrome is still running with --remote-debugging-port=9222"
-                )
+        try:
+            alive = bool(self.browser and self.browser.is_connected() and self.browser.contexts)
+        except Exception:
+            alive = False
+        if not alive:
+            log.warning("Lost the Chrome connection; reconnecting (relaunching Chrome if it exited)...")
+            await self._connect_or_launch()
         return await self.browser.contexts[0].new_page()
 
 mgr = BrowserManager()

@@ -193,9 +193,17 @@ async def list_entries() -> list[dict[str, Any]]:
                 }
                 mutated = True
 
+        # Which recordings have exact (Whisper) line timings and a laugh analysis
+        from app.db.connection import get_conn
+        with get_conn() as conn:
+            keys = {r[0] for r in conn.execute(
+                "SELECT key FROM metadata WHERE key LIKE 'line_timings:%' OR key LIKE 'laugh_analysis:%'")}
+
         entries = []
         for h, record in list(registry.items()):
             entry = _entry(h, record)
+            entry["has_timing"] = f"line_timings:{entry['audio_filename']}" in keys
+            entry["has_laughs"] = f"laugh_analysis:{entry['audio_filename']}" in keys
             if not entry["has_audio"] and not entry["has_transcript"]:
                 registry.pop(h, None)
                 mutated = True

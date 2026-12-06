@@ -135,10 +135,14 @@ def main() -> int:
                 detail = f"{st['capped']} capped of {n}"
             after = {k: after[k] for k in ("confirmed", "possible", "rejected")}
             same_m = canon({m["id"]: m for m in matches}) == canon({m["id"]: m for m in js[name]["matches"]})
-            same_t = canon(after) == canon(js[name]["touchstones"])
+            # rejected touchstones are memories, never pruned (the JS reference predates that): they
+            # must come out exactly as they went in; the rest must match the reference
+            same_t = (all(canon(after[c]) == canon(js[name]["touchstones"][c]) for c in ("confirmed", "possible"))
+                      and canon(after["rejected"]) == canon(v["touchstones"].get("rejected") or [] if c["kind"] == "prune"
+                                                            else js[name]["touchstones"]["rejected"]))
             ok &= same_m and same_t
             if not same_t:
-                for cat in ("confirmed", "possible", "rejected"):
+                for cat in ("confirmed", "possible"):
                     J, P = js[name]["touchstones"][cat], after[cat]
                     if len(J) != len(P):
                         print("   ", cat, "count", len(J), len(P)); break

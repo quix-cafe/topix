@@ -17,6 +17,7 @@ from typing import Any
 import httpx
 
 from app.config import settings
+from app.services import activity
 from app.services.errors import ServiceError
 from app.services.local_config import load_config
 
@@ -101,18 +102,29 @@ async def restart_passthru() -> int:
 
 # ── Calls ────────────────────────────────────────────────────────────
 
-async def _call_passthru(provider: str, prompt: str, gemini_model: str | None, thinking_level: str | None) -> str:
+async def _call_passthru(provider: str, prompt: str, gemini_model: str | None, thinking_level: str | None,
+                         session: str | None = None) -> str:
     await ensure_passthru()
     payload: dict[str, Any] = {"provider": provider, "prompt": prompt}
+    if session:
+        payload["session"] = session
     if gemini_model:
         payload["gemini_model"] = gemini_model
     if thinking_level:
         payload["thinking_level"] = thinking_level
-    async with httpx.AsyncClient(timeout=600.0) as client:
-        res = await client.post(f"{settings.passthru_url}/ask", json=payload)
+    label = provider + (f" {gemini_model}@{thinking_level}" if gemini_model else "") + (f" · session {session}" if session else "")
+    activity.emit("external", f"→ {label}: sending {len(prompt)} chars", provider=provider, model=gemini_model,
+                  effort=thinking_level, session=session, prompt=prompt)
+    with activity.timed() as t:
+        async with httpx.AsyncClient(timeout=900.0) as client:
+            res = await client.post(f"{settings.passthru_url}/ask", json=payload)
     if res.status_code != 200:
+        activity.emit("external", f"✕ {label}: error {res.status_code}", level="error", duration_ms=t.ms, reply=res.text)
         raise ServiceError(f"Passthru {provider} error {res.status_code}: {res.text}")
-    return res.json().get("response", "")
+    text = res.json().get("response", "")
+    activity.emit("external", f"← {label}: {len(text)} chars in {round(t.ms / 1000)}s", duration_ms=t.ms,
+                  provider=provider, session=session, reply=text)
+    return text
 
 
 async def _call_ollama_high(system: str, user: str) -> str:
@@ -144,12 +156,14 @@ async def call(
     user: str,
     gemini_model: str | None = None,
     thinking_level: str | None = None,
+    session: str | None = None,
 ) -> str:
+    """`session`: Gemini continues the chat that the last call with the same session opened."""
     try:
         if provider in PASSTHRU_PROVIDERS:
             # Web UIs have no system role — prepend it to the prompt
             prompt = f"{system}\n\n{user}" if system else user
-            return await _call_passthru(provider, prompt, gemini_model, thinking_level)
+            return await _call_passthru(provider, prompt, gemini_model, thinking_level, session)
         if provider == "ollama-high":
             return await _call_ollama_high(system, user)
     except ServiceError:

@@ -25,11 +25,11 @@ import { isV2EngineAvailable } from "../api/engine";
 import { initialState, reducer } from "./store";
 import { pruneDanglingRefs } from "./vaultIntegrity";
 import { useVaultLiveSync } from "./useVaultLiveSync";
-
-const AUTO_REFRESH_REASONS = false;
+import { parseHash } from "./useHashRouter";
 
 export function useTopixApp() {
-  const [state, dispatch] = useReducer(reducer, initialState);
+  // Start on the tab the URL names — no flash of the default tab before the router catches up
+  const [state, dispatch] = useReducer(reducer, initialState, (init) => ({ ...init, activeTab: parseHash(window.location.hash).tab }));
   const [skin, setSkinState] = useState(() => getStoredSkin());
   const [v2Online, setV2Online] = useState(false);
   const [cmdPaletteOpen, setCmdPaletteOpen] = useState(false);
@@ -58,6 +58,26 @@ export function useTopixApp() {
       s.topics.filter((t) => t.sourceFile === transcriptFilename).map((t) => t.id)
     );
 
+    // Remember which touchstones the old bits belonged to, so they can be re-applied to the new
+    // bits once the recording is re-parsed (boundaries shift a little, the jokes don't)
+    const prior = [];
+    for (const cat of ["confirmed", "possible"]) {
+      for (const ts of s.touchstones?.[cat] || []) {
+        for (const inst of ts.instances || []) {
+          if (!removedBitIds.has(inst.bitId)) continue;
+          const bit = s.topics.find((t) => t.id === inst.bitId);
+          prior.push({
+            touchstoneId: ts.id, touchstoneName: ts.name, keyword: ts.keyword || null,
+            bitTitle: bit?.title || "", text: (bit?.fullText || "").slice(0, 2000),
+            startChar: bit?.textPosition?.startChar ?? null, endChar: bit?.textPosition?.endChar ?? null,
+            relationship: inst.relationship || "same_bit", grade: inst.communionStatus || null,
+            userGraded: !!inst.userGraded, core: (ts.userCoreBitIds || []).includes(inst.bitId),
+            recordedAt: Date.now(),
+          });
+        }
+      }
+    }
+
     let updatedTr = null;
     const nextTranscripts = (() => {
       const idx = s.transcripts.findIndex(
@@ -65,7 +85,8 @@ export function useTopixApp() {
       );
       if (idx >= 0) {
         const copy = [...s.transcripts];
-        updatedTr = { ...copy[idx], text: newText, timestamp: Date.now() };
+        const keep = (copy[idx].priorTouchstones || []).filter((p) => !prior.some((q) => q.touchstoneId === p.touchstoneId));
+        updatedTr = { ...copy[idx], text: newText, timestamp: Date.now(), priorTouchstones: [...keep, ...prior] };
         copy[idx] = updatedTr;
         return copy;
       }
@@ -102,7 +123,7 @@ export function useTopixApp() {
       ...s.touchstones,
       confirmed: cleanTsList(s.touchstones?.confirmed),
       possible: cleanTsList(s.touchstones?.possible),
-      rejected: cleanTsList(s.touchstones?.rejected),
+      rejected: s.touchstones?.rejected || [],  // rejections are remembered by text: keep them
     };
 
     dispatch({
@@ -112,7 +133,8 @@ export function useTopixApp() {
         topics: nextTopics,
         matches: nextMatches,
         touchstones: nextTouchstones,
-        status: `Re-transcribed ${transcriptFilename} — cleared ${removedBitIds.size} stale bit${removedBitIds.size === 1 ? "" : "s"} & classifications.`,
+        status: `Re-transcribed ${transcriptFilename} — cleared ${removedBitIds.size} stale bit${removedBitIds.size === 1 ? "" : "s"}`
+          + (prior.length ? `; ${prior.length} touchstone link(s) saved — re-parse, then "Re-apply touchstones".` : "."),
       },
     });
 
@@ -221,6 +243,14 @@ export function useTopixApp() {
   } = state;
 
   const set = (field, value) => dispatch({ type: 'SET', field, value });
+
+  // Status messages clear themselves once nothing is running (failures linger a bit longer)
+  useEffect(() => {
+    if (!status || processing) return undefined;
+    const ms = /fail|error|couldn't|unavailable/i.test(status) ? 15000 : 8000;
+    const t = setTimeout(() => { if (stateRef.current.status === status && !stateRef.current.processing) set('status', ''); }, ms);
+    return () => clearTimeout(t);
+  }, [status, processing]);
   const update = (field, fn) => dispatch({ type: 'UPDATE', field, fn });
 
   // Router-aware setters — update state AND push browser history
@@ -429,14 +459,13 @@ export function useTopixApp() {
 
   // ── Hooks ──────────────────────────────────────────────────────
 
-  const { touchstoneNameCache, touchstoneNamingController, runDetection, reasonRefreshQueue, lastReasonBitCount, lastReasonRefreshTime, reasonRefreshFailCount } =
+  const { touchstoneNameCache, touchstoneNamingController, runDetection } =
     useTouchstoneDetection({ dispatch, stateRef }, { topics, matches, processing });
 
   const ctx = {
     dispatch, stateRef, addDebugEntry, setShouldStop,
     embeddingStore, opQueue, abortControllerRef, huntControllerRef,
-    touchstoneNamingController, touchstoneNameCache, restoreFileInput, reasonRefreshQueue,
-    lastReasonBitCount, lastReasonRefreshTime, reasonRefreshFailCount,
+    touchstoneNamingController, touchstoneNameCache, restoreFileInput,
   };
 
   const { revalidateMatchesRef, debouncedRevalidate } = useMatchRevalidation(ctx);
@@ -484,44 +513,8 @@ export function useTopixApp() {
     } catch (err) { dispatch({ type: 'SET', field: 'status', value: `Error removing orphans: ${err.message}` }); }
   }, []);
 
-  // Auto-refresh reasons for touchstones with 25%+ content growth
-  const reasonRefreshRunning = useRef(false);
-  useEffect(() => {
-    // Automatic "why matched" refresh after detection (new / 25 %-grown touchstones). Off: a
-    // refresh can drop bits from a touchstone, and this never actually ran before (the browser
-    // LLM call was broken), so switching it on is a deliberate choice — set AUTO_REFRESH_REASONS.
-    if (!AUTO_REFRESH_REASONS) { reasonRefreshQueue.current.length = 0; return; }
-    if (processing || reasonRefreshRunning.current || reasonRefreshQueue.current.length === 0) return;
-    const queue = [...new Set(reasonRefreshQueue.current.splice(0))]; // dedupe
-    reasonRefreshRunning.current = true;
-
-    const runOne = async (id) => {
-      try {
-        await tsHandlers.onRefreshReasons(id);
-        // Track success: update baseline and timestamp, clear failures
-        const s = stateRef.current;
-        const allTs = [...(s.touchstones?.confirmed || []), ...(s.touchstones?.possible || []), ...(s.touchstones?.rejected || [])];
-        const ts = allTs.find(t => t.id === id);
-        if (ts) lastReasonBitCount.current.set(id, ts.bitIds.length);
-        lastReasonRefreshTime.current.set(id, Date.now());
-        reasonRefreshFailCount.current.delete(id);
-      } catch (e) {
-        console.warn("[AutoRefreshReasons]", e);
-        lastReasonRefreshTime.current.set(id, Date.now());
-        reasonRefreshFailCount.current.set(id, (reasonRefreshFailCount.current.get(id) || 0) + 1);
-      }
-    };
-
-    (async () => {
-      for (const id of queue) await runOne(id);
-      // Drain any items that accumulated while we were running
-      while (reasonRefreshQueue.current.length > 0) {
-        const more = [...new Set(reasonRefreshQueue.current.splice(0))];
-        for (const id of more) await runOne(id);
-      }
-      reasonRefreshRunning.current = false;
-    })();
-  }, [touchstones, processing]);
+  // The automatic "why matched" refresh (new / 25 %-grown touchstones) runs on the server after
+  // each detection — services/reason_refresh.py.
 
   // Promote a note into a bit + confirmed touchstone (sainted)
   const handlePromoteNote = useCallback(async (noteId, touchstoneName) => {
@@ -551,7 +544,7 @@ export function useTopixApp() {
       name: touchstoneName || note.title || note.text.slice(0, 60),
       summary: `1 instance — from ${note.source} note`,
       bitIds: [bitId],
-      instances: [{ bitId, sourceFile: bit.sourceFile, title: bit.title, instanceNumber: 1, confidence: 1, relationship: "same_bit", communionStatus: "sainted" }],
+      instances: [{ bitId, sourceFile: bit.sourceFile, title: bit.title, instanceNumber: 1, confidence: 1, relationship: "same_bit", communionStatus: "sainted", userGraded: true }],
       firstAppearance: { transcriptId: null, bitId, sourceFile: bit.sourceFile },
       frequency: 1, crossTranscript: false, sourceCount: 1,
       tags: note.tags || [], commonWords: [],

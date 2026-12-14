@@ -39,6 +39,36 @@ Local paths (audio dir, Obsidian vault, ClickUp/Keep/journal sources) default to
 machine's layout in `backend/app/config.py`; override any of them with `TOPIX_*` env vars
 (e.g. `TOPIX_AUDIO_DIR=/path/to/audio`) or `backend/.env`.
 
+### Multi-machine setup (local repo + ownCloud data)
+
+Keep the git repo outside ownCloud (e.g. `~/Code/topix`) so `.venv`, `node_modules`, and `.git` stay local, and sync only `topix_v2.db`, `backups/`, `.topix-config.json`, and `Audio/` via ownCloud:
+
+```bash
+# 1. Clone locally and install dependencies
+git clone https://github.com/quix-cafe/topix.git ~/Code/topix
+cd ~/Code/topix
+npm ci
+uv sync --directory backend --extra asr --extra passthru  # add --extra eval for benchmarks
+```
+
+2. Create `backend/.env` (gitignored) pointing at your ownCloud paths:
+
+```env
+TOPIX_DB_PATH=/path/to/ownCloud/Comedy/topix-data/topix_v2.db
+TOPIX_BACKUP_DIR=/path/to/ownCloud/Comedy/topix-data/backups
+TOPIX_LOCAL_CONFIG_FILE=/path/to/ownCloud/Comedy/topix-data/.topix-config.json
+
+# Override these too if your ownCloud path isn't /home/kai/ownCloud/...
+# TOPIX_AUDIO_DIR=/path/to/ownCloud/Comedy/Audio
+# TOPIX_VAULT_DIR=/path/to/ownCloud/Comedy
+# TOPIX_CLICKUP_CSV=/path/to/ownCloud/Comedy/clickup/data.csv
+# TOPIX_KEEP_DIR=/path/to/ownCloud/skydown/keep
+# TOPIX_JOURNAL_DIR=/path/to/ownCloud/skydown/journals
+```
+
+3. If you use laugh detection, copy `backend/vendor/yamnet/yamnet.onnx` into the new clone.
+4. **Before switching machines:** stop the backend so SQLite flushes its `-wal` file cleanly into `topix_v2.db` before ownCloud syncs it, and sync code with `git push` / `git pull`.
+
 ### Claude / Gemini passthru
 
 `backend/passthru/` drives the claude.ai / gemini.google.com web UIs in your own Chrome over

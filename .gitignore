@@ -16,6 +16,5 @@ __pycache__/
 backend/eval/cache/
 backend/vendor/
 *.tsbuildinfo
-
-
 backups/
+.env

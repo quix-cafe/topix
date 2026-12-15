@@ -128,6 +128,38 @@ def resolve_audio_path(filename: str) -> Path:
     return filepath
 
 
+EXT_MEDIA_TYPES = {
+    ".m4a": "audio/mp4",
+    ".mp4": "audio/mp4",
+    ".mp3": "audio/mpeg",
+    ".wav": "audio/wav",
+    ".ogg": "audio/ogg",
+    ".opus": "audio/ogg",
+    ".flac": "audio/flac",
+    ".aac": "audio/aac",
+}
+
+
+def detect_audio_media_type(filepath: Path) -> str:
+    """Sniff container magic bytes (handles misnamed MP3-in-.m4a files), falling back to extension."""
+    try:
+        with filepath.open("rb") as f:
+            hdr = f.read(12)
+        if len(hdr) >= 8 and hdr[4:8] == b"ftyp":
+            return "audio/mp4"
+        if hdr.startswith(b"ID3") or (len(hdr) >= 2 and hdr[0] == 0xFF and (hdr[1] & 0xE0) == 0xE0):
+            return "audio/mpeg"
+        if hdr.startswith(b"RIFF") and hdr[8:12] == b"WAVE":
+            return "audio/wav"
+        if hdr.startswith(b"OggS"):
+            return "audio/ogg"
+        if hdr.startswith(b"fLaC"):
+            return "audio/flac"
+    except OSError:
+        pass
+    return EXT_MEDIA_TYPES.get(filepath.suffix.lower(), "application/octet-stream")
+
+
 # ── Registry ─────────────────────────────────────────────────────────
 
 def load_registry() -> dict[str, Any]:
@@ -370,8 +402,10 @@ async def transcribe_events(
     force: bool,
     is_cancelled: Callable[[], Awaitable[bool]],
 ) -> AsyncIterator[dict[str, Any]]:
-    """Yield progress events ({line} | {error} | {done, code}) while transcribing either
-    one file or every .m4a missing a transcript (all of them with force=True)."""
+    """Yield progress events ({line} | {error} | {file} | {done, code}) while transcribing either
+    one file or every .m4a without a timed (Whisper) transcript (all of them with force=True).
+    A {file} event follows each saved transcript: {audio, transcript, had_transcript}, so the
+    caller can clear bits parsed from a transcript that was just replaced."""
     from app.db.connection import get_conn
     from app.ml.laughter import detect_laughs_in_audio, save_laugh_analysis
     from app.ml.transcribe import _transcribe_sync, save_line_timings
@@ -386,14 +420,17 @@ async def transcribe_events(
         if target_filename:
             targets = [root / target_filename]
         else:
+            with get_conn() as conn:
+                timed = {r[0].split(":", 1)[1] for r in conn.execute(
+                    "SELECT key FROM metadata WHERE key LIKE 'line_timings:%'")}
             targets = sorted(
                 f for f in root.iterdir()
                 if f.is_file() and f.name.endswith(AUDIO_EXT)
-                and (force or not (root / transcript_name(f.name)).exists())
+                and (force or f.name not in timed)
             )
 
         if not targets:
-            yield {"line": "All audio files already have transcripts."}
+            yield {"line": "All audio files already have timed transcripts."}
             yield {"done": True, "code": 0}
             return
 
@@ -440,6 +477,7 @@ async def transcribe_events(
             base_name = audio_path.stem
             md_header = f"# {base_name}\n\n"
             md_path = root / f"{base_name}.md"
+            had_transcript = md_path.exists()
             md_path.write_text(f"{md_header}{full_text}\n\n[[{audio_path.name}]]\n", encoding="utf-8")
 
             # Shift char offsets by the header so line spans align 1:1 with the saved .md
@@ -459,6 +497,7 @@ async def transcribe_events(
                 save_line_timings(conn, audio_path.name, timed_lines, duration, WHISPER_MODEL)
 
             yield {"line": f"Successfully created {md_path.name} ({len(timed_lines)} timed lines)"}
+            yield {"file": {"audio": audio_path.name, "transcript": md_path.name, "had_transcript": had_transcript}}
 
             # Run YAMNet laugh detection right away so laughs & line timings align
             try:

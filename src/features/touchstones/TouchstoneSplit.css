@@ -80,7 +80,6 @@ button.ts-fit-chip:hover, .ts-fit-chip.on { background: var(--bg-hover); border-
 .ts-list-pane {
   position: sticky; top: var(--ts-top); max-height: calc(100vh - var(--ts-top) - 16px); overflow-y: auto;
   background: var(--bg-surface); border: var(--border-w) solid var(--border-subtle); border-radius: var(--radius-lg);
-  overscroll-behavior: contain;
 }
 .ts-list-controls {
   position: sticky; top: 0; z-index: 2; padding: 12px; display: grid; gap: 8px;

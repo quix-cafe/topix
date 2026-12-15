@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { TouchstonePanel } from "../features/touchstones/TouchstonePanel";
 import { AnalyticsDashboard } from "../features/analytics/AnalyticsDashboard";
 import { saveVaultState } from "../storage/database";
@@ -116,7 +117,6 @@ export default function ComedyParser() {
     triageOpen,
     tsHandlers,
     update,
-    v2Online,
     validationBatchFixing,
     validationBatchProgress,
     validationBatchStopRef,
@@ -125,6 +125,11 @@ export default function ComedyParser() {
   } = useTopixApp();
 
   const serverJobs = useRunningJobs();
+
+  const [audioError, setAudioError] = useState(null);
+  useEffect(() => {
+    setAudioError(null);
+  }, [nowPlaying?.url]);
 
   return (
     <div className="app-root">
@@ -157,13 +162,6 @@ export default function ComedyParser() {
                   </button>
                 );
               })()}
-              <span
-                className={`kpi-pill ${v2Online ? "v2-on" : "v2-off"}`}
-                title={v2Online ? "Topix v2 FastAPI engine active: Leiden clustering, Hybrid qwen3+FTS5 retrieval, Single-pass structured parsing" : "Topix v2 FastAPI engine offline — using local browser fallbacks"}
-              >
-                <span className={`status-dot ${v2Online ? "green" : ""}`} style={!v2Online ? { background: "var(--text-dim)" } : undefined} />
-                {v2Online ? "v2 Engine" : "Local Mode"}
-              </span>
             </div>
           </div>
 
@@ -221,15 +219,6 @@ export default function ComedyParser() {
               <span>Search</span>
               <kbd className="topix-app-de73d1">⌘K</kbd>
             </button>
-            {(touchstones.possible?.length || 0) > 0 && (
-              <button
-                onClick={() => setTriageOpen(true)}
-                title="Keyboard-driven Touchstone Triage Queue (A/R/S)"
-                className="btn-sm topix-app-d6a267"
-              >
-                Triage ({touchstones.possible.length})
-              </button>
-            )}
             <select
               className="skin-select"
               value={skin}
@@ -289,6 +278,7 @@ export default function ComedyParser() {
             transcripts={transcripts}
             topics={topics}
             processing={processing}
+            availableModels={availableModels}
             selectedModel={selectedModel}
             parseAll={parsing.parseAll}
             parseUnparsed={parsing.parseUnparsed}
@@ -729,12 +719,31 @@ export default function ComedyParser() {
           <audio
             ref={miniPlayerRef}
             controls
+            preload="metadata"
             src={nowPlaying.url}
-            onPlay={() => setAudioIsPlaying(true)}
+            onLoadedMetadata={() => setAudioError(null)}
+            onCanPlay={() => setAudioError(null)}
+            onPlay={() => { setAudioError(null); setAudioIsPlaying(true); }}
             onPause={() => setAudioIsPlaying(false)}
             onTimeUpdate={(e) => setAudioCurrentTime(e.currentTarget.currentTime || 0)}
             onEnded={() => { setAudioIsPlaying(false); setAudioCurrentTime(0); setNowPlaying(null); }}
+            onError={(e) => {
+              const err = e.currentTarget.error;
+              const reasons = {
+                1: "playback aborted",
+                2: "network error while streaming audio",
+                3: "audio decode error",
+                4: "audio source unavailable or unsupported format",
+              };
+              setAudioIsPlaying(false);
+              setAudioError(reasons[err?.code] || "unable to stream audio");
+            }}
           />
+          {audioError && (
+            <div className="mini-player-error" role="alert">
+              Audio failed: {audioError}
+            </div>
+          )}
         </div>
       )}
     </div>

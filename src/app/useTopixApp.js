@@ -16,6 +16,7 @@ import { useBitManagement } from "../features/bits/useBitManagement";
 import { useCommunion } from "../features/touchstones/useCommunion";
 import { useParsing } from "../features/transcripts/useParsing";
 import { useTranscriptOps } from "../features/transcripts/useTranscriptOps";
+import { collectPriorTouchstones, withPriorTouchstones } from "../features/transcripts/priorTouchstones";
 import { useTouchstoneHandlers } from "../features/touchstones/useTouchstoneHandlers";
 import { useNotes } from "../features/notes/useNotes";
 import { useSets } from "../features/sets/useSets";
@@ -60,23 +61,7 @@ export function useTopixApp() {
 
     // Remember which touchstones the old bits belonged to, so they can be re-applied to the new
     // bits once the recording is re-parsed (boundaries shift a little, the jokes don't)
-    const prior = [];
-    for (const cat of ["confirmed", "possible"]) {
-      for (const ts of s.touchstones?.[cat] || []) {
-        for (const inst of ts.instances || []) {
-          if (!removedBitIds.has(inst.bitId)) continue;
-          const bit = s.topics.find((t) => t.id === inst.bitId);
-          prior.push({
-            touchstoneId: ts.id, touchstoneName: ts.name, keyword: ts.keyword || null,
-            bitTitle: bit?.title || "", text: (bit?.fullText || "").slice(0, 2000),
-            startChar: bit?.textPosition?.startChar ?? null, endChar: bit?.textPosition?.endChar ?? null,
-            relationship: inst.relationship || "same_bit", grade: inst.communionStatus || null,
-            userGraded: !!inst.userGraded, core: (ts.userCoreBitIds || []).includes(inst.bitId),
-            recordedAt: Date.now(),
-          });
-        }
-      }
-    }
+    const prior = collectPriorTouchstones(s, removedBitIds);
 
     let updatedTr = null;
     const nextTranscripts = (() => {
@@ -85,8 +70,7 @@ export function useTopixApp() {
       );
       if (idx >= 0) {
         const copy = [...s.transcripts];
-        const keep = (copy[idx].priorTouchstones || []).filter((p) => !prior.some((q) => q.touchstoneId === p.touchstoneId));
-        updatedTr = { ...copy[idx], text: newText, timestamp: Date.now(), priorTouchstones: [...keep, ...prior] };
+        updatedTr = { ...withPriorTouchstones(copy[idx], prior), text: newText, timestamp: Date.now() };
         copy[idx] = updatedTr;
         return copy;
       }
@@ -134,7 +118,7 @@ export function useTopixApp() {
         matches: nextMatches,
         touchstones: nextTouchstones,
         status: `Re-transcribed ${transcriptFilename} — cleared ${removedBitIds.size} stale bit${removedBitIds.size === 1 ? "" : "s"}`
-          + (prior.length ? `; ${prior.length} touchstone link(s) saved — re-parse, then "Re-apply touchstones".` : "."),
+          + (prior.length ? `; ${prior.length} touchstone link(s) saved — they're re-applied once it's parsed.` : "."),
       },
     });
 
@@ -477,7 +461,7 @@ export function useTopixApp() {
   const bitMgmt = useBitManagement(ctx, matchBitLiveRef, setApprovedGaps, embeddingStore);
   const communion = useCommunion(ctx);
   const parsing = useParsing(ctx, matchBitLiveRef);
-  const transcriptOps = useTranscriptOps(ctx, loadSavedData);
+  const transcriptOps = useTranscriptOps(ctx, loadSavedData, matchBitLiveRef);
   useVaultLiveSync({
     dispatch, stateRef, vaultReady, vaultLoadFailed: state.vaultLoadFailed, reloadVault: loadSavedData,
     localDirtyKeys: () => localDirtyRef.current,

@@ -6,7 +6,7 @@ import json
 from typing import Any
 
 from fastapi import APIRouter, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 
 from app.services import audio_files
 
@@ -23,38 +23,10 @@ async def get_audio_transcript(file_hash: str):
     return audio_files.get_entry_with_text(file_hash)
 
 
-@router.get("/audio/{filename:path}")
-async def stream_audio(filename: str, request: Request):
+@router.api_route("/audio/{filename:path}", methods=["GET", "HEAD"])
+async def stream_audio(filename: str) -> FileResponse:
     filepath = audio_files.resolve_audio_path(filename)
-    file_size = filepath.stat().st_size
-    content_type = "audio/mp4" if filepath.suffix.lower() == ".m4a" else "audio/mpeg"
-
-    def iter_file(start: int, end: int, chunk_size: int = 65536):
-        with filepath.open("rb") as f:
-            f.seek(start)
-            remaining = end - start + 1
-            while remaining > 0:
-                chunk = f.read(min(chunk_size, remaining))
-                if not chunk:
-                    break
-                remaining -= len(chunk)
-                yield chunk
-
-    range_header = request.headers.get("range")
-    if range_header:
-        parts = range_header.replace("bytes=", "").split("-")
-        start = int(parts[0]) if parts[0] else 0
-        end = int(parts[1]) if len(parts) > 1 and parts[1] else file_size - 1
-        end = min(end, file_size - 1)
-        headers = {
-            "Content-Range": f"bytes {start}-{end}/{file_size}",
-            "Accept-Ranges": "bytes",
-            "Content-Length": str(end - start + 1),
-        }
-        return StreamingResponse(iter_file(start, end), status_code=206, media_type=content_type, headers=headers)
-
-    headers = {"Content-Length": str(file_size), "Accept-Ranges": "bytes"}
-    return StreamingResponse(iter_file(0, file_size - 1), status_code=200, media_type=content_type, headers=headers)
+    return FileResponse(filepath, media_type=audio_files.detect_audio_media_type(filepath))
 
 
 @router.post("/files/{file_hash}/rate")

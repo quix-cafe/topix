@@ -244,13 +244,15 @@ export function GenreTable({ touchstones, onGoToTouchstone }) {
                       ))}
                       {old ? <span className="gt-old" title="Classified against an older genre list">older list</span> : null}
                       {!(t.genres || []).length && <span className="gt-none">—</span>}
-                      {!(t.genres || []).length || old ? (
-                        <button className="gt-rowbtn" disabled={!!running}
-                          onClick={() => (hasCenter(t) ? run([t.id]) : runCenters([t.id]))}
-                          title={hasCenter(t) ? (old ? "Classify again against the current list" : "Classify this one") : "Write its premise & punchline"}>
-                          {hasCenter(t) ? "classify" : "premise"}
-                        </button>
-                      ) : null}
+                      {/* classify stays available once classified, to re-run it with another model */}
+                      <button className="gt-rowbtn" disabled={!!running}
+                        onClick={() => (hasCenter(t) ? run([t.id]) : runCenters([t.id]))}
+                        title={!hasCenter(t) ? "Write its premise & punchline"
+                          : old ? "Classify again against the current list"
+                            : (t.genres || []).length ? `Classify again with the model picked above${t.genresBy ? ` (now: ${t.genresBy})` : ""}`
+                              : "Classify this one"}>
+                        {hasCenter(t) ? "classify" : "premise"}
+                      </button>
                     </td>
                   </tr>
                 );

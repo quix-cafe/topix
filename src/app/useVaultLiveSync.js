@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { getVaultChanges, VAULT_EVENTS_URL } from "../api/state";
 import { applyVaultDelta } from "./store";
+import { VisibleEventSource } from "../api/visibleEventSource";
 import { isInFlight } from "../api/vault";
 import { cacheServerSideStores, getKnownRevision, getServerShadow, getUnsyncedKeys, noteRevision, setServerShadow } from "../storage/database";
 
@@ -121,7 +122,7 @@ export function useVaultLiveSync({ dispatch, stateRef, vaultReady, vaultLoadFail
       }
     };
 
-    const es = new EventSource(VAULT_EVENTS_URL);
+    const es = new VisibleEventSource(VAULT_EVENTS_URL); // hidden tabs free their connection; the first message on reconnect is the current revision
     es.onmessage = (ev) => {
       let msg;
       try { msg = JSON.parse(ev.data); } catch { return; }

@@ -1,5 +1,7 @@
 import { useCallback } from "react";
 import { parseTranscriptV2 } from "../../api/engine";
+import { saveVaultState } from "../../storage/database";
+import { collectPriorTouchstones, withPriorTouchstones } from "./priorTouchstones";
 
 /**
  * Transcript parsing. All LLM work happens server-side (POST /api/v2/parse): a full
@@ -118,6 +120,14 @@ export function useParsing(ctx, matchBitLiveRef) {
       // Clear existing bits, their matches, and stale references from touchstones
       const existingBitIds = new Set(stateRef.current.topics.filter(t => t.sourceFile === tr.name || t.transcriptId === tr.id).map(t => t.id));
       if (existingBitIds.size > 0) {
+        // Keep their touchstone links on the transcript, to re-apply to the new bits
+        const s = stateRef.current;
+        const prior = collectPriorTouchstones(s, existingBitIds);
+        if (prior.length) {
+          const transcripts = s.transcripts.map((t) => (t.id === tr.id ? withPriorTouchstones(t, prior) : t));
+          dispatch({ type: 'MERGE', payload: { transcripts } });
+          await saveVaultState({ transcripts });
+        }
         update('topics', prev => prev.filter(t => !existingBitIds.has(t.id)));
         update('matches', prev => prev.filter(m => !existingBitIds.has(m.sourceId) && !existingBitIds.has(m.targetId)));
         update('touchstones', prev => {

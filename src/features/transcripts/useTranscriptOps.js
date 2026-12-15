@@ -6,8 +6,9 @@ import { uid, requestOllamaRestart } from "../../llm/ollama";
 import { saveVaultState, exportDatabaseAsJSON, importDatabaseFromJSON, getDatabaseStats } from "../../storage/database";
 import { generateObsidianVault, mergeVaultEdits } from "./obsidianExport";
 import { findTextPosition } from "../../engine/textMatcher";
+import { collectPriorTouchstones, withPriorTouchstones } from "./priorTouchstones";
 
-export function useTranscriptOps(ctx, loadSavedData) {
+export function useTranscriptOps(ctx, loadSavedData, matchBitLiveRef) {
   const { dispatch, stateRef, setShouldStop, embeddingStore, opQueue, abortControllerRef, huntControllerRef, touchstoneNamingController, touchstoneNameCache, restoreFileInput } = ctx;
   const set = (field, value) => dispatch({ type: 'SET', field, value });
   const update = (field, fn) => dispatch({ type: 'UPDATE', field, fn });
@@ -51,6 +52,11 @@ export function useTranscriptOps(ctx, loadSavedData) {
       const existingBitIds = new Set(s.topics.filter(t => t.sourceFile === tr.name || t.transcriptId === tr.id).map(t => t.id));
       const clearedTopics = existingBitIds.size > 0 ? s.topics.filter(t => !existingBitIds.has(t.id)) : s.topics;
       const clearedMatches = existingBitIds.size > 0 ? s.matches.filter(m => !existingBitIds.has(m.sourceId) && !existingBitIds.has(m.targetId)) : s.matches;
+      // Keep the replaced bits' touchstone links on the transcript, to re-apply to the new bits
+      const prior = collectPriorTouchstones(s, existingBitIds);
+      const nextTranscripts = prior.length
+        ? s.transcripts.map((t) => (t.id === tr.id ? withPriorTouchstones(t, prior) : t))
+        : s.transcripts;
 
       set('status', `Importing ${parsedBits.length} bits for "${tr.name}" — aligning positions...`);
 
@@ -117,9 +123,15 @@ export function useTranscriptOps(ctx, loadSavedData) {
       });
       console.log(`[Import] Aligned ${aligned}/${newBits.length} bit positions using fullText matching`);
       const updatedTopics = [...clearedTopics, ...newBits];
-      dispatch({ type: 'MERGE', payload: { topics: updatedTopics, matches: clearedMatches } });
-      await saveVaultState({ topics: updatedTopics, matches: clearedMatches, transcripts: s.transcripts, touchstones: s.touchstones });
+      dispatch({ type: 'MERGE', payload: { topics: updatedTopics, matches: clearedMatches, transcripts: nextTranscripts } });
+      await saveVaultState({ topics: updatedTopics, matches: clearedMatches, transcripts: nextTranscripts, touchstones: s.touchstones });
       set('status', `Imported ${newBits.length} bits for "${tr.name}" (cleared ${existingBitIds.size} old bits)`);
+      // Live-match the new bits like a local parse does; the server re-applies the saved
+      // touchstone links first (services/hunt.run_match_bits)
+      const matchBitLive = matchBitLiveRef?.current;
+      if (matchBitLive && newBits.length && clearedTopics.length) {
+        matchBitLive(newBits).catch((err) => console.error("Live match error:", err));
+      }
     } catch (err) { set('status', `Error importing bits: ${err.message}`); }
   }, []);
 

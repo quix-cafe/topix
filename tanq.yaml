@@ -1,0 +1,78 @@
+# topix's panel in tanq. tanq re-reads this file when it changes.
+# Recordings come from topix's own list (GET /api/v2/audio), which pairs each audio file
+# with its transcript, so buttons only appear where there's something left to do.
+panel:
+  - type: stats
+    title: Library
+    items:
+      - label: Recordings
+        http: GET /api/v2/audio
+        port: 8000
+        pick: count
+        launchpad: true
+      - label: Not transcribed
+        http: GET /api/v2/audio
+        port: 8000
+        pick: files
+        where: "!transcript_id"
+        warn: "> 0"
+        launchpad: true
+      - label: Jobs running
+        http: GET /api/v2/jobs/active
+        port: 8000
+        pick: jobs
+
+  - type: list
+    title: Waiting for a transcript
+    http: GET /api/v2/audio
+    port: 8000
+    pick: files
+    where: "!transcript_id"
+    item: { title: name, time: mtime }
+    empty: Every recording has a transcript.
+    limit: 10
+    actions:
+      - label: Transcribe
+        http: POST /api/v2/audio/transcribe-job
+        port: 8000
+        body: { filename: "{name}" }
+
+  - type: list
+    title: Newest recordings
+    http: GET /api/v2/audio
+    port: 8000
+    pick: files
+    item: { title: name, subtitle: transcript_name, time: mtime }
+    limit: 6
+    actions:
+      - label: Transcribe
+        when: "!transcript_id"
+        http: POST /api/v2/audio/transcribe-job
+        port: 8000
+        body: { filename: "{name}" }
+
+  - type: upload
+    title: Add recordings
+    note: Saved straight into the audio folder topix reads, then transcribed as a background job.
+    to: ~/ownCloud/Comedy/Audio
+    accept: [.m4a, .mp3, .wav]
+    then:
+      label: Transcribe the new files
+      http: POST /api/v2/audio/transcribe-job
+      port: 8000
+      body: { filename: "{name}" }
+
+  - type: list
+    title: Jobs
+    http: GET /api/v2/jobs/active
+    port: 8000
+    pick: jobs
+    item: { title: type, subtitle: message, badge: status }
+    empty: No transcription or analysis running.
+    refresh: 15
+
+  - type: links
+    title: Pages
+    items:
+      - { label: topix, url: / }
+      - { label: LLM passthrough, url: "http://localhost:8899/" }

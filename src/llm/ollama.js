@@ -252,7 +252,14 @@ function tryRepairTruncatedObject(text) {
 }
 
 // ─── Utility helpers ────────────────────────────────────────────────
-export const uid = () => crypto.randomUUID().slice(0, 8);
+// crypto.randomUUID only exists in secure contexts (HTTPS or localhost), so it is
+// undefined when the app is opened over plain HTTP from another machine on the LAN.
+// crypto.getRandomValues works in every context.
+export const uid = () => {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID().slice(0, 8);
+  const bytes = crypto.getRandomValues(new Uint8Array(4));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+};
 
 // ─── Model management ────────────────────────────────────────────────
 /**

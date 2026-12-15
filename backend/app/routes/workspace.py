@@ -280,13 +280,12 @@ async def list_audio_files() -> dict:
     return {"audio_dir": str(audio_dir), "exists": True, "count": len(files), "files": files}
 
 
-@router.get("/audio/{filename:path}")
+@router.api_route("/audio/{filename:path}", methods=["GET", "HEAD"])
 async def stream_audio(filename: str) -> FileResponse:
-    audio_root = settings.audio_dir.resolve()
-    target = (audio_root / filename).resolve()
-    if not str(target).startswith(str(audio_root)) or not target.is_file():
-        raise HTTPException(status_code=404, detail="Audio file not found")
-    return FileResponse(target)
+    from app.services import audio_files as audio_svc
+
+    target = audio_svc.resolve_audio_path(filename)
+    return FileResponse(target, media_type=audio_svc.detect_audio_media_type(target))
 
 
 # ─── Export (JSON Backup & Obsidian Vault Zip) ────────────────────────────────

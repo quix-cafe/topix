@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { onQueueChange, getQueueSnapshot, cancelPendingGenerations } from "../llm/ollama";
 import "./DebugPanel.css";
+import { VisibleEventSource } from "../api/visibleEventSource";
 
 /**
  * DEBUG — a live feed of everything the backend does (services/activity.py): jobs and their
@@ -96,7 +97,7 @@ function useActivity() {
     let stopped = false;
     let retry = null;
     const connect = () => {
-      es = new EventSource(`${ACTIVITY_URL}/events?after=${lastId.current}`);
+      es = new VisibleEventSource(() => `${ACTIVITY_URL}/events?after=${lastId.current}`);
       es.onopen = () => setConnected(true);
       es.onmessage = (ev) => {
         try {

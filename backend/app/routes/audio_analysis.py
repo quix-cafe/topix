@@ -83,46 +83,156 @@ async def v2_audio_timeline(req: TimelineRequest) -> dict:
 
 
 class TranscribeJobRequest(BaseModel):
-    filename: str | None = None  # none: every recording without a transcript
+    filename: str | None = None      # none: every recording without a timed transcript
     force: bool = False
-    hash: str | None = None      # the recording's hash, for the page to pick up afterwards
+    hash: str | None = None          # the recording's hash, for the page to pick up afterwards
+    parse_model: str | None = None   # Ollama or passthru model; when set, each transcript parses in the background
 
 
 @router.post("/audio/transcribe-job")
 async def v2_transcribe_job(req: TranscribeJobRequest) -> dict:
     """Timed (Whisper) transcription + laugh analysis as a server job: it keeps running when
-    the page reloads or you leave the Play tab, and shows up in the activity feed."""
+    the page reloads or you leave the Play tab, and shows up in the activity feed.
+    When `parse_model` is provided, each completed transcript is parsed in a background
+    asyncio task while the next audio file transcribes."""
+    import asyncio
     import re
 
     from app.jobs.queue import job_manager
+    from app.services import activity
     from app.services.audio_files import transcribe_events
+    from app.services.transcribe_parse import parse_and_save_transcript, sync_and_reset_transcript
+
+    parse_model = (req.parse_model or "").strip() or None
 
     async def never() -> bool:
         return False
 
     async def run(on_progress):
         lines: list[str] = []
+        files: list[dict] = []
         done_n, total, code, error = 0, 1 if req.filename else 0, 1, None
-        on_progress(0, total, f"Timed transcribing {req.filename}…" if req.filename else "Starting timed transcription…")
-        async for ev in transcribe_events(req.filename, req.force, never):
-            if ev.get("line"):
-                lines.append(ev["line"])
-                m = re.search(r"\[(\d+)/(\d+)\]", ev["line"])
-                if m:
-                    done_n, total = int(m.group(1)) - 1, int(m.group(2))
-                on_progress(done_n, total, ev["line"])
-            elif ev.get("error"):
-                error = ev["error"]
-                lines.append(f"ERROR: {error}")
-                on_progress(done_n, total, f"ERROR: {error}")
-            elif ev.get("done"):
-                code = ev.get("code", 1)
-        if code != 0:
-            raise RuntimeError(error or f"Transcription exited with code {code}")
-        return {"code": code, "filename": req.filename, "hash": req.hash, "lines": lines[-40:],
-                "status": "Timed transcription & laugh analysis complete"}
+        transcribe_done = False
+        last_msg = f"Timed transcribing {req.filename}…" if req.filename else "Starting timed transcription…"
 
-    return job_manager.submit("transcribe_audio", {"filename": req.filename, "force": req.force, "hash": req.hash}, run)
+        parse_queue: asyncio.Queue[dict | None] | None = asyncio.Queue() if parse_model else None
+        parse_state: dict = {"queued": 0, "done": 0, "failed": 0, "status": None, "results": []}
+
+        def _parse_detail() -> dict | None:
+            if not parse_model:
+                return None
+            return {
+                "parseModel": parse_model,
+                "parseDone": parse_state["done"],
+                "parseTotal": max(total, parse_state["queued"]),
+                "parseFailed": parse_state["failed"],
+                "parseStatus": parse_state["status"],
+            }
+
+        def _emit(msg: str | None = None) -> None:
+            nonlocal last_msg
+            if msg is not None:
+                last_msg = msg
+            on_progress(done_n, total, last_msg, _parse_detail())
+
+        async def _parse_worker() -> None:
+            assert parse_queue is not None and parse_model is not None
+            while True:
+                item = await parse_queue.get()
+                if item is None:
+                    parse_queue.task_done()
+                    break
+                tr_name = item["transcript"]
+                parse_state["status"] = f"Parsing {tr_name} with {parse_model}…"
+                activity.emit("step", parse_state["status"])
+                _emit(parse_state["status"] if transcribe_done else None)
+                try:
+                    tr = await asyncio.to_thread(sync_and_reset_transcript, item["audio"], tr_name)
+                    res = await parse_and_save_transcript(tr, parse_model)
+                    parse_state["done"] += 1
+                    parse_state["results"].append(res)
+                    parse_state["status"] = f"Parsed {tr_name}: {res['bits']} bits ({parse_model})"
+                    activity.emit("step", parse_state["status"])
+                except Exception as exc:  # noqa: BLE001 — one parse failure must not abort the batch
+                    parse_state["done"] += 1
+                    parse_state["failed"] += 1
+                    parse_state["results"].append({"transcript": tr_name, "error": str(exc), "model": parse_model})
+                    parse_state["status"] = f"Parse failed for {tr_name}: {exc}"
+                    activity.emit("step", parse_state["status"])
+                finally:
+                    parse_queue.task_done()
+                    _emit(parse_state["status"] if transcribe_done else None)
+
+        worker_task = asyncio.create_task(_parse_worker()) if parse_queue is not None else None
+        _emit(last_msg)
+        try:
+            async for ev in transcribe_events(req.filename, req.force, never):
+                if ev.get("line"):
+                    lines.append(ev["line"])
+                    m = re.search(r"\[(\d+)/(\d+)\]", ev["line"])
+                    if m:
+                        done_n, total = int(m.group(1)) - 1, int(m.group(2))
+                    _emit(ev["line"])
+                elif ev.get("file"):
+                    files.append(ev["file"])
+                    done_n = len(files)
+                    if parse_queue is not None:
+                        parse_state["queued"] += 1
+                        if not parse_state["status"]:
+                            parse_state["status"] = f"Queued {ev['file']['transcript']} for {parse_model}…"
+                        parse_queue.put_nowait(ev["file"])
+                        _emit()
+                elif ev.get("error"):
+                    error = ev["error"]
+                    lines.append(f"ERROR: {error}")
+                    _emit(f"ERROR: {error}")
+                elif ev.get("done"):
+                    code = ev.get("code", 1)
+
+            if code != 0:
+                raise RuntimeError(error or f"Transcription exited with code {code}")
+
+            transcribe_done = True
+            if worker_task is not None and parse_queue is not None:
+                parse_queue.put_nowait(None)
+                if parse_state["done"] < parse_state["queued"]:
+                    _emit(
+                        f"Transcription done; parsing remaining transcripts "
+                        f"({parse_state['done']}/{parse_state['queued']}) with {parse_model}…"
+                    )
+                await worker_task
+                worker_task = None
+        finally:
+            if worker_task is not None and not worker_task.done():
+                worker_task.cancel()
+                try:
+                    await worker_task
+                except asyncio.CancelledError:
+                    pass
+
+        status_msg = "Timed transcription & laugh analysis complete"
+        if parse_model and parse_state["queued"] > 0:
+            ok_n = parse_state["done"] - parse_state["failed"]
+            status_msg += f"; parsed {ok_n}/{parse_state['queued']} with {parse_model}"
+            if parse_state["failed"]:
+                status_msg += f" ({parse_state['failed']} failed)"
+
+        return {
+            "code": code,
+            "filename": req.filename,
+            "hash": req.hash,
+            "parse_model": parse_model,
+            "parsed": parse_state["results"],
+            "lines": lines[-40:],
+            "files": files,
+            "status": status_msg,
+        }
+
+    return job_manager.submit(
+        "transcribe_audio",
+        {"filename": req.filename, "force": req.force, "hash": req.hash, "parse_model": parse_model},
+        run,
+    )
 
 
 @router.post("/audio/analyze-laughs-missing")

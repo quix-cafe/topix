@@ -21,6 +21,7 @@ change feed and all open tabs update live; a cancelled job keeps what it already
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import math
 import re
@@ -394,6 +395,27 @@ def absorb_unmatched(conn, now_ms: int) -> dict:
     return {"absorbed": count, "joined": ab.notes, "revision": revision, "changed": len(change)}
 
 
+# ─── saved touchstone links (re-transcribe / re-parse) ──────────────────────────
+
+def reapply_saved_links(transcript_ids: list[str]) -> list[str]:
+    """Put new bits back in the touchstones their predecessors belonged to: transcripts keep
+    those links (`priorTouchstones`) when their bits are replaced; services/reapply matches
+    each to the closest new bit. Runs before matching, so absorption sees the memberships."""
+    from app.services import reapply
+
+    with get_conn() as conn:
+        pending = [tid for tid in dict.fromkeys(t for t in transcript_ids if t)
+                   if (row := conn.execute("SELECT extra_json FROM transcripts WHERE id = ?", (tid,)).fetchone())
+                   and json.loads(row[0] or "{}").get("priorTouchstones")]
+    out = []
+    for tid in pending:
+        try:
+            out.append(reapply.reapply(tid)["status"])
+        except Exception as exc:  # never fail the matching over it
+            log.warning("re-applying touchstones to %s failed: %s", tid, exc)
+    return out
+
+
 # ─── the job ────────────────────────────────────────────────────────────────────
 
 ProgressFn = Callable[..., None]
@@ -401,6 +423,10 @@ ProgressFn = Callable[..., None]
 
 async def run_hunt(on_progress: ProgressFn, model: str | None = None, transcript: dict | None = None) -> dict:
     label = f'"{transcript.get("name")}"' if transcript else "all transcripts"
+    reapplied: list[str] = []
+    if transcript and transcript.get("id"):
+        on_progress(0, 0, f"Re-applying saved touchstone links for {label}…")
+        reapplied = await asyncio.to_thread(reapply_saved_links, [transcript["id"]])
     on_progress(0, 0, f"Embedding bits for {label}…")
     with get_conn() as conn:
         await sync_bit_embeddings(conn)
@@ -425,7 +451,8 @@ async def run_hunt(on_progress: ProgressFn, model: str | None = None, transcript
         stop.set()  # the thread notices within one bit
         raise
     if nothing:
-        return {"batches": 0, "found": 0, "absorbed": 0, "status": nothing}
+        return {"batches": 0, "found": 0, "absorbed": 0, "reapplied": reapplied,
+                "status": " ".join([*reapplied, nothing])}
 
     total = len(batches)
     pairs = sum(len(c) for _, c in batches)
@@ -465,7 +492,8 @@ async def run_hunt(on_progress: ProgressFn, model: str | None = None, transcript
 
     status = f"Done{' ' + label if transcript else ''}. Found {found} new match{'es' if found != 1 else ''}" + \
         (f", {absorbed} absorbed into touchstones." if absorbed else ".")
-    return {"batches": total, "found": found, "absorbed": absorbed, "status": status}
+    return {"batches": total, "found": found, "absorbed": absorbed, "reapplied": reapplied,
+            "status": " ".join([*reapplied, status])}
 
 
 # ─── live matching of new / edited bits (= useHunting matchBitLive) ─────────────
@@ -490,6 +518,10 @@ async def run_match_bits(on_progress: ProgressFn, bits: list[dict], model: str |
         vault_events.publish({"revision": revision})
 
     ids = [b["id"] for b in bits if b.get("id")]
+    with get_conn() as conn:
+        tids = [r[0] for r in conn.execute(
+            "SELECT DISTINCT transcript_id FROM bits WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(ids),))]
+    await asyncio.to_thread(reapply_saved_links, tids)
     with get_conn() as conn:
         await sync_bit_embeddings(conn, bit_ids=ids)
     loop = asyncio.get_running_loop()

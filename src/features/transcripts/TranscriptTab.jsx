@@ -130,7 +130,20 @@ function ReParseMenu({ transcript, processing, reParseTranscript, onImportParsed
 
   const handleCopyPrompt = async () => {
     const { system, user } = buildParsePrompt();
-    await navigator.clipboard.writeText(`${system}\n\n${user}`);
+    const text = `${system}\n\n${user}`;
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      // navigator.clipboard is undefined outside secure contexts (plain HTTP from another machine).
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+    }
     setCopyFeedback(true);
     setTimeout(() => setCopyFeedback(false), 1500);
     setOpen(null);

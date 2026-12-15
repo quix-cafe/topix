@@ -1,5 +1,6 @@
 /** Server jobs (long LLM work that runs on the backend and survives closing the tab). */
 import { getJson, postJson, request } from "./http";
+import { VisibleEventSource } from "./visibleEventSource";
 
 const V2 = "/api/v2";
 
@@ -43,7 +44,7 @@ export function watchJob(job, onEvent, signal) {
     // restarts), so reconnect ourselves — first asking for the job's current state directly
     const connect = () => {
       if (done) return;
-      es = new EventSource(jobEventsUrl(job.id));
+      es = new VisibleEventSource(jobEventsUrl(job.id));
       es.onmessage = (ev) => {
         let e;
         try { e = JSON.parse(ev.data); } catch { return; }

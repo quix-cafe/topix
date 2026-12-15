@@ -1,7 +1,7 @@
 import { parseFilenameClient, ratingColor, RATING_FONT } from "../../shared/filenameUtils";
+import { GEMINI_VARIANTS } from "../../llm/geminiModels";
 import { usePlayTab } from "./usePlayTab";
 import "./PlayTab.css";
-import { AnalyzeLaughsAll } from "./AnalyzeLaughsAll";
 
 
 const FILTERS = [
@@ -24,6 +24,7 @@ export function PlayTab({
   transcripts,
   topics,
   processing,
+  availableModels = [],
   selectedModel,
   parseAll,
   parseUnparsed,
@@ -47,11 +48,12 @@ export function PlayTab({
     analyzingLaughs,
     applying,
     autoScroll,
+    batchParseModel,
     bitsBoxRef,
+    clearSelection,
     displayFiles,
-    files,
     fetchFiles,
-    setTimelineNonce,
+    files,
     editRating,
     editTitle,
     editTrimEnd,
@@ -66,6 +68,7 @@ export function PlayTab({
     handleSave,
     jumpToBit,
     laughData,
+    loadError,
     loading,
     playingBitId,
     playingLineIdx,
@@ -77,6 +80,7 @@ export function PlayTab({
     selectedHash,
     set,
     setAutoScroll,
+    setBatchParseModel,
     setEditRating,
     setEditTitle,
     setEditTrimEnd,
@@ -98,12 +102,19 @@ export function PlayTab({
     transcriptBoxRef,
   } = usePlayTab({ transcripts, topics, processing, selectedModel, parseAll, parseUnparsed, setShouldStop, abortControllerRef, onGoToMix, onSyncApply, playInitFile, onConsumePlayInit, onNowPlaying, nowPlaying, audioIsPlaying, audioCurrentTime, vaultReady, onSyncJournals, onRetranscribeReset, onTranscribeDebug });
 
+  // Recordings the batch Transcribe would run on: audio without a timed (Whisper) transcript
+  const untimed = (files || []).filter((f) => f.has_audio && !f.has_timing).length;
+  const localModels = Array.from(new Set([
+    ...(selectedModel && selectedModel !== "claude" && selectedModel !== "gemini" && !selectedModel.startsWith("gemini:") ? [selectedModel] : []),
+    ...(availableModels || []).filter((m) => m && m !== "claude" && m !== "gemini" && !m.toLowerCase().includes("embed")),
+  ]));
+
   if (loading) {
     return <div className="empty-state">Loading recordings...</div>;
   }
 
   return (
-    <div className={`play-layout ${nowPlaying ? "has-docked-player" : ""}`}>
+    <div className={`play-layout ${nowPlaying ? "has-docked-player" : ""} ${selectedDetail ? "has-selection" : ""}`}>
       {/* Left panel — file list */}
       <div className="play-list-pane">
         <div className="play-toolbar">
@@ -139,15 +150,42 @@ export function PlayTab({
                 <span className="play-filter-count">{filterCounts[f.key] ?? 0}</span>
               </button>
             ))}
-            <AnalyzeLaughsAll files={files} onDone={() => { fetchFiles?.(); setTimelineNonce?.((n) => n + 1); }} />
-            <button
-              disabled={transcribeRunning}
-              onClick={startTranscribe}
-              className="play-transcribe-btn"
-              title="Timed transcription (per-line timestamps + laugh timing) for every recording that has no transcript yet"
-            >
-              {transcribeRunning ? "Transcribing..." : "Transcribe"}
-            </button>
+            <div className="play-transcribe-group">
+              <select
+                value={batchParseModel}
+                onChange={(e) => setBatchParseModel(e.target.value)}
+                disabled={transcribeRunning}
+                className="play-parse-model-select"
+                title="Model used to parse each transcript in the background while the next recording transcribes"
+                aria-label="Batch transcribe parse model"
+              >
+                <option value="">No auto-parse</option>
+                {localModels.length > 0 && (
+                  <optgroup label="Local (Ollama)">
+                    {localModels.map((m) => (
+                      <option key={m} value={m}>{m}</option>
+                    ))}
+                  </optgroup>
+                )}
+                <optgroup label="Passthru (Web UI)">
+                  <option value="claude">Claude</option>
+                  {GEMINI_VARIANTS.map((v) => (
+                    <option key={v.id} value={`gemini:${v.id}`}>{v.menuLabel}</option>
+                  ))}
+                </optgroup>
+              </select>
+              <button
+                disabled={transcribeRunning || !untimed}
+                onClick={() => startTranscribe()}
+                className="play-transcribe-btn"
+                title={untimed
+                  ? `Timed transcription (per-line timestamps + laugh timing) for the ${untimed} recording(s) without a timed transcript`
+                    + (batchParseModel ? ` — each parses in the background with ${batchParseModel}` : "")
+                  : "Every recording already has a timed transcript"}
+              >
+                {transcribeRunning ? "Transcribing..." : `Transcribe${untimed ? ` (${untimed})` : ""}`}
+              </button>
+            </div>
           </div>
 
           {/* Sort + Filtered Summary */}
@@ -191,6 +229,12 @@ export function PlayTab({
                     {transcribeStatus.lines[0]}
                   </div>
                 )}
+                {transcribeStatus.parseStatus && (
+                  <div className="mono play-tab-ce9c64" style={{ color: "var(--info)" }}>
+                    {transcribeStatus.parseStatus}
+                    {transcribeStatus.parseTotal > 0 ? ` (${transcribeStatus.parseDone}/${transcribeStatus.parseTotal})` : ""}
+                  </div>
+                )}
               </div>
               {transcribeStatus.filesTotal > 0 && transcribeRunning && (
                 <span className="mono play-tab-942a09">
@@ -209,6 +253,16 @@ export function PlayTab({
                 {transcribeStatus.progress}
               </div>
             )}
+          </div>
+        )}
+
+        {/* Load error bar */}
+        {loadError && (
+          <div className="play-banner error" role="alert">
+            <span>Couldn't load recordings: {loadError}</span>
+            <button onClick={fetchFiles} className="btn-sm">
+              Retry
+            </button>
           </div>
         )}
 
@@ -294,7 +348,7 @@ export function PlayTab({
               </div>
             );
           })}
-          {displayFiles.length === 0 && (
+          {displayFiles.length === 0 && !loadError && (
             <div className="empty-state">No recordings match this filter.</div>
           )}
         </div>
@@ -308,6 +362,9 @@ export function PlayTab({
           </div>
         ) : (
           <div className="play-detail-inner">
+            <button type="button" className="play-back-btn" onClick={clearSelection}>
+              &larr; Recordings
+            </button>
             {/* Header: title + duration */}
             <div className="play-tab-bbb5d4">
               <div className="play-detail-title">

@@ -11,8 +11,11 @@ import {
   trimAudioFile,
 } from "../../api/audioFiles";
 import { analyzeLaughs, getAudioTimeline, getLaughs } from "../../api/audioAnalysis";
+import { requestVaultSync } from "../../app/useVaultLiveSync";
 import { clearTranscription, startTranscription, useTranscription } from "./transcribeStore";
 import { playReducer } from "./PlayTab.helpers";
+
+const BATCH_PARSE_MODEL_KEY = "topix:play-batch-parse-model";
 
 export function usePlayTab({
   transcripts,
@@ -45,9 +48,10 @@ export function usePlayTab({
     saving: false,
     syncDiff: null,
     loading: true,
+    loadError: null,
   });
 
-  const { files, selectedHash, selectedDetail, search, saving, syncDiff, loading } = state;
+  const { files, selectedHash, selectedDetail, search, saving, syncDiff, loading, loadError } = state;
   const stateRef = useRef(state);
   stateRef.current = state;
   const set = (field, value) => dispatch({ type: "SET", field, value });
@@ -229,12 +233,19 @@ export function usePlayTab({
 
   // Fetch file list
   const fetchFiles = useCallback(async () => {
+    dispatch({ type: "SET", field: "loadError", value: null });
     try {
       const data = await listAudioFiles();
-      dispatch({ type: "MERGE", payload: { files: data, loading: false } });
+      if (!Array.isArray(data)) {
+        throw new Error("Unexpected response from /api/transcripts");
+      }
+      dispatch({ type: "MERGE", payload: { files: data, loading: false, loadError: null } });
     } catch (err) {
       console.error("Failed to fetch files:", err);
-      set("loading", false);
+      dispatch({
+        type: "MERGE",
+        payload: { loading: false, loadError: err?.message || "Failed to load audio recordings" },
+      });
     }
   }, []);
 
@@ -399,6 +410,12 @@ export function usePlayTab({
     }
   }, [onNowPlaying]);
 
+  // Clear active detail pane (used by mobile back button without stopping playback)
+  const clearSelection = useCallback(() => {
+    dispatch({ type: "MERGE", payload: { selectedHash: null, selectedDetail: null } });
+    setHashSelectedHash("");
+  }, [setHashSelectedHash]);
+
   // Auto-select file from external navigation (e.g. Transcripts tab)
   useEffect(() => {
     if (!playInitFile || files.length === 0) return;
@@ -410,11 +427,30 @@ export function usePlayTab({
 
   // Track hashes currently awaiting transcription
   const [transcribingHashes, setTranscribingHashes] = useState(new Set());
+  const [batchParseModel, setBatchParseModelState] = useState(() => {
+    try {
+      const saved = localStorage.getItem(BATCH_PARSE_MODEL_KEY);
+      if (saved !== null) return saved;
+    } catch { /* private mode */ }
+    return selectedModel || "qwen3.5:9b";
+  });
+  const setBatchParseModel = useCallback((value) => {
+    setBatchParseModelState(value);
+    try { localStorage.setItem(BATCH_PARSE_MODEL_KEY, value); } catch { /* private mode */ }
+  }, []);
+
   // The run lives on the server (a job) and in a store outside this tab, so it survives leaving
   // the tab or reloading the page; its progress also shows in the debug panel's activity feed.
-  const transcribeStatus = useTranscription(async ({ ok, filename, hash }) => {
+  const transcribeStatus = useTranscription(async ({ ok, filename, hash, parseModel }) => {
     fetchFiles();
-    if (ok && filename && hash) {
+    requestVaultSync();
+    if (!filename) {
+      // Batch run: when parseModel was set, the server already synced, reset, and parsed each
+      // transcript in the background while the next recording was transcribing.
+      if (!parseModel && ok) {
+        // User opted out of auto-parse; fetchFiles() above refreshes the list.
+      }
+    } else if (ok && hash) {
       let updatedTr = null;
       try {
         const fresh = await getAudioFile(hash);
@@ -433,8 +469,12 @@ export function usePlayTab({
 
   const startTranscribe = useCallback((singleFilename = null) => {
     const targetFile = typeof singleFilename === "string" && singleFilename ? singleFilename : null;
-    startTranscription(targetFile, targetFile ? stateRef.current.selectedHash : null);
-  }, []);
+    if (targetFile) {
+      startTranscription(targetFile, stateRef.current.selectedHash);
+    } else {
+      startTranscription(null, null, batchParseModel || null);
+    }
+  }, [batchParseModel]);
   const pollRef = useRef(null);
 
   // Poll for transcript arrival on transcribing files
@@ -661,7 +701,9 @@ export function usePlayTab({
     analyzingLaughs,
     applying,
     autoScroll,
+    batchParseModel,
     bitsBoxRef,
+    clearSelection,
     displayFiles,
     editRating,
     editTitle,
@@ -677,6 +719,7 @@ export function usePlayTab({
     handleSave,
     jumpToBit,
     laughData,
+    loadError,
     loading,
     playingBitId,
     playingLineIdx,
@@ -688,6 +731,7 @@ export function usePlayTab({
     selectedHash,
     set,
     setAutoScroll,
+    setBatchParseModel,
     setEditRating,
     setEditTitle,
     setEditTrimEnd,

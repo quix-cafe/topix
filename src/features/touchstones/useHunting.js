@@ -1,5 +1,7 @@
 import { useCallback, useRef } from "react";
 import { absorbUnmatched, cancelJob, getActiveHunt, jobEventsUrl, matchBits, startHunt, TERMINAL_JOB_STATES, watchJob } from "../../api/jobs";
+import { flushVaultSaves } from "../../storage/database";
+import { VisibleEventSource } from "../../api/visibleEventSource";
 
 export function useHunting(ctx) {
   const { dispatch, stateRef, huntControllerRef } = ctx;
@@ -31,7 +33,7 @@ export function useHunting(ctx) {
       recentMatches: [], lastPrompt: null, lastResponse: null, status: job.message || 'Starting hunt…',
     });
 
-    const es = new EventSource(jobEventsUrl(job.id));
+    const es = new VisibleEventSource(jobEventsUrl(job.id));
     const finish = (status) => {
       es.close();
       if (watching.current === job.id) watching.current = null;
@@ -73,6 +75,7 @@ export function useHunting(ctx) {
     const s = stateRef.current;
     if (s.processing) return;
     try {
+      await flushVaultSaves(); // the server hunts what it has: send pending edits (saved touchstone links) first
       const job = await startHunt({
         model: s.selectedModel,
         ...(transcript ? { transcript: { id: transcript.id, name: transcript.name } } : {}),
@@ -105,6 +108,7 @@ export function useHunting(ctx) {
   const matchBitLive = useCallback(async (bitOrBits, _existingTopics, signal) => {
     const bits = (Array.isArray(bitOrBits) ? bitOrBits : [bitOrBits]).filter(Boolean);
     if (!bits.length) return null;
+    await flushVaultSaves(); // e.g. the transcript's saved touchstone links, re-applied before matching
     const job = await matchBits({ bits, model: stateRef.current.selectedModel });
     const final = await watchJob(job, (e) => {
       if (e.status === 'running' && e.message && e.progress_total) set('status', e.message);

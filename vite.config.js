@@ -4,6 +4,8 @@ import react from '@vitejs/plugin-react'
 export default defineConfig({
   plugins: [react()],
   server: {
+    port: 5174, // 5173 now belongs to dbtrix
+    strictPort: true,
     allowedHosts: true,
     proxy: {
       '/api': {

@@ -28,11 +28,11 @@ npm install
 PYTHONPATH=backend backend/.venv/bin/python -m app.db.migrate_v1 \
   --backup topix-backup-2026-12-02.json --overwrite
 
-# 4. Run UI (:5173, proxies /api → :8000) + backend (:8000)
+# 4. Run UI (:5174, proxies /api → :8000) + backend (:8000)
 npm run dev
 ```
 
-- **App UI:** `http://localhost:5173/`
+- **App UI:** `http://localhost:5174/`
 - **API docs (Swagger):** `http://127.0.0.1:8000/docs`
 
 Local paths (audio dir, Obsidian vault, ClickUp/Keep/journal sources) default to this

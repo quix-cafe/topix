@@ -1,25 +1,32 @@
 # topix's panel in tanq. tanq re-reads this file when it changes.
 # Recordings come from topix's own list (GET /api/v2/audio), which pairs each audio file
 # with its transcript, so buttons only appear where there's something left to do.
+version: 2
+app:
+  port: 5174
+  static_dist: dist
+  api: /api/
+  idle_sleep: 60m
+  icon_targets:
+    - icon.svg
+
 panel:
   - type: stats
     title: Library
+    port: 8000
     items:
       - label: Recordings
         http: GET /api/v2/audio
-        port: 8000
         pick: count
         launchpad: true
       - label: Not transcribed
         http: GET /api/v2/audio
-        port: 8000
         pick: files
         where: "!transcript_id"
-        warn: "> 0"
+        warn_above: 0
         launchpad: true
       - label: Jobs running
         http: GET /api/v2/jobs/active
-        port: 8000
         pick: jobs
 
   - type: list

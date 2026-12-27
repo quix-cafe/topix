@@ -42,3 +42,6 @@ This project is indexed by GitNexus as **topix** (3506 symbols, 10351 relationsh
 | Index, status, clean, wiki CLI commands | `.claude/skills/gitnexus-cli/SKILL.md` |
 
 <!-- gitnexus:end -->
+
+<!-- tanq -->
+See [TANQ.md](TANQ.md) for how this project works with tanq (tanq.yaml, IDEAS.md, ports).
